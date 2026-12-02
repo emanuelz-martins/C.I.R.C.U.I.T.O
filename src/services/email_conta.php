@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/sigaa.php';
 require_once __DIR__ . '/email_envio.php';
+require_once __DIR__ . '/email_template.php';
 
 const EMAIL_CODIGO_TTL = 600;
 const EMAIL_AUTORIZACAO_TTL = 900;
@@ -203,9 +204,15 @@ function emailEnviarCodigo(PDO $pdo, int $id, string $email, string $nome): bool
             ->execute([$id, $d['desafio'], hash('sha256', $_SESSION['email_autorizacao']['token']), $u['email'], $u['email_versao'],
                 $email, $inicial ? trim($nome) : null, $hash, $expira, time()]);
         // Mantém o bloqueio por usuário durante o envio: outra sessão não substitui o desafio no meio da operação.
-        enviarEmailConta($email, 'Confirme seu e-mail no C.I.R.C.U.I.T.O.',
+        $nomeEmail = $inicial ? trim($nome) : (string) $u['nome'];
+        enviarEmailConta(
+            $email,
+            'Confirme seu e-mail no C.I.R.C.U.I.T.O.',
             "Seu código de confirmação é: $codigo\n\nEle vale por até 10 minutos e pode ser usado uma única vez.\n"
-            . "Não compartilhe este código. Se você não solicitou esta confirmação, ignore a mensagem.\n\nC.I.R.C.U.I.T.O.");
+            . "Não compartilhe este código. Se você não solicitou esta confirmação, ignore a mensagem.\n\nC.I.R.C.U.I.T.O.",
+            emailHtmlCodigoConfirmacao($codigo, $nomeEmail),
+            emailRecursosVisuais()
+        );
         $pdo->commit();
         return false;
     } catch (Throwable $e) {
@@ -254,9 +261,14 @@ function emailConfirmarCodigo(PDO $pdo, int $id, string $codigo): array
     session_regenerate_id(true);
     if (!empty($u['email_verificado_em']) && $u['email'] !== $resultado['email']) {
         try {
-            enviarEmailConta($u['email'], 'O e-mail da sua conta C.I.R.C.U.I.T.O. foi alterado',
+            enviarEmailConta(
+                $u['email'],
+                'O e-mail da sua conta C.I.R.C.U.I.T.O. foi alterado',
                 "O endereço de contato da sua conta foi alterado após confirmação de identidade e do novo e-mail.\n"
-                . "Se não foi você, entre em contato com a equipe do laboratório imediatamente.\nSeu login institucional continua o mesmo.");
+                . "Se não foi você, entre em contato com a equipe do laboratório imediatamente.\nSeu login institucional continua o mesmo.",
+                emailHtmlEmailAlterado((string) $resultado['nome']),
+                emailRecursosVisuais()
+            );
         } catch (Throwable) {
             // Não registra e-mails, códigos, senha SIGAA nem respostas SMTP nos logs.
             error_log('CIRCUITO: falha ao enviar aviso de alteração ao endereço anterior.');

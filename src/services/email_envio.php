@@ -38,8 +38,48 @@ function emailValidarConfiguracao(): void
     }
 }
 
-function enviarEmailConta(string $destinatario, string $assunto, string $mensagem): void
-{
+function configurarMensagemEmailConta(
+    \PHPMailer\PHPMailer\PHPMailer $mail,
+    string $destinatario,
+    string $assunto,
+    string $mensagem,
+    ?string $html = null,
+    array $imagens = []
+): void {
+    $mail->addAddress($destinatario);
+    $mail->Subject = $assunto;
+    if ($html !== null && trim($html) !== '') {
+        $mail->isHTML(true);
+        $mail->Body = $html;
+        $mail->AltBody = $mensagem;
+        foreach ($imagens as $cid => $imagem) {
+            if (!is_string($cid) || $cid === '' || !is_array($imagem)) {
+                continue;
+            }
+            $caminho = (string) ($imagem['caminho'] ?? '');
+            if ($caminho !== '' && is_file($caminho)) {
+                $mail->addEmbeddedImage(
+                    $caminho,
+                    $cid,
+                    (string) ($imagem['nome'] ?? basename($caminho)),
+                    'base64',
+                    (string) ($imagem['tipo'] ?? 'image/png')
+                );
+            }
+        }
+        return;
+    }
+    $mail->isHTML(false);
+    $mail->Body = $mensagem;
+}
+
+function enviarEmailConta(
+    string $destinatario,
+    string $assunto,
+    string $mensagem,
+    ?string $html = null,
+    array $imagens = []
+): void {
     emailValidarConfiguracao();
     if (!filter_var($destinatario, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $destinatario . $assunto)) {
         throw new InvalidArgumentException('Endereço de e-mail inválido.');
@@ -50,17 +90,32 @@ function enviarEmailConta(string $destinatario, string $assunto, string $mensage
             throw new RuntimeException('Não foi possível preparar a caixa de testes local.');
         }
         $arquivo = $dir . '/' . bin2hex(random_bytes(16)) . '.json';
-        $dados = json_encode(['para' => $destinatario, 'assunto' => $assunto, 'mensagem' => $mensagem,
-            'criado_em' => gmdate('c')], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $payload = [
+            'para' => $destinatario,
+            'assunto' => $assunto,
+            'mensagem' => $mensagem,
+            'criado_em' => gmdate('c'),
+        ];
+        if ($html !== null && trim($html) !== '') {
+            $payload['html'] = $html;
+            $cids = [];
+            foreach ($imagens as $cid => $imagem) {
+                if (is_string($cid) && $cid !== '' && is_array($imagem) && is_file((string) ($imagem['caminho'] ?? ''))) {
+                    $cids[] = $cid;
+                }
+            }
+            if ($cids !== []) {
+                $payload['imagens'] = $cids;
+            }
+        }
+        $dados = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (file_put_contents($arquivo, $dados, LOCK_EX) === false) throw new RuntimeException('Falha na saída local.');
         @chmod($arquivo, 0600);
         return;
     }
 
     $mail = criarMailerConta();
-    $mail->addAddress($destinatario);
-    $mail->Subject = $assunto;
-    $mail->Body = $mensagem;
+    configurarMensagemEmailConta($mail, $destinatario, $assunto, $mensagem, $html, $imagens);
     $mail->send();
 }
 
