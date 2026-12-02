@@ -5,6 +5,7 @@ require_once '../../src/config/database.php';
 require_once '../includes/perfil_pessoal.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/avisos_fixados.php';
+require_once '../../src/services/foto_perfil.php';
 $_SESSION['csrf_avisos'] ??= bin2hex(random_bytes(32));
 
 /* ── Ações AJAX ─────────────────────────────────────────────── */
@@ -338,66 +339,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $params['descricao'] = trim($descricao) ?: null;
             }
 
-            $appUrlPath = (string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH);
-            $appUrlPath = rtrim($appUrlPath, '/');
-            $publicUrlBase = $appUrlPath !== '' ? $appUrlPath : '';
-
-            /* upload de foto */
-            $novaFoto = null;
-            if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
-                $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-                $finfo        = new finfo(FILEINFO_MIME_TYPE);
-                $mime         = $finfo->file($_FILES['foto']['tmp_name']);
-
-                if (!in_array($mime, $allowedMimes, true)) {
-                    echo json_encode(['ok' => false, 'error' => 'Formato inválido. Use JPG, PNG, WEBP ou GIF.', 'erro' => 'Formato inválido. Use JPG, PNG, WEBP ou GIF.']);
-                    exit;
-                }
-
-                if ($_FILES['foto']['size'] > 5 * 1024 * 1024) {
-                    echo json_encode(['ok' => false, 'error' => 'Arquivo muito grande (máx. 5 MB).', 'erro' => 'Arquivo muito grande (máx. 5 MB).']);
-                    exit;
-                }
-
-                $ext       = match($mime) { 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', default => 'jpg' };
-                $filename  = 'user_' . $id_user . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-                $uploadDir = __DIR__ . '/../assets/img/perfil/';
-                if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-                $destPath  = $uploadDir . $filename;
-
-                if (!move_uploaded_file($_FILES['foto']['tmp_name'], $destPath)) {
-                    echo json_encode(['ok' => false, 'error' => 'Falha ao salvar a imagem.', 'erro' => 'Falha ao salvar a imagem.']);
-                    exit;
-                }
-
-                /* apaga foto antiga */
-                if (in_array('foto_perfil', $userCols, true)) {
-                    $stmtFoto = $pdo->prepare('SELECT foto_perfil FROM Usuario WHERE id_user = :id');
-                    $stmtFoto->execute(['id' => $id_user]);
-                    $fotoAntiga = $stmtFoto->fetchColumn();
-                    if ($fotoAntiga) {
-                        $fotoAntigaPath = ltrim((string) $fotoAntiga, '/');
-                        if (substr($fotoAntigaPath, 0, 21) === 'C.I.R.C.U.I.T.O/public/') {
-                            $fotoAntigaPath = substr($fotoAntigaPath, 22);
-                        }
-                        if (substr($fotoAntigaPath, 0, 7) === 'public/') {
-                            $fotoAntigaPath = substr($fotoAntigaPath, 7);
-                        }
-                        $oldPath = dirname(__DIR__) . '/' . $fotoAntigaPath;
-                        if (is_file($oldPath)) @unlink($oldPath);
-                    }
-                }
-
-                $novaFoto = $publicUrlBase . '/assets/img/perfil/' . $filename;
-                if (in_array('foto_perfil', $userCols, true)) {
-                    $setParts[]            = 'foto_perfil = :foto_perfil';
-                    $params['foto_perfil'] = $novaFoto;
-                }
-            }
-
-            if (!empty($setParts)) {
-                $sql = 'UPDATE Usuario SET ' . implode(', ', $setParts) . ' WHERE id_user = :id';
-                $pdo->prepare($sql)->execute($params);
+            try {
+                $foto = fotoPerfilUpload($_FILES['foto'] ?? null);
+                $novaFoto = atualizarPerfilComFoto($pdo, $id_user, $setParts, $params, $foto);
+            } catch (DomainException $erro) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'erro' => $erro->getMessage()]);
+                exit;
+            } catch (Throwable) {
+                http_response_code(500);
+                echo json_encode(['ok' => false, 'erro' => 'Não foi possível salvar o perfil. Tente novamente.']);
+                exit;
             }
 
             $dadosStmt = $pdo->prepare('SELECT nome, email, matricula, descricao FROM Usuario WHERE id_user = ?');
@@ -1052,6 +1004,7 @@ require_once '../includes/header.php';
         .perfil-btn-cancel, .perfil-btn-save { flex: 1; padding: 11px 12px; }
     }
 </style>
+<link rel="stylesheet" href="<?= htmlspecialchars($basePath . '/assets/css/recorte-foto-perfil.css?v=1', ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body>
 
@@ -1491,6 +1444,7 @@ require_once '../includes/header.php';
 <!-- Toast -->
 <div class="toast" id="toast"></div>
 
+<?php require __DIR__ . '/../includes/recorte_foto_perfil.php'; ?>
 <script>
 /* ── Menus de ação ───────────────────────────────── */
 const situacoesFiltroAtivas = <?= json_encode($situacoesFiltro, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
@@ -1851,9 +1805,9 @@ function sendNotice() {
 
 /* ── Modal de edição (idêntico ao + de perfil.php) ─────────────────────────────── */
 let editUserId = null;
-let editFotoSalva = '';
 const editDescricaoLimite = <?= PERFIL_DESCRICAO_LIMITE ?>;
 const editDescricaoInput = document.getElementById('editDescricao');
+const editFotoPendente = recorteFotoPerfil.rascunho(mostrarEditFotoPreview);
 
 function atualizarContadorEditDescricao(limitar = false) {
     const caracteres = Array.from(editDescricaoInput.value);
@@ -1902,8 +1856,8 @@ function openEditModal(triggerOrId, nomeArg, _loginArg, emailArg, descricaoArg, 
         contaGoogle = false;
     }
 
-    editUserId    = id;
-    editFotoSalva = foto;
+    editUserId = id;
+    editFotoPendente.limpar();
 
     document.getElementById('editForm').reset();
     document.getElementById('editNome').value      = nome;
@@ -1928,7 +1882,8 @@ function openEditModal(triggerOrId, nomeArg, _loginArg, emailArg, descricaoArg, 
 }
 
 function closeEditModal() {
-    if (document.getElementById('btnSave').disabled) return;
+    if (document.getElementById('btnSave').disabled || recorteFotoPerfil.aberto()) return;
+    editFotoPendente.limpar();
     document.getElementById('editModal').classList.remove('open');
     editUserId = null;
 }
@@ -1937,18 +1892,15 @@ function closeEditModalOnBackdrop(e) {
     if (e.target === document.getElementById('editModal')) closeEditModal();
 }
 
-function onFotoChange(input) {
-    if (!input.files || !input.files[0]) return;
-    const file = input.files[0];
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-        input.value = '';
-        mostrarEditFotoPreview(editFotoSalva);
-        showToast('Use uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.', 'error');
-        return;
+async function onFotoChange(input) {
+    try {
+        const recorte = await recorteFotoPerfil.selecionar(input);
+        if (recorte) editFotoPendente.definir(recorte);
+    } catch (erro) {
+        const notice = document.getElementById('editNotice');
+        notice.className = 'perfil-notice erro';
+        notice.textContent = erro.message;
     }
-    const reader = new FileReader();
-    reader.onload = ev => mostrarEditFotoPreview(ev.target.result);
-    reader.readAsDataURL(file);
 }
 
 function saveEdit() {
@@ -1968,7 +1920,7 @@ function saveEdit() {
     const email     = document.getElementById('editEmail').value.trim();
     const matricula = document.getElementById('editMatricula').value.trim();
     const descricao = editDescricaoInput.value;
-    const fotoFile  = document.getElementById('editFotoInput').files[0];
+    const fotoFile  = editFotoPendente.arquivo;
 
     btn.disabled      = true;
     btn.textContent   = 'Salvando…';
@@ -1993,10 +1945,12 @@ function saveEdit() {
             if (nomeEl) nomeEl.textContent = novoNome;
 
             if (data.foto) {
-                editFotoSalva = data.foto;
                 const avatarWrap = document.getElementById('avatar-' + editUserId);
                 if (avatarWrap) {
-                    avatarWrap.innerHTML = `<img src="${data.foto}" alt="Foto">`;
+                    const imagem = document.createElement('img');
+                    imagem.src = data.foto;
+                    imagem.alt = 'Foto';
+                    avatarWrap.replaceChildren(imagem);
                 }
             }
 
@@ -2029,7 +1983,7 @@ function saveEdit() {
 
 /* ── Fechar modais com Escape ────────────────────── */
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !recorteFotoPerfil.aberto()) {
         if (document.getElementById('filterModal').classList.contains('open')) fecharFiltroAvisos();
         if (document.getElementById('noticeModal').classList.contains('open')) closeNoticeModal();
         if (document.getElementById('editModal').classList.contains('open'))   closeEditModal();

@@ -2,12 +2,7 @@
 require_once __DIR__ . '/../includes/auth_check.php';
 checkAccess(['estudante', 'laboratorista', 'admin']);
 require_once __DIR__ . '/../includes/perfil_pessoal.php';
-
-require_once __DIR__ . '/../../src/config/database.php';
-
-$appUrlPath = (string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH);
-$appUrlPath = rtrim($appUrlPath, '/');
-$publicUrlBase = $appUrlPath !== '' ? $appUrlPath : '';
+require_once __DIR__ . '/../../src/services/foto_perfil.php';
 
 header('Content-Type: application/json');
 
@@ -91,59 +86,8 @@ try {
         $params['descricao'] = trim($descricao) ?: null;
     }
 
-    /* Upload de foto */
-    $nova_foto = null;
-    if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
-        $arquivo = $_FILES['foto'];
-        $finfo   = new finfo(FILEINFO_MIME_TYPE);
-        $mime    = $finfo->file($arquivo['tmp_name']);
-
-        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) {
-            echo json_encode(['ok' => false, 'erro' => 'Formato inválido. Use JPG, PNG, WEBP ou GIF.']);
-            exit;
-        }
-        if ($arquivo['size'] > 5 * 1024 * 1024) {
-            echo json_encode(['ok' => false, 'erro' => 'Arquivo muito grande (máx. 5 MB).']);
-            exit;
-        }
-
-        $ext       = match($mime) { 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', default => 'jpg' };
-        $nome_arq  = 'user_' . $id_usuario . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-        $dir       = __DIR__ . '/../assets/img/perfil/';
-        $dest      = $dir . $nome_arq;
-
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-
-        if (move_uploaded_file($arquivo['tmp_name'], $dest)) {
-            /* Apagar foto antiga */
-            if (in_array('foto_perfil', $cols, true)) {
-                $old = $pdo->prepare('SELECT foto_perfil FROM Usuario WHERE id_user = :id');
-                $old->execute(['id' => $id_usuario]);
-                $antiga = $old->fetchColumn();
-                if ($antiga) {
-                    $antigaPath = ltrim((string) $antiga, '/');
-                    if (substr($antigaPath, 0, 21) === 'C.I.R.C.U.I.T.O/public/') {
-                        $antigaPath = substr($antigaPath, 22);
-                    }
-                    if (substr($antigaPath, 0, 7) === 'public/') {
-                        $antigaPath = substr($antigaPath, 7);
-                    }
-                    $path_antiga = dirname(__DIR__) . '/' . $antigaPath;
-                    if (is_file($path_antiga)) @unlink($path_antiga);
-                }
-            }
-
-            $nova_foto = $publicUrlBase . '/assets/img/perfil/' . $nome_arq;
-            if (in_array('foto_perfil', $cols, true)) {
-                $sets[]            = 'foto_perfil = :foto_perfil';
-                $params['foto_perfil'] = $nova_foto;
-            }
-        }
-    }
-
-    if (!empty($sets)) {
-        $pdo->prepare('UPDATE Usuario SET ' . implode(', ', $sets) . ' WHERE id_user = :id')->execute($params);
-    }
+    $foto = fotoPerfilUpload($_FILES['foto'] ?? null);
+    $nova_foto = atualizarPerfilComFoto($pdo, $id_usuario, $sets, $params, $foto);
 
     /* Atualiza sessão com nova foto */
     if ($nova_foto) {
@@ -157,7 +101,10 @@ try {
 
     echo json_encode(['ok' => true, 'foto' => $nova_foto, 'perfil' => $perfilSalvo]);
 
-} catch (Throwable $e) {
+} catch (DomainException $erro) {
+    http_response_code(422);
+    echo json_encode(['ok' => false, 'erro' => $erro->getMessage()]);
+} catch (Throwable) {
     http_response_code(500);
     echo json_encode(['ok' => false, 'erro' => 'Não foi possível salvar seu perfil. Tente novamente.']);
 }

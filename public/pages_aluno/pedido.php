@@ -1141,7 +1141,7 @@ $etapas = [
 
 </main>
 
-<?php if ($db_ok && $pedido): ?>
+<?php if ($db_ok && $pedido && in_array($pedido['status_pedido'] ?? '', ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true)): ?>
 <div class="modal-renovacao-overlay" id="modalRenovacao" role="dialog" aria-modal="true" aria-label="Solicitar renovação">
     <div class="modal-renovacao">
         <h3>Solicitar renovação</h3>

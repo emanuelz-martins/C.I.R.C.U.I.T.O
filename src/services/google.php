@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/foto_perfil.php';
 
 const GOOGLE_DOMINIO_ALUNO = 'aluno.iffar.edu.br';
 const GOOGLE_DOMINIOS_IFFAR = [GOOGLE_DOMINIO_ALUNO, 'iffarroupilha.edu.br', 'iffar.edu.br'];
@@ -116,8 +117,9 @@ function sincronizarUsuarioGoogle(PDO $pdo, array $perfil): array
             $id = (int) $pdo->lastInsertId();
         } else {
             $id = (int) $user['id_user'];
+            $fotoGoogle = nomeArquivoFotoPerfil($user['foto_perfil'], $id) === null ? $perfil['foto'] : null;
             $pdo->prepare("UPDATE Usuario SET nome = ?, email = ?, foto_perfil = COALESCE(?, foto_perfil), forma_login = 'google', email_verificado_em = UTC_TIMESTAMP(), nome_confirmado_em = UTC_TIMESTAMP(), email_versao = email_versao + 1 WHERE id_user = ?")
-                ->execute([$perfil['nome'], $perfil['email'], $perfil['foto'], $id]);
+                ->execute([$perfil['nome'], $perfil['email'], $fotoGoogle, $id]);
         }
         $stmt = $pdo->prepare('SELECT * FROM Usuario WHERE id_user = ?');
         $stmt->execute([$id]);

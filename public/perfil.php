@@ -228,6 +228,12 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             position: relative;
             width: 110px;
             height: 110px;
+            padding: 0;
+            border: 0;
+            border-radius: 12px;
+            background: none;
+            color: inherit;
+            font: inherit;
             flex-shrink: 0;
             cursor: pointer;
         }
@@ -278,7 +284,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             text-align: center;
         }
 
-        .profile-avatar-wrap:hover .avatar-overlay {
+        .profile-avatar-wrap:hover .avatar-overlay,
+        .profile-avatar-wrap:focus-visible .avatar-overlay {
             opacity: 1;
         }
 
@@ -465,6 +472,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             height: 20px;
         }
     </style>
+<link rel="stylesheet" href="<?= htmlspecialchars($basePath . '/assets/css/recorte-foto-perfil.css?v=1', ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body>
 
@@ -590,8 +598,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
 
     <!-- Card de perfil -->
     <div class="profile-card <?= $alunoPreBloqueado ? 'prebloqueado' : '' ?>">
-        <div class="profile-avatar-wrap" onclick="document.getElementById('inputFoto').click()" title="Trocar foto">
-            <div class="profile-avatar" id="avatarBox">
+        <button type="button" class="profile-avatar-wrap" id="trocarAvatar" onclick="document.getElementById('inputFoto').click()" aria-label="Trocar foto de perfil">
+            <span class="profile-avatar" id="avatarBox">
                 <?php if ($foto_perfil): ?>
                     <img src="<?= htmlspecialchars($foto_perfil) ?>" alt="Foto de perfil" id="avatarImg">
                 <?php else: ?>
@@ -599,8 +607,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                         <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
                     </svg>
                 <?php endif; ?>
-            </div>
-            <div class="avatar-overlay">
+            </span>
+            <span class="avatar-overlay" aria-hidden="true">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -608,8 +616,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                     <line x1="12" y1="3" x2="12" y2="15"/>
                 </svg>
                 Trocar foto
-            </div>
-        </div>
+            </span>
+        </button>
         <div class="profile-info">
             <span class="profile-role"><?= htmlspecialchars($usuario_role) ?></span>
             <span class="profile-name" id="perfilNomeResumo"><?= htmlspecialchars($usuario_nome) ?></span>
@@ -800,6 +808,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
 
 </style>
 
+<?php require __DIR__ . '/includes/recorte_foto_perfil.php'; ?>
 <script>
     let toastTimer;
     let focoAntesPerfil;
@@ -807,6 +816,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     let perfilSalvo = <?= json_encode(['nome' => $usuario_nome, 'email' => $perfil_email, 'matricula' => $perfil_matricula, 'descricao' => $perfil_descricao], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const descricaoLimite = <?= PERFIL_DESCRICAO_LIMITE ?>;
     const descricaoInput = document.getElementById('perfilDescricao');
+    const fotoPendente = recorteFotoPerfil.rascunho(mostrarFotoPreview);
 
     function atualizarContadorDescricao(limitar = false) {
         const caracteres = Array.from(descricaoInput.value);
@@ -845,14 +855,22 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         img.alt = 'Foto de perfil';
         img.src = url;
         box.replaceChildren(img);
-        mostrarFotoPreview(url);
+        if (!fotoPendente.arquivo) mostrarFotoPreview(url);
     }
 
     document.getElementById('inputFoto').addEventListener('change', async function () {
-        const file = this.files[0];
-        if (!file) return;
+        let recorte;
+        try {
+            recorte = await recorteFotoPerfil.selecionar(this);
+        } catch (erro) {
+            showToast(erro.message, 'erro');
+            return;
+        }
+        if (!recorte) return;
+        const avatar = document.getElementById('trocarAvatar');
+        avatar.disabled = true;
         const formData = new FormData();
-        formData.append('foto', file);
+        formData.append('foto', recorte);
         formData.append('csrf_perfil', document.getElementById('csrfPerfil').value);
         try {
             const res = await fetch(<?= json_encode($basePath . '/api/perfil_foto.php') ?>, { method: 'POST', body: formData });
@@ -861,12 +879,16 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 atualizarFotoSalva(data.url);
                 showToast('Foto atualizada com sucesso!', 'ok');
             } else showToast(data.erro || 'Erro ao enviar foto.', 'erro');
-        } catch { showToast('Erro de conexão ao enviar foto.', 'erro'); }
-        this.value = '';
+        } catch {
+            showToast('Erro de conexão ao enviar foto.', 'erro');
+        } finally {
+            avatar.disabled = false;
+        }
     });
 
     function openPerfilModal() {
         focoAntesPerfil = document.activeElement;
+        fotoPendente.limpar();
         document.getElementById('perfilForm').reset();
         document.getElementById('perfilNome').value = perfilSalvo.nome || '';
         document.getElementById('perfilEmail').value = perfilSalvo.email || '';
@@ -884,7 +906,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         document.getElementById('perfilNome').focus();
     }
     function closePerfilModal() {
-        if (document.getElementById('perfilBtnSave').disabled) return;
+        if (document.getElementById('perfilBtnSave').disabled || recorteFotoPerfil.aberto()) return;
+        fotoPendente.limpar();
         document.getElementById('perfilModal').classList.remove('open');
         document.querySelector('main').inert = false;
         document.querySelector('nav').inert = false;
@@ -895,21 +918,18 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         if (e.target === this) closePerfilModal();
     });
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') closePerfilModal();
+        if (e.key === 'Escape' && document.getElementById('perfilModal').classList.contains('open')) closePerfilModal();
     });
 
-    function onPerfilFoto(input) {
-        if (!input.files || !input.files[0]) return;
-        const file = input.files[0];
-        if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-            input.value = '';
-            mostrarFotoPreview(fotoSalva);
-            showToast('Use uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.', 'erro');
-            return;
+    async function onPerfilFoto(input) {
+        try {
+            const recorte = await recorteFotoPerfil.selecionar(input);
+            if (recorte) fotoPendente.definir(recorte);
+        } catch (erro) {
+            const notice = document.getElementById('perfilNotice');
+            notice.className = 'perfil-notice erro';
+            notice.textContent = erro.message;
         }
-        const reader = new FileReader();
-        reader.onload = e => mostrarFotoPreview(e.target.result);
-        reader.readAsDataURL(file);
     }
 
     function atualizarResumoPerfil(perfil) {
@@ -933,8 +953,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         notice.className = 'perfil-notice';
         const fd = new FormData(document.getElementById('perfilForm'));
         fd.set('csrf_perfil', document.getElementById('csrfPerfil').value);
-        const fotoInput = document.getElementById('perfilFotoInput');
-        if (fotoInput.files?.[0]) fd.set('foto', fotoInput.files[0]);
+        if (fotoPendente.arquivo) fd.set('foto', fotoPendente.arquivo);
         try {
             const res = await fetch(<?= json_encode($basePath . '/api/perfil_atualizar.php') ?>, { method: 'POST', body: fd });
             const data = await res.json();

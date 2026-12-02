@@ -91,6 +91,13 @@ try {
     conferir($googleUser['tipo_perfil'] === 'estudante' && $googleUser['forma_login'] === 'google', 'conta Google nova começa como Aluno');
     conferir($googleUser['id_user'] !== $legado['id_user'], 'não vincula conta antiga apenas por e-mail não verificado');
     conferir($googleUser['foto_perfil'] === $perfil['foto'] && $googleUser['nome'] === $perfil['nome'], 'persiste nome, e-mail e foto no banco');
+    $outraFotoGoogle = array_replace($perfil, ['foto' => 'https://lh3.googleusercontent.com/a/nova-foto']);
+    conferir(sincronizarUsuarioGoogle($pdo, $outraFotoGoogle)['foto_perfil'] === $outraFotoGoogle['foto'],
+        'atualiza o avatar enquanto ele vem do Google');
+    $fotoRecortada = '/assets/img/perfil/user_' . $googleUser['id_user'] . '_0123456789abcdef.webp';
+    $pdo->prepare('UPDATE Usuario SET foto_perfil = ? WHERE id_user = ?')->execute([$fotoRecortada, $googleUser['id_user']]);
+    conferir(sincronizarUsuarioGoogle($pdo, $perfil)['foto_perfil'] === $fotoRecortada,
+        'novo login Google preserva o recorte salvo no perfil');
     conferir(!empty($googleUser['email_verificado_em']) && !empty($googleUser['nome_confirmado_em']), 'identidade validada pelo Google dispensa código de e-mail adicional');
     foreach (['laboratorista', 'admin', 'estudante'] as $role) {
         $pdo->prepare('UPDATE Usuario SET tipo_perfil = ? WHERE id_user = ?')->execute([$role, $googleUser['id_user']]);

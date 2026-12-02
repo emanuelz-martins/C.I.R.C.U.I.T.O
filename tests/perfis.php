@@ -27,6 +27,7 @@ $previewCategoria = null;
 $previewComponente = null;
 $clients = [];
 $fotoTeste = null;
+$fotoRetangular = null;
 $checks = 0;
 $password = bin2hex(random_bytes(16));
 $prefix = 'Teste perfis ' . bin2hex(random_bytes(5));
@@ -137,6 +138,8 @@ try {
     verificar(requisicao($anonimo, '/api/perfil_atualizar.php', [], true)['status'] === 401, 'edição de perfil exige sessão');
     $fotoTeste = tempnam(sys_get_temp_dir(), 'circuito-perfil-');
     file_put_contents($fotoTeste, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='));
+    $fotoRetangular = tempnam(sys_get_temp_dir(), 'circuito-recorte-');
+    file_put_contents($fotoRetangular, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAFElEQVR4nGM0LF/KAANMcBYDAwMAHxIBUQz/j84AAAAASUVORK5CYII='));
     $tokensPerfil = [];
     foreach (['estudante' => 'Aluno', 'laboratorista' => 'Laboratorista', 'admin' => 'Administrador'] as $role => $rotulo) {
         $c = $users[$role]['client'];
@@ -174,6 +177,13 @@ try {
         $r = requisicao($c, '/api/perfil_foto.php', ['csrf_perfil' => $tokensPerfil[$role], 'foto' => new CURLFile($fotoTeste, 'image/png', 'avatar.png')], true, false, true);
         $upload = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR);
         verificar($r['status'] === 200 && $upload['ok'] && str_contains($upload['url'], '/user_' . $id . '_'), 'foto própria pode ser alterada: ' . $role);
+        $invalida = new CURLFile($fotoRetangular, 'image/png', 'retangulo.png');
+        $r = requisicao($c, '/api/perfil_foto.php', ['csrf_perfil' => $tokensPerfil[$role], 'foto' => $invalida], true, false, true);
+        verificar($r['status'] === 422 && str_contains($r['body'], 'quadrado'), 'upload direto exige foto quadrada: ' . $role);
+        $r = requisicao($c, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil[$role], 'nome' => 'Nome indevido', 'foto' => $invalida], true, false, true);
+        $estadoFoto = $pdo->query('SELECT nome, foto_perfil FROM Usuario WHERE id_user = ' . $id)->fetch();
+        verificar($r['status'] === 422 && $estadoFoto['nome'] === $atual['nome'] && $estadoFoto['foto_perfil'] === $upload['url'],
+            'recorte inválido preserva a foto e os dados já salvos: ' . $role);
         $r = requisicao($c, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil[$role], 'nome' => $atual['nome'], 'email' => $atual['email'],
             'matricula' => $atual['matricula'], 'descricao' => $atual['descricao'], 'foto' => new CURLFile($fotoTeste, 'image/png', 'avatar.png')], true, false, true);
         $formSalvo = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR);
@@ -519,6 +529,7 @@ try {
         $pdo->prepare("DELETE FROM Usuario WHERE id_user IN ({$placeholders})")->execute($ids);
     }
     if ($fotoTeste !== null && is_file($fotoTeste)) unlink($fotoTeste);
+    if ($fotoRetangular !== null && is_file($fotoRetangular)) unlink($fotoRetangular);
     foreach ($ids as $id) {
         foreach (glob(__DIR__ . '/../public/assets/img/perfil/user_' . $id . '_*') ?: [] as $avatarTeste) {
             unlink($avatarTeste);
