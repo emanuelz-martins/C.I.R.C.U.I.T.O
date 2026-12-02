@@ -7,6 +7,7 @@ require_once '../includes/header.php';
 
 $usuario_perfil = $_SESSION['auth_user']['perfil'] ?? 'laboratorista';
 $is_admin = ($usuario_perfil === 'admin');
+$relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php';
 ?>
 
 <style>
@@ -471,7 +472,7 @@ $is_admin = ($usuario_perfil === 'admin');
                 </svg>
             </button>
             <div class="relatorio-dropdown">
-                <a href="#">
+                <a href="<?= $relatoriosUrl ?>?view=gerar&amp;tipo=estoque">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -482,7 +483,7 @@ $is_admin = ($usuario_perfil === 'admin');
                     </svg>
                     Emitir
                 </a>
-                <a href="#">
+                <a href="<?= $relatoriosUrl ?>?view=historico&amp;tipo=estoque">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
@@ -511,7 +512,7 @@ $is_admin = ($usuario_perfil === 'admin');
                 </svg>
             </button>
             <div class="relatorio-dropdown">
-                <a href="#">
+                <a href="<?= $relatoriosUrl ?>?view=gerar&amp;tipo=emprestimos">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -522,7 +523,7 @@ $is_admin = ($usuario_perfil === 'admin');
                     </svg>
                     Emitir
                 </a>
-                <a href="#">
+                <a href="<?= $relatoriosUrl ?>?view=historico&amp;tipo=emprestimos">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>

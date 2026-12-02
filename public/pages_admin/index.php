@@ -45,7 +45,8 @@ try {
         $lidaCol  = in_array('lido',    $relCols, true) ? 'lido'
                   : (in_array('lida', $relCols, true)   ? 'lida' : null);
         if ($lidaCol !== null) {
-            $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0");
+            $somenteEnviados = in_array('enviado_em', $relCols, true) ? ' AND enviado_em IS NOT NULL' : '';
+            $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0{$somenteEnviados}");
             $relatorios_vistos = (int) ($stmt->fetch()['total'] ?? 0);
         } else {
             $stmt = $pdo->query('SELECT COUNT(*) AS total FROM Relatorio');

@@ -113,7 +113,8 @@ try {
     .user-row:last-child { border-bottom: none; }
     .user-row:hover { background: var(--bg-cabecalho-tabela); }
 
-    .user-name { font-size: 0.95rem; font-weight: 600; color: var(--texto-principal); }
+    .user-name { font: inherit; font-size: 0.95rem; font-weight: 600; color: var(--texto-principal); background: none; border: none; padding: 0; text-align: left; cursor: pointer; }
+    .user-name:focus-visible { outline: 2px solid var(--cor-primaria); outline-offset: 4px; border-radius: 3px; }
 
     .badge {
         display: inline-flex;
@@ -207,7 +208,7 @@ try {
 
     .pedidos-header {
         display: grid;
-        grid-template-columns: 80px 160px 120px 180px 100px 60px;
+        grid-template-columns: 60px 150px 110px 145px minmax(180px, 1fr) 100px 50px;
         padding: 12px 20px;
         background: var(--bg-subpainel);
         border-bottom: 1px solid var(--borda-card);
@@ -220,7 +221,7 @@ try {
 
     .pedido-row {
         display: grid;
-        grid-template-columns: 80px 160px 120px 180px 100px 60px;
+        grid-template-columns: 60px 150px 110px 145px minmax(180px, 1fr) 100px 50px;
         align-items: center;
         padding: 14px 20px;
         border-bottom: 1px solid var(--borda-sutil);
@@ -247,7 +248,7 @@ try {
     .status-cancelado    { background:var(--bg-erro-badge); color:var(--cor-erro-claro); }
     .status-default      { background:var(--bg-cabecalho-tabela);    color:var(--texto-suave); }
 
-    .pedido-data { font-size: 0.85rem; color: var(--texto-secundario); }
+    .pedido-data { font-size: 0.85rem; color: var(--texto-secundario); overflow-wrap: anywhere; }
 
     .relatorio-badge {
         display: inline-flex;
@@ -372,7 +373,7 @@ try {
     @media(max-width:900px) {
         .main { padding:32px 20px 60px; }
         .pedidos-header,
-        .pedido-row { grid-template-columns:70px 140px 100px 1fr 80px 50px; }
+        .pedido-row { grid-template-columns:50px 125px 95px 120px minmax(130px, 1fr) 80px 45px; }
     }
 </style>
 </head>
@@ -467,7 +468,7 @@ try {
             }
         ?>
         <div class="user-row" data-nome="<?= strtolower(htmlspecialchars($u['nome'])) ?>">
-            <span class="user-name"><?= htmlspecialchars($u['nome']) ?></span>
+            <button type="button" class="user-name" onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><?= htmlspecialchars($u['nome']) ?></button>
             <span><?= $badge ?></span>
             <div class="dot-menu-wrap">
                 <button class="dot-btn" onclick="toggleUserMenu(event, <?= (int)$u['id_user'] ?>)" title="Opções">
@@ -478,7 +479,7 @@ try {
                     </svg>
                 </button>
                 <div class="dot-dropdown" id="userMenu-<?= (int)$u['id_user'] ?>">
-                    <button onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>')">
+                    <button onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -531,7 +532,8 @@ try {
                 <span>ID</span>
                 <span>Status</span>
                 <span>Criado em</span>
-                <span>Lab. responsável</span>
+                <span>Devolução prevista</span>
+                <span id="pedidoPessoaHeader">Lab. responsável</span>
                 <span>Relatório</span>
                 <span></span>
             </div>
@@ -581,6 +583,7 @@ try {
     let pedidoAtual      = null;
     let usuarioAtualId   = null;
     let usuarioAtualNome = null;
+    let consultaPedidos = 0;
 
     /* Fechar menus ao clicar fora */
     document.addEventListener('click', e => {
@@ -609,6 +612,7 @@ try {
 
     /* Abrir painel de pedidos */
     function abrirPedidos(userId, nome) {
+        const consulta = ++consultaPedidos;
         document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
         usuarioAtualId   = userId;
         usuarioAtualNome = nome;
@@ -622,20 +626,24 @@ try {
         fetch('../api/admin_pedidos_usuario.php?id_user=' + userId)
             .then(r => r.json())
             .then(data => {
-                if (!data.ok) { renderErro('Erro ao carregar pedidos.'); return; }
-                renderPedidos(data.pedidos);
+                if (consulta !== consultaPedidos) return;
+                if (!data.ok) { renderErro(data.erro || 'Erro ao carregar pedidos.'); return; }
+                const ehLaboratorista = data.usuario.tipo_perfil === 'laboratorista';
+                document.getElementById('pedidoPessoaHeader').textContent = ehLaboratorista ? 'Aluno' : 'Lab. responsável';
+                renderPedidos(data.pedidos, ehLaboratorista);
             })
-            .catch(() => renderErro('Erro de comunicação.'));
+            .catch(() => { if (consulta === consultaPedidos) renderErro('Erro de comunicação.'); });
     }
 
     function renderErro(msg) {
         document.getElementById('pedidosBody').innerHTML =
-            '<div class="empty-state"><p>' + msg + '</p></div>';
+            '<div class="empty-state"><p>' + escaparPedidoHtml(msg) + '</p></div>';
     }
 
     function statusCssClass(s) {
         const m = {
             'pendente':'status-pendente',
+            'enviado':'status-pendente',
             'em-separacao':'status-separacao',
             'pronto-para-retirada':'status-pronto',
             'em-andamento':'status-andamento',
@@ -650,6 +658,7 @@ try {
     function formatStatus(s) {
         const m = {
             'pendente':'Pendente',
+            'enviado':'Pendente',
             'em-separacao':'Em Separação',
             'pronto-para-retirada':'Pronto p/ Retirada',
             'em-andamento':'Em Andamento',
@@ -661,7 +670,16 @@ try {
         return m[s] || (s || '—');
     }
 
-    function renderPedidos(pedidos) {
+    function escaparPedidoHtml(valor) {
+        return String(valor ?? '').replace(/[&<>"']/g, caractere => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[caractere]));
+    }
+
+    function formatarDataPedido(valor) {
+        const partes = String(valor || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return partes ? partes[3] + '/' + partes[2] + '/' + partes[1] : '—';
+    }
+
+    function renderPedidos(pedidos, ehLaboratorista = false) {
         if (!pedidos || pedidos.length === 0) {
             document.getElementById('pedidosBody').innerHTML =
                 '<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 12px;width:40px;height:40px;color:var(--icone-vazio)"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg><p>Nenhum pedido encontrado para este usuário.</p></div>';
@@ -670,30 +688,34 @@ try {
 
         const html = pedidos.map(p => {
             const sc  = statusCssClass(p.status);
-            const sl  = formatStatus(p.status);
-            const rel = p.tem_relatorio
+            const sl  = escaparPedidoHtml(formatStatus(p.status));
+            const temRelatorio = p.tem_relatorio;
+            const rel = temRelatorio
                 ? '<span class="relatorio-badge relatorio-sim">✓ Sim</span>'
                 : '<span class="relatorio-badge relatorio-nao">✗ Não</span>';
-            const lab  = p.nome_laboratorista_responsavel || '—';
-            const data = (p.data_criacao || '').substring(0, 10) || '—';
-            const temRel = p.tem_relatorio ? 'true' : 'false';
+            const pessoa = escaparPedidoHtml((ehLaboratorista ? p.nome_aluno : p.nome_laboratorista_responsavel) || '—');
+            const data = formatarDataPedido(p.data_criacao);
+            const devolucao = formatarDataPedido(p.data_devolucao_prevista);
+            const temRel = temRelatorio ? 'true' : 'false';
+            const pedidoId = Number(p.id_pedido);
 
             return `<div class="pedido-row">
-                <span class="pedido-id">#${p.id_pedido}</span>
+                <span class="pedido-id">#${pedidoId}</span>
                 <span><span class="pedido-status ${sc}">${sl}</span></span>
                 <span class="pedido-data">${data}</span>
-                <span class="pedido-data" style="font-size:.82rem;color:var(--texto-auxiliar);">${lab}</span>
+                <span class="pedido-data">${devolucao}</span>
+                <span class="pedido-data" style="font-size:.82rem;color:var(--texto-auxiliar);">${pessoa}</span>
                 <span>${rel}</span>
                 <div class="dot-menu-wrap">
-                    <button class="dot-btn" onclick="togglePedMenu(event,${p.id_pedido})">
+                    <button class="dot-btn" onclick="togglePedMenu(event,${pedidoId})">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/>
                             <circle cx="12" cy="19" r="1"/>
                         </svg>
                     </button>
-                    <div class="dot-dropdown" id="pedMenu-${p.id_pedido}">
-                        <button onclick="abrirModalNotif(${p.id_pedido})">
+                    <div class="dot-dropdown" id="pedMenu-${pedidoId}">
+                        <button onclick="abrirModalNotif(${pedidoId})">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -701,7 +723,7 @@ try {
                             </svg>
                             Notificar Lab.
                         </button>
-                        <button class="danger" onclick="abrirModalApagar(${p.id_pedido},${temRel})">
+                        <button class="danger" onclick="abrirModalApagar(${pedidoId},${temRel})">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"/>
@@ -728,6 +750,7 @@ try {
     }
 
     function fecharPainel() {
+        consultaPedidos++;
         document.getElementById('pedidosPanel').style.display = 'none';
         document.getElementById('usersTable').style.opacity = '';
         const si = document.getElementById('searchInput');

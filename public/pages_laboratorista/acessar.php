@@ -7,7 +7,8 @@ require_once '../../src/config/database.php';
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
 $laboratoristaNome = trim((string) ($authUser['nome'] ?? 'Laboratorista'));
-$hojeEmprestimo = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+$agoraEmprestimo = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
+$hojeEmprestimo = $agoraEmprestimo->format('Y-m-d');
 
 /* ══════════════════════════════════════════
    HANDLER DE AÇÕES (POST — PRG pattern)
@@ -526,6 +527,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('retirada_antecipada');
                     }
                     $datas = array_key_exists('data_retirada_real', $pedidoAtual) ? ['data_retirada_real' => $hojeEmprestimo] : [];
+                    if (array_key_exists('retirada_registrada_em', $pedidoAtual)) {
+                        $datas['retirada_registrada_em'] = $agoraEmprestimo->format('Y-m-d H:i:s');
+                    }
                     $setStatus($pdo, $id_pedido, 'em-andamento', $statusCol, $updatedCol, null, null, $datas);
                     break;
 
@@ -547,6 +551,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $ajustarEstoque(false);
                     $datas = array_key_exists('data_devolucao_real', $pedidoAtual) ? ['data_devolucao_real' => $hojeEmprestimo] : [];
+                    if (array_key_exists('devolucao_registrada_em', $pedidoAtual)) {
+                        $datas['devolucao_registrada_em'] = $agoraEmprestimo->format('Y-m-d H:i:s');
+                    }
                     $setStatus($pdo, $id_pedido, 'finalizado', $statusCol, $updatedCol, null, null, $datas);
                     $notify($pdo, $id_pedido, $uid,
                         'Devolução registrada! Seu pedido foi finalizado.',

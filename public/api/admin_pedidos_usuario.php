@@ -27,41 +27,44 @@ try {
         exit;
     }
 
+    // Estudante: pedidos que fez. Laboratorista: pedidos sob sua responsabilidade.
+    $ehLaboratorista = $usuario['tipo_perfil'] === 'laboratorista';
+    $colunaUsuario = $ehLaboratorista ? 'p.id_laboratorista_responsavel' : 'p.id_user';
     $stmt = $pdo->prepare('
         SELECT p.id_pedido, p.status, p.data_criacao,
                p.data_devolucao_prevista, p.data_devolucao_real,
-               p.nome_laboratorista_responsavel,
-               COUNT(ip.id_item) AS total_itens
+               COALESCE(NULLIF(p.nome_laboratorista_responsavel, \'\'), lab.nome) AS nome_laboratorista_responsavel,
+               aluno.nome AS nome_aluno,
+               (SELECT COUNT(*) FROM Item_Pedido ip WHERE ip.id_pedido = p.id_pedido) AS total_itens
         FROM Pedido p
-        LEFT JOIN Item_Pedido ip ON ip.id_pedido = p.id_pedido
-        WHERE p.id_user = ?
-        GROUP BY p.id_pedido
-        ORDER BY p.data_criacao DESC
+        LEFT JOIN Usuario aluno ON aluno.id_user = p.id_user
+        LEFT JOIN Usuario lab ON lab.id_user = p.id_laboratorista_responsavel
+        WHERE ' . $colunaUsuario . ' = ?
+        ORDER BY p.data_criacao DESC, p.id_pedido DESC
     ');
     $stmt->execute([$id_user]);
     $pedidos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    /* Verificar se tabela Relatorio existe e tem coluna id_pedido */
-    $relCols = [];
+    $entregues = [];
     try {
-        $stmtCols = $pdo->query("
-            SELECT COLUMN_NAME FROM information_schema.COLUMNS
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Relatorio'
+        $stmtRel = $pdo->prepare("
+            SELECT DISTINCT rp.id_pedido
+            FROM Relatorio_Pedido rp
+            JOIN Relatorio r ON r.id_relatorio = rp.id_relatorio
+            JOIN Pedido p ON p.id_pedido = rp.id_pedido
+            WHERE r.enviado_em IS NOT NULL AND {$colunaUsuario} = ?
         ");
-        $relCols = $stmtCols->fetchAll(PDO::FETCH_COLUMN);
-    } catch (Throwable) {}
-
-    $temIdPedidoCol = in_array('id_pedido', $relCols, true);
+        $stmtRel->execute([$id_user]);
+        $entregues = array_fill_keys($stmtRel->fetchAll(PDO::FETCH_COLUMN), true);
+    } catch (PDOException $erro) {
+        if ($erro->getCode() !== '42S02') {
+            throw $erro;
+        }
+        // Bancos anteriores ao módulo ainda podem consultar os pedidos.
+    }
 
     foreach ($pedidos as &$ped) {
-        $ped['tem_relatorio'] = false;
-        if ($temIdPedidoCol) {
-            try {
-                $stmtRel = $pdo->prepare('SELECT COUNT(*) FROM Relatorio WHERE id_pedido = ?');
-                $stmtRel->execute([$ped['id_pedido']]);
-                $ped['tem_relatorio'] = (int) $stmtRel->fetchColumn() > 0;
-            } catch (Throwable) {}
-        }
+        $ped['tem_relatorio'] = isset($entregues[$ped['id_pedido']]);
     }
     unset($ped);
 
