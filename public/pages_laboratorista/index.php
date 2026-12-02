@@ -52,8 +52,9 @@ try {
         }
 
         if ($dataPrazoCol !== null) {
-            $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} = 'em-andamento' AND {$dataPrazoCol} IS NOT NULL AND {$dataPrazoCol} < NOW()");
-            $stmt->execute();
+            $hojeLab = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+            $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} IN ('em-andamento', 'em-atraso') AND ({$statusCol} = 'em-atraso' OR ({$dataPrazoCol} IS NOT NULL AND {$dataPrazoCol} < :hoje))");
+            $stmt->execute(['hoje' => $hojeLab]);
             $devolucoes_em_atraso = (int) ($stmt->fetch()['total'] ?? 0);
         }
     }

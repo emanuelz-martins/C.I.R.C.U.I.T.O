@@ -10,7 +10,7 @@ function iniciarGoogleLogin() {
     googleLoginInicializado = true;
     const destino = document.getElementById('googleButton');
     google.accounts.id.initialize({
-        client_id: config.clientId, nonce: config.nonce, hd: config.domain,
+        client_id: config.clientId, nonce: config.nonce, hd: '*',
         auto_select: false, ux_mode: 'popup', callback: receberContaGoogle
     });
     destino.hidden = false;

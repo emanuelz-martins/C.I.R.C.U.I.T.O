@@ -70,7 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
         $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS justificativa TEXT NULL');
         $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS data_solicitada DATE NULL');
 
-        $stmtPedido = $pdo->prepare('SELECT id_pedido, id_user, ' . $statusCol . ' AS status_atual FROM Pedido WHERE id_pedido = :id_pedido LIMIT 1');
+        $temDevPrevCol = in_array('data_devolucao_prevista', $pedidoCols, true);
+        $stmtPedido = $pdo->prepare('SELECT id_pedido, id_user, ' . $statusCol . ' AS status_atual, ' . ($temDevPrevCol ? 'data_devolucao_prevista' : 'NULL') . ' AS data_devolucao_prevista FROM Pedido WHERE id_pedido = :id_pedido LIMIT 1');
         $stmtPedido->execute(['id_pedido' => $id_pedido_post]);
         $pedidoRow = $stmtPedido->fetch();
 
@@ -85,17 +86,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
             exit;
         }
 
+        $hoje = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+        $devolucaoAtual = trim((string) ($pedidoRow['data_devolucao_prevista'] ?? ''));
+        $baseMinimaRenovacao = ($devolucaoAtual !== '' && $devolucaoAtual > $hoje) ? $devolucaoAtual : $hoje;
+
         $dataFinal = null;
         if ($opcaoExtensao === '7+') {
-            $dt = DateTimeImmutable::createFromFormat('Y-m-d', $dataSolicitada);
+            $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $dataSolicitada, new DateTimeZone('America/Sao_Paulo'));
             $dataFinal = ($dt && $dt->format('Y-m-d') === $dataSolicitada) ? $dataSolicitada : null;
             if ($dataFinal === null) {
                 header('Location: ' . $redirect . '&erro=renovacao_data');
                 exit;
             }
 
-            $hoje = (new DateTimeImmutable('today'))->format('Y-m-d');
-            if ($dataFinal < $hoje) {
+            if ($dataFinal <= $baseMinimaRenovacao) {
                 header('Location: ' . $redirect . '&erro=renovacao_data_passada');
                 exit;
             }
@@ -245,6 +249,8 @@ try {
                     break;
                 }
             }
+            $temRetiradaPrevista = in_array('data_retirada_prevista', $pedidoCols, true);
+            $temDevolucaoPrevista = in_array('data_devolucao_prevista', $pedidoCols, true);
 
             if ($statusCol !== null) {
                 $select = [
@@ -252,6 +258,9 @@ try {
                     ($numeroCol !== null ? "p.{$numeroCol}" : 'p.id_pedido') . ' AS numero_pedido',
                     "p.{$statusCol} AS status_pedido",
                     ($dataEntregaCol !== null ? "DATE_FORMAT(p.{$dataEntregaCol}, '%d/%m/%Y')" : 'NULL') . ' AS data_entrega',
+                    ($temRetiradaPrevista ? "DATE_FORMAT(p.data_retirada_prevista, '%d/%m/%Y')" : 'NULL') . ' AS retirada_prevista',
+                    ($temDevolucaoPrevista ? "DATE_FORMAT(p.data_devolucao_prevista, '%d/%m/%Y')" : 'NULL') . ' AS devolucao_prevista',
+                    ($temDevolucaoPrevista ? 'p.data_devolucao_prevista' : 'NULL') . ' AS devolucao_prevista_iso',
                     ($dataCriacaoCol !== null ? "DATE_FORMAT(p.{$dataCriacaoCol}, '%d/%m/%Y')" : 'NULL') . ' AS data_criacao_fmt',
                     ($dataAtualizacaoCol !== null ? "DATE_FORMAT(p.{$dataAtualizacaoCol}, '%d/%m/%Y')" : 'NULL') . ' AS data_atualizacao_fmt',
                 ];
@@ -287,6 +296,9 @@ try {
                         'status' => $statusUi,
                         'status_pedido' => $rawStatus,
                         'data_entrega' => $row['data_entrega'] ?? 'N/A',
+                        'retirada_prevista' => $row['retirada_prevista'] ?? null,
+                        'devolucao_prevista' => $row['devolucao_prevista'] ?? null,
+                        'devolucao_prevista_iso' => $row['devolucao_prevista_iso'] ?? null,
                         'itens' => [],
                         'historico' => [],
                     ];
@@ -435,6 +447,13 @@ $etapas = [
         font-weight: 800;
         color: var(--texto-principal);
         white-space: nowrap;
+    }
+
+    .periodo-pedido {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        color: var(--texto-secundario);
     }
 
     /* ── Barra de progresso de status ──────── */
@@ -884,11 +903,14 @@ $etapas = [
     }
 
     .status-badge.em-andamento         { background-color: var(--status-andamento-bg); color: var(--status-andamento-texto); }
-    .status-badge.pronto-para-retirada { background-color: var(--status-pronto-bg); color: var(--status-pronto-texto); }
+    .status-badge.pronto-para-retirada,
+    .status-badge.renovacao-solicitada { background-color: var(--status-pronto-bg); color: var(--status-pronto-texto); }
     .status-badge.em-separacao         { background-color: var(--status-separacao-bg); color: var(--status-separacao-texto); }
     .status-badge.enviado              { background-color: var(--status-enviado-bg); color: var(--status-enviado-texto); }
     .status-badge.finalizado           { background-color: var(--status-finalizado-bg); color: var(--status-finalizado-texto); }
-    .status-badge.cancelado            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
+    .status-badge.cancelado,
+    .status-badge.negado,
+    .status-badge.em-atraso            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
 
     .btn-details {
         width: 40px;
@@ -1014,7 +1036,14 @@ $etapas = [
     <!-- Estado atual -->
     <div class="estado-header">
         <h2 class="section-title">Estado atual do pedido</h2>
-        <span class="data-entrega">Data de entrega: <?= htmlspecialchars($pedido['data_entrega'] ?? 'N/A') ?></span>
+        <?php if (!empty($pedido['retirada_prevista']) && !empty($pedido['devolucao_prevista'])): ?>
+            <div class="periodo-pedido">
+                <span>Retirada prevista: <strong><?= htmlspecialchars($pedido['retirada_prevista']) ?></strong></span>
+                <span>Devolução prevista: <strong><?= htmlspecialchars($pedido['devolucao_prevista']) ?></strong></span>
+            </div>
+        <?php else: ?>
+            <span class="data-entrega">Data de entrega: <?= htmlspecialchars($pedido['data_entrega'] ?? 'N/A') ?></span>
+        <?php endif; ?>
     </div>
 
     <div class="status-bar">
@@ -1025,6 +1054,7 @@ $etapas = [
         <?php endforeach; ?>
     </div>
 
+    <?php if (in_array($pedido['status_pedido'] ?? '', ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true)): ?>
     <div class="renovacao-box">
         <p class="renovacao-texto">
             Precisa de um prazo maior? <strong>Solicite renovação e espere a confirmação do responsável.</strong>
@@ -1042,9 +1072,10 @@ $etapas = [
         <?php if ($renovacao_ok === 'ok'): ?>
             <p class="renovacao-feedback ok">Solicitação enviada com sucesso ao laboratorista.</p>
         <?php elseif (str_starts_with($renovacao_erro, 'renovacao')): ?>
-            <p class="renovacao-feedback erro">Não foi possível enviar sua solicitação de renovação. Verifique os dados e tente novamente.</p>
+            <p class="renovacao-feedback erro">Não foi possível enviar sua solicitação de renovação. Escolha uma data posterior ao prazo atual e tente novamente.</p>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <!-- Itens do pedido -->
     <h2 class="section-title">Itens dos pedidos</h2>
@@ -1167,7 +1198,11 @@ function atualizarCampos7Mais() {
 
     const hoje = new Date();
     const hojeIso = new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    data.min = hojeIso;
+    const devolucaoIso = <?= json_encode((string) ($pedido['devolucao_prevista_iso'] ?? '')) ?>;
+    const baseIso = devolucaoIso && devolucaoIso > hojeIso ? devolucaoIso : hojeIso;
+    const minDate = new Date(baseIso + 'T00:00:00Z');
+    minDate.setUTCDate(minDate.getUTCDate() + 1);
+    data.min = minDate.toISOString().slice(0, 10);
 
     campos.classList.toggle('open', isSeteMais);
     data.required = !!isSeteMais;
@@ -1205,11 +1240,10 @@ document.getElementById('formRenovacao')?.addEventListener('submit', function (e
     }
 
     if (isSeteMais && data !== '') {
-        const hoje = new Date();
-        const hojeIso = new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-        if (data < hojeIso) {
+        const minPermitido = document.getElementById('extensaoData')?.min || '';
+        if (minPermitido && data < minPermitido) {
             e.preventDefault();
-            if (erro) erro.textContent = 'A data sugerida não pode ser menor que hoje.';
+            if (erro) erro.textContent = 'Escolha uma data posterior ao prazo de devolução atual.';
         }
     }
 });

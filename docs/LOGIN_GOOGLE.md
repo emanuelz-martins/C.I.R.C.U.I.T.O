@@ -1,9 +1,20 @@
 # Login Google institucional
 
-O botão Google fica no painel branco da tela de login. Ele aceita somente contas
-com e-mail verificado no formato `nome.12345@aluno.iffar.edu.br`: nome, ponto,
-cinco dígitos e domínio exato. O domínio de organização informado pelo Google
-(`hd`) também deve ser `aluno.iffar.edu.br`.
+O botão Google fica no painel branco da tela de login. O acesso exige e-mail
+verificado e um domínio de organização do Google Workspace (`hd`) que esteja
+na lista de domínios do IFFar:
+
+- `aluno.iffar.edu.br`: nome, ponto e 5, 6 ou 10 dígitos. A
+  [DTI documenta o formato com matrícula](https://sites.google.com/iffarroupilha.edu.br/email/como-ativar),
+  e o [edital de Santo Augusto](https://www.iffarroupilha.edu.br/component/k2/attachments/download/48512/21bc527967bc467bb23ede78060b5208#page=12) mostra endereços com dez dígitos.
+- `iffarroupilha.edu.br`: domínio de servidores no
+  [edital de Júlio de Castilhos](https://www.iffarroupilha.edu.br/component/k2/attachments/download/52611/8564a51a6977b4e1f8f2878abd89c030#page=5).
+- `iffar.edu.br`: também listado no
+  [inventário de domínios do G Suite do IFFar](https://www.iffarroupilha.edu.br/component/k2/attachments/download/23927/035e1d86d7b15ebac582874b6d2e962f#page=110).
+
+O e-mail e o `hd` precisam pertencer à lista. Eles podem indicar domínios
+distintos do IFFar quando o Google emitir a conta dessa forma. O botão sugere
+contas Workspace, e a lista de permissão é aplicada pelo servidor.
 
 O servidor verifica assinatura RS256, emissor, destinatário, validade e nonce do
 ID token. O filtro visual de contas do Google não substitui essa verificação.

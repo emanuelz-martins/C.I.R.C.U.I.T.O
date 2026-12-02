@@ -2,6 +2,7 @@
     'use strict';
     const config = JSON.parse(document.getElementById('contaEmailConfig').textContent);
     const error = document.getElementById('contaErro');
+    const erroIdentidade = document.getElementById('contaErroIdentidade');
     const panels = { identidade: 'etapaIdentidade', endereco: 'etapaEndereco', codigo: 'etapaCodigo' };
     const dialog = document.getElementById('avisoCadastro');
     let etapa = config.etapa;
@@ -23,10 +24,16 @@
         btn.disabled = busy || cooldown > 0;
         btn.textContent = cooldown > 0 ? `Reenviar em ${cooldown}s` : 'Reenviar código';
     }
+    function limparErros() {
+        for (const aviso of [error, erroIdentidade]) {
+            aviso.hidden = true;
+            aviso.textContent = '';
+        }
+    }
     async function enviar(acao, values = {}) {
         if (busy) return null;
         busy = true;
-        error.hidden = true;
+        limparErros();
         document.querySelectorAll('button').forEach(btn => { btn.disabled = true; });
         try {
             const body = new URLSearchParams({ acao, csrf_email: config.csrf, ...values });
@@ -39,9 +46,10 @@
             if (data.destino) { window.location.assign(data.destino); return null; }
             return data;
         } catch (e) {
-            error.textContent = e instanceof Error ? e.message : 'Falha de conexão. Tente novamente.';
-            error.hidden = false;
-            error.scrollIntoView({ block: 'nearest' });
+            const aviso = acao === 'autenticar' ? erroIdentidade : error;
+            aviso.hidden = false;
+            aviso.textContent = e instanceof Error ? e.message : 'Falha de conexão. Tente novamente.';
+            aviso.scrollIntoView({ block: 'nearest' });
             return null;
         } finally {
             document.getElementById('contaSenha').value = '';
@@ -76,7 +84,7 @@
         await enviar('confirmar', { codigo: document.getElementById('contaCodigo').value });
     });
     document.getElementById('reenviarCodigo').addEventListener('click', enviarCodigo);
-    document.getElementById('trocarEndereco').addEventListener('click', () => { error.hidden = true; mostrar('endereco'); });
+    document.getElementById('trocarEndereco').addEventListener('click', () => { limparErros(); mostrar('endereco'); });
     document.getElementById('cancelarEmail')?.addEventListener('click', async e => {
         const destino = e.currentTarget.dataset.destino;
         if (await enviar('cancelar')) window.location.assign(destino);

@@ -32,6 +32,15 @@ button:disabled { opacity: .5; cursor: wait; }
 .conta-acoes { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 .conta-acoes button { padding: 4px 0; border: 0; background: transparent; color: var(--texto-secundario); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .conta-erro { border-left: 3px solid var(--cor-erro); color: var(--texto-principal); background: var(--bg-campo); padding: 12px 14px; font-size: 13px; line-height: 1.5; border-radius: 6px; margin-bottom: 20px; }
+.conta-erro-identidade {
+    margin: 8px 0 0;
+    padding: 6px 9px;
+    border-left-width: 2px;
+    color: var(--texto-erro);
+    background: var(--bg-erro-sutil);
+    font-size: 12px;
+    line-height: 1.4;
+}
 dialog { width: min(100% - 32px, 470px); padding: 30px; border: 1px solid var(--borda-card); border-radius: 20px; color: var(--texto-principal); background: var(--bg-modal); box-shadow: var(--sombra-modal); }
 dialog::backdrop { background: var(--overlay-modal); }
 dialog p { margin: 14px 0 0; }

@@ -4,6 +4,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../vendor/autoload.php';
 
 const GOOGLE_DOMINIO_ALUNO = 'aluno.iffar.edu.br';
+const GOOGLE_DOMINIOS_IFFAR = [GOOGLE_DOMINIO_ALUNO, 'iffarroupilha.edu.br', 'iffar.edu.br'];
 
 function googleClientId(): string
 {
@@ -12,11 +13,22 @@ function googleClientId(): string
     return preg_match('/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/D', $id) ? $id : '';
 }
 
-function googleEmailAlunoValido(string $email): bool
+function googleEmailInstitucionalValido(string $email): bool
 {
-    // Confere apenas o padrão do e-mail. Não extrai nem reconstrói CPF.
-    return strlen($email) <= 150
-        && preg_match('/^[a-z][a-z0-9._-]*\.[0-9]{5}@aluno\.iffar\.edu\.br$/D', $email) === 1;
+    if (strlen($email) > 150 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $separador = strrpos($email, '@');
+    $dominio = substr($email, $separador + 1);
+    if (!in_array($dominio, GOOGLE_DOMINIOS_IFFAR, true)) {
+        return false;
+    }
+    if ($dominio === GOOGLE_DOMINIO_ALUNO) {
+        // Cinco dígitos mantêm o formato anterior; seis e dez aparecem em contas por matrícula.
+        $usuario = substr($email, 0, $separador);
+        return preg_match('/^[a-z][a-z0-9._-]*\.(?:[0-9]{5,6}|[0-9]{10})$/D', $usuario) === 1;
+    }
+    return true;
 }
 
 function googleChavesPublicas(bool $renovar = false): array
@@ -64,9 +76,12 @@ function verificarIdentidadeGoogle(string $token, array $jwks, string $clientId,
         throw new InvalidArgumentException('Não foi possível validar a identificação Google. Recarregue a página.');
     }
     $email = is_string($claims['email'] ?? null) ? strtolower(trim($claims['email'])) : '';
+    $dominioWorkspace = $claims['hd'] ?? null;
     if (($claims['email_verified'] ?? null) !== true
-        || ($claims['hd'] ?? '') !== GOOGLE_DOMINIO_ALUNO || !googleEmailAlunoValido($email)) {
-        throw new DomainException('Use uma conta institucional no formato nome.12345@aluno.iffar.edu.br.');
+        || !in_array($dominioWorkspace, GOOGLE_DOMINIOS_IFFAR, true)
+        || !googleEmailInstitucionalValido($email)) {
+        throw new DomainException('Use sua conta Google institucional do IFFar. São aceitos @'
+            . implode(', @', GOOGLE_DOMINIOS_IFFAR) . '.');
     }
     $sub = $claims['sub'] ?? '';
     $nome = is_string($claims['name'] ?? null) ? trim($claims['name']) : '';
@@ -84,7 +99,7 @@ function verificarIdentidadeGoogle(string $token, array $jwks, string $clientId,
 function sincronizarUsuarioGoogle(PDO $pdo, array $perfil): array
 {
     if (!is_string($perfil['sub'] ?? null) || !preg_match('/^[\x21-\x7E]{1,255}$/D', $perfil['sub'])
-        || !googleEmailAlunoValido((string) ($perfil['email'] ?? '')) || trim((string) ($perfil['nome'] ?? '')) === '') {
+        || !googleEmailInstitucionalValido((string) ($perfil['email'] ?? '')) || trim((string) ($perfil['nome'] ?? '')) === '') {
         throw new InvalidArgumentException('Perfil institucional Google inválido.');
     }
     $pdo->beginTransaction();

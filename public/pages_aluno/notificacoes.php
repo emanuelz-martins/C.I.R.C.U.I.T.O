@@ -265,7 +265,12 @@ function formatarMensagemNotificacao(string $mensagem): string {
     <div class="notif-empty">Não foi possível carregar as notificações. Tente novamente.</div>
     <?php else:
         $grupos = ['avisos' => 'Avisos do laboratório', 'automaticas' => 'Pedidos'];
-        $grupoInicial = empty($notificacoes['avisos']) && !empty($notificacoes['automaticas']) ? 'automaticas' : 'avisos';
+        $naoLidasAvisos = count(array_filter($notificacoes['avisos'], static fn($n) => !$n['lida']));
+        $naoLidasPedidos = count(array_filter($notificacoes['automaticas'], static fn($n) => !$n['lida']));
+        $grupoInicial = (($naoLidasAvisos === 0 && $naoLidasPedidos > 0)
+            || (empty($notificacoes['avisos']) && !empty($notificacoes['automaticas'])))
+            ? 'automaticas'
+            : 'avisos';
     ?>
     <div class="notif-tabs" role="tablist" aria-label="Tipos de notificação">
         <?php foreach ($grupos as $grupo => $rotulo):
@@ -289,6 +294,9 @@ function formatarMensagemNotificacao(string $mensagem): string {
                     <h2 class="notif-titulo" id="titulo-<?= $idNot ?>"><?= htmlspecialchars($n['titulo'], ENT_QUOTES, 'UTF-8') ?><?php if (!$n['lida']): ?><span class="dot-new" role="img" aria-label="Não lida"></span><?php endif; ?></h2>
                     <?php if ($texto['remetente'] !== ''): ?><p class="notif-remetente"><?= htmlspecialchars($texto['remetente'], ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
                     <p class="notif-mensagem"><?= formatarMensagemNotificacao($texto['mensagem']) ?></p>
+                    <?php if (!empty($n['id_pedido'])): ?>
+                        <a href="./pedido.php?id=<?= (int) $n['id_pedido'] ?>" style="display:inline-block;margin-top:8px;font-size:.82rem;font-weight:600;color:var(--cor-primaria);text-decoration:underline;">Ver pedido #<?= (int) $n['id_pedido'] ?></a>
+                    <?php endif; ?>
                     <time class="notif-data" datetime="<?= date('c', strtotime($n['data'])) ?>"><?= date('d/m/Y', strtotime($n['data'])) ?> às <?= date('H:i', strtotime($n['data'])) ?></time>
                 </div>
                 <div class="notif-actions">

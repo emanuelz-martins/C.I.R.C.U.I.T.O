@@ -11,7 +11,7 @@ unset($_SESSION['erro_google']);
 $accessType = 'sigaa';
 $googleClient = googleClientId();
 $_SESSION['google_login'] = ['csrf' => bin2hex(random_bytes(32)), 'nonce' => bin2hex(random_bytes(32)), 'criado' => time()];
-$googlePagina = ['clientId' => $googleClient, 'csrf' => $_SESSION['google_login']['csrf'], 'nonce' => $_SESSION['google_login']['nonce'], 'domain' => GOOGLE_DOMINIO_ALUNO];
+$googlePagina = ['clientId' => $googleClient, 'csrf' => $_SESSION['google_login']['csrf'], 'nonce' => $_SESSION['google_login']['nonce']];
 
 function normalizarLogin(string $login): string
 {
@@ -231,8 +231,8 @@ $temaCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/tema.css';
                 </ul>
             </div>
             <div class="google-access">
-                <h2>Entre com sua conta de estudante</h2>
-                <p>Use seu e-mail institucional <strong>@aluno.iffar.edu.br</strong>.</p>
+                <h2>Entre com sua conta do IFFar</h2>
+                <p>Use seu e-mail institucional: <?= htmlspecialchars('@' . implode(', @', GOOGLE_DOMINIOS_IFFAR), ENT_QUOTES, 'UTF-8') ?>.</p>
                 <button type="button" class="google-placeholder" id="googlePlaceholder" disabled><img src="assets/img/sempre/google-g.png" alt="">Entrar com o Google</button>
                 <div id="googleButton" hidden></div>
                 <p class="google-note" id="googleNote"><?= $googleClient === '' ? 'Acesso Google em configuração.' : 'Carregando acesso Google…' ?></p>
@@ -280,7 +280,7 @@ $temaCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/tema.css';
 
     </script>
     <script type="application/json" id="googleConfig"><?= json_encode($googlePagina, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-    <script src="assets/js/google-login.js" defer></script>
+    <script src="assets/js/google-login.js?v=2" defer></script>
     <?php if ($googleClient !== ''): ?><script src="https://accounts.google.com/gsi/client" async defer onload="window.iniciarGoogleLogin?.()" onerror="window.falhaCarregamentoGoogle?.()"></script><?php endif; ?>
 </body>
 </html>

@@ -35,10 +35,10 @@ $config = ['etapa' => $etapa, 'endpoint' => $base . '/api/email_conta.php', 'csr
     <title><?= $inicial ? 'Complete sua conta' : 'E-mail da conta' ?> – C.I.R.C.U.I.T.O.</title>
     <script src="<?= $esc($base) ?>/assets/js/tema.js"></script>
     <link rel="stylesheet" href="<?= $esc($base) ?>/assets/css/tema.css">
-    <link rel="stylesheet" href="<?= $esc($base) ?>/assets/css/conta-email.css">
+    <link rel="stylesheet" href="<?= $esc($base) ?>/assets/css/conta-email.css?v=2">
     <link rel="icon" type="image/svg+xml" href="<?= $esc($base) ?>/assets/img/sempre/circuito.svg">
     <script id="contaEmailConfig" type="application/json"><?= json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-    <script src="<?= $esc($base) ?>/assets/js/conta-email.js" defer></script>
+    <script src="<?= $esc($base) ?>/assets/js/conta-email.js?v=2" defer></script>
 </head>
 <body>
 <?php if ($inicial): ?>
@@ -65,7 +65,8 @@ $config = ['etapa' => $etapa, 'endpoint' => $base . '/api/email_conta.php', 'csr
             <label for="contaLogin"><?= $sigaa ? 'CPF' : 'Login' ?></label>
             <input id="contaLogin" name="login" autocomplete="username" value="<?= $esc($u['login']) ?>" maxlength="100" <?= $sigaa ? 'inputmode="numeric" data-cpf' : '' ?> required>
             <label for="contaSenha">Senha <?= $sigaa ? 'SIGAA' : 'da conta' ?></label>
-            <input id="contaSenha" name="senha" type="password" autocomplete="current-password" maxlength="1024" required>
+            <input id="contaSenha" name="senha" type="password" autocomplete="current-password" maxlength="1024" aria-describedby="contaErroIdentidade" required>
+            <div id="contaErroIdentidade" class="conta-erro conta-erro-identidade" role="alert" hidden></div>
             <button type="submit" class="conta-primario">Confirmar identidade</button>
         </form>
     </section>

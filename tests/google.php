@@ -43,12 +43,29 @@ $validar = static function (array $valores) use ($privada, $jwks, $clientId, $no
 try {
     $perfil = $validar($claims);
     conferir($perfil['email'] === $claims['email'] && $perfil['nome'] === $claims['name'] && $perfil['foto'] === $claims['picture'], 'token assinado válido fornece nome, e-mail e foto');
+    foreach (['teste.123456@aluno.iffar.edu.br', 'teste.2026301234@aluno.iffar.edu.br'] as $email) {
+        conferir($validar(array_replace($claims, ['email' => $email]))['email'] === $email, 'aceita e-mail de aluno por matrícula');
+    }
+    foreach (['iffarroupilha.edu.br', 'iffar.edu.br'] as $dominio) {
+        $email = 'docente.teste@' . $dominio;
+        $perfilServidor = $validar(array_replace($claims, [
+            'email' => $email, 'hd' => $dominio, 'sub' => $sub . '-' . $dominio,
+        ]));
+        $servidor = sincronizarUsuarioGoogle($pdo, $perfilServidor);
+        $ids[] = (int) $servidor['id_user'];
+        conferir($servidor['email'] === $email && $servidor['tipo_perfil'] === 'estudante', 'aceita ' . $dominio . ' com o perfil básico');
+    }
+    $emailAlias = 'docente.teste@iffar.edu.br';
+    conferir($validar(array_replace($claims, ['email' => $emailAlias, 'hd' => 'iffarroupilha.edu.br']))['email'] === $emailAlias,
+        'aceita endereço IFFar quando o Google informa outro domínio institucional no hd');
     foreach (['aud' => 'outro.apps.googleusercontent.com', 'iss' => 'https://outro.example', 'nonce' => 'outro', 'exp' => time() - 30,
-        'iat' => time() + 300, 'hd' => 'iffar.edu.br', 'email_verified' => false, 'sub' => '', 'name' => ''] as $campo => $valor) {
+        'iat' => time() + 300, 'hd' => 'outro.example', 'email_verified' => false, 'sub' => '', 'name' => ''] as $campo => $valor) {
         rejeitar(fn () => $validar(array_replace($claims, [$campo => $valor])), 'rejeita claim inválida: ' . $campo);
     }
-    foreach (['aluno@gmail.com', 'teste.12345@aluno.iffar.edu.br.evil.example', 'teste.12345@iffar.edu.br',
-        'teste@aluno.iffar.edu.br', 'teste.1234@aluno.iffar.edu.br', 'teste.123456@aluno.iffar.edu.br',
+    rejeitar(fn () => $validar(array_diff_key($claims, ['hd' => true])), 'e-mail institucional sem organização Google Workspace é recusado');
+    rejeitar(fn () => $validar(array_replace($claims, ['hd' => 'iffarroupilha.edu.br.example'])), 'recusa domínio de organização parecido');
+    foreach (['aluno@gmail.com', 'teste.12345@aluno.iffar.edu.br.example', 'docente.teste@iffarroupilha.edu.br.example',
+        'docente.teste@sub.iffar.edu.br', 'teste@aluno.iffar.edu.br', 'teste.1234@aluno.iffar.edu.br',
         'teste.12345+alias@aluno.iffar.edu.br'] as $email) {
         rejeitar(fn () => $validar(array_replace($claims, ['email' => $email])), 'rejeita e-mail fora do padrão: ' . $email);
     }
@@ -101,6 +118,9 @@ try {
     conferir($status === 200 && str_contains($html, 'id="googleConfig"'), 'tela oferece configuração Google sem erros');
     preg_match('/<script type="application\/json" id="googleConfig">(.*?)<\/script>/s', $html, $configMatch);
     $config = json_decode($configMatch[1] ?? '', true, 512, JSON_THROW_ON_ERROR);
+    conferir(!isset($config['domain']) && str_contains($html, 'Entre com sua conta do IFFar')
+        && str_contains($html, '@iffarroupilha.edu.br') && str_contains($html, '@iffar.edu.br'),
+        'tela informa os domínios institucionais e não restringe o seletor a alunos');
     [$status] = $pedir('/google_login.php');
     conferir($status === 405, 'endpoint Google recusa GET');
     [$status] = $pedir('/google_login.php', '{}', ['Content-Type: application/json', 'X-CSRF-Token: errado']);

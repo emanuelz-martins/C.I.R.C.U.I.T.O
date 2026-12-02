@@ -7,6 +7,7 @@ require_once '../../src/config/database.php';
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
 $laboratoristaNome = trim((string) ($authUser['nome'] ?? 'Laboratorista'));
+$hojeEmprestimo = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
 
 /* ══════════════════════════════════════════
    HANDLER DE AÇÕES (POST — PRG pattern)
@@ -85,13 +86,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $row ? (int) $row['id_user'] : null;
             };
 
-            $getPedidoStatus = static function (PDO $pdo, int $id, string $statusCol): ?string {
-                $s = $pdo->prepare("SELECT {$statusCol} AS status_atual FROM Pedido WHERE id_pedido = :id LIMIT 1");
-                $s->execute(['id' => $id]);
-                $row = $s->fetch();
-                return $row ? (string) ($row['status_atual'] ?? '') : null;
-            };
-
             $setStatus = static function (
                 PDO $pdo,
                 int $id,
@@ -99,7 +93,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 string $statusCol,
                 ?string $updatedCol,
                 ?string $motivoCol = null,
-                ?string $motivo = null
+                ?string $motivo = null,
+                array $datas = []
             ): void {
                 $sets = ["{$statusCol} = :status"];
                 $params = ['status' => $status, 'id' => $id];
@@ -111,40 +106,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $sets[] = "{$motivoCol} = :motivo";
                     $params['motivo'] = $motivo;
                 }
+                foreach ($datas as $campo => $data) {
+                    $sets[] = "{$campo} = :{$campo}";
+                    $params[$campo] = $data;
+                }
 
                 $sql = 'UPDATE Pedido SET ' . implode(', ', $sets) . ' WHERE id_pedido = :id';
                 $pdo->prepare($sql)->execute($params);
-            };
-
-            $getResponsavelAtual = static function (PDO $pdo, int $id, ?string $responsavelIdCol): ?int {
-                if ($responsavelIdCol === null) {
-                    return null;
-                }
-
-                $s = $pdo->prepare("SELECT {$responsavelIdCol} AS id_resp FROM Pedido WHERE id_pedido = :id LIMIT 1");
-                $s->execute(['id' => $id]);
-                $row = $s->fetch();
-                if (!$row) {
-                    throw new RuntimeException('pedido_nao_encontrado');
-                }
-
-                $idResp = isset($row['id_resp']) ? (int) $row['id_resp'] : 0;
-                return $idResp > 0 ? $idResp : null;
-            };
-
-            $getFluxoLivreAtual = static function (PDO $pdo, int $id, ?string $fluxoLivreCol): bool {
-                if ($fluxoLivreCol === null) {
-                    return false;
-                }
-
-                $s = $pdo->prepare("SELECT {$fluxoLivreCol} AS fluxo_livre FROM Pedido WHERE id_pedido = :id LIMIT 1");
-                $s->execute(['id' => $id]);
-                $row = $s->fetch();
-                if (!$row) {
-                    throw new RuntimeException('pedido_nao_encontrado');
-                }
-
-                return (int) ($row['fluxo_livre'] ?? 0) === 1;
             };
 
             /* Cria notificação para o estudante */
@@ -212,14 +180,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare($sql)->execute($params);
             };
 
-            $responsavelAtualId = $getResponsavelAtual($pdo, $id_pedido, $responsavelIdCol);
-            $fluxoLivreAtual = $getFluxoLivreAtual($pdo, $id_pedido, $fluxoLivreCol);
-            if (!in_array($action, ['assumir', 'liberar'], true)
-                && !$fluxoLivreAtual
-                && ($responsavelAtualId === null || $responsavelAtualId !== $laboratoristaId)
-            ) {
-                throw new RuntimeException('pedido_bloqueado');
+            if (!in_array($action, ['assumir', 'liberar'], true)) {
+                // A conferência e a mudança de estado usam a mesma linha travada.
+                $pdo->beginTransaction();
+                $stmtPedido = $pdo->prepare('SELECT * FROM Pedido WHERE id_pedido = :id FOR UPDATE');
+                $stmtPedido->execute(['id' => $id_pedido]);
+                $pedidoAtual = $stmtPedido->fetch();
+                if (!$pedidoAtual || $laboratoristaId <= 0) {
+                    throw new RuntimeException('pedido_bloqueado');
+                }
+                $responsavelAtualId = (int) ($pedidoAtual[$responsavelIdCol] ?? 0);
+                $fluxoLivreAtual = (int) ($pedidoAtual[$fluxoLivreCol] ?? 0) === 1;
+                if (!$fluxoLivreAtual && $responsavelAtualId !== $laboratoristaId) {
+                    throw new RuntimeException('pedido_bloqueado');
+                }
+                $statusAtualPedido = $pedidoAtual[$statusCol];
+                $uid = (int) $pedidoAtual['id_user'];
+                $dataRetirada = $pedidoAtual['data_retirada_prevista'] ?? null;
+                $dataDevolucao = $pedidoAtual['data_devolucao_prevista'] ?? null;
+                $temPeriodo = $dataRetirada !== null && $dataDevolucao !== null;
+                $retiradaValida = $temPeriodo ? max($dataRetirada, $hojeEmprestimo) : null;
+                $periodoEncerrado = $temPeriodo && $retiradaValida >= $dataDevolucao;
             }
+
+            $ajustarEstoque = static function (bool $reservar) use ($pdo, $id_pedido, $itemTable, $itemCols, $compQtdCol, $compStatusCol): void {
+                $itemCompCol = in_array('id_comp', $itemCols, true) ? 'id_comp'
+                    : (in_array('id_componente', $itemCols, true) ? 'id_componente' : null);
+                $itemQtdCol = in_array('qtd_solicitada', $itemCols, true) ? 'qtd_solicitada'
+                    : (in_array('quantidade', $itemCols, true) ? 'quantidade' : null);
+                if (!$itemTable || !$compQtdCol || !$itemCompCol || !$itemQtdCol || !in_array('id_pedido', $itemCols, true)) {
+                    throw new RuntimeException('schema_estoque');
+                }
+                $stmtItens = $pdo->prepare(
+                    "SELECT {$itemCompCol} AS id_comp, SUM({$itemQtdCol}) AS qtd
+                     FROM {$itemTable} WHERE id_pedido = :id GROUP BY {$itemCompCol} ORDER BY {$itemCompCol}"
+                );
+                $stmtItens->execute(['id' => $id_pedido]);
+                $itensPedido = $stmtItens->fetchAll();
+                if (!$itensPedido) {
+                    if ($reservar) {
+                        throw new RuntimeException('estoque_insuficiente');
+                    }
+                    return;
+                }
+                $travarComp = $pdo->prepare("SELECT {$compQtdCol} FROM Componente WHERE id_comp = :id FOR UPDATE");
+                $sqlSaldo = "UPDATE Componente SET {$compQtdCol} = :saldo";
+                if ($compStatusCol !== null) {
+                    $sqlSaldo .= ", {$compStatusCol} = :disponibilidade";
+                }
+                $atualizarComp = $pdo->prepare($sqlSaldo . ' WHERE id_comp = :id');
+                foreach ($itensPedido as $item) {
+                    $idComp = (int) $item['id_comp'];
+                    $qtd = (int) $item['qtd'];
+                    $travarComp->execute(['id' => $idComp]);
+                    $qtdDisponivel = $travarComp->fetchColumn();
+                    $saldo = (int) $qtdDisponivel + ($reservar ? -$qtd : $qtd);
+                    if ($qtdDisponivel === false || $qtd <= 0 || $saldo < 0) {
+                        throw new RuntimeException('estoque_insuficiente');
+                    }
+                    $params = ['id' => $idComp, 'saldo' => $saldo];
+                    if ($compStatusCol !== null) {
+                        $params['disponibilidade'] = $saldo > 0 ? 'disponivel' : 'indisponivel';
+                    }
+                    $atualizarComp->execute($params);
+                }
+            };
 
             switch ($action) {
 
@@ -279,7 +304,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $pdo,
                             $id_pedido,
                             $uid,
-                            $laboratoristaNome . ' aceitou seu pedido.',
+                            $laboratoristaNome . ' assumiu o atendimento do seu pedido. Aguarde a decisão.',
                             'pedido-aceito',
                             $notCols,
                             'feliz'
@@ -355,8 +380,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 case 'aprovar':
                     /* Aprovação → muda status para em-separacao e notifica o estudante */
-                    $statusAtualPedido = $getPedidoStatus($pdo, $id_pedido, $statusCol);
-
                     if ($statusAtualPedido === 'renovacao-solicitada') {
                         $stmtRen = $pdo->prepare('SELECT id_renovacao, prazo_opcao, data_solicitada FROM Renovacao WHERE id_pedido = :id_pedido AND status = "pendente" ORDER BY id_renovacao DESC LIMIT 1');
                         $stmtRen->execute(['id_pedido' => $id_pedido]);
@@ -364,15 +387,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $novaData = null;
                         if ($ren) {
-                            $hoje = (new DateTimeImmutable('today'))->format('Y-m-d');
+                            $baseRenovacao = ($dataDevolucao !== null && $dataDevolucao > $hojeEmprestimo)
+                                ? $dataDevolucao
+                                : $hojeEmprestimo;
                             $prazoOpcao = (string) ($ren['prazo_opcao'] ?? '');
                             $dataSolicitada = trim((string) ($ren['data_solicitada'] ?? ''));
-                            if ($prazoOpcao === '7+' && $dataSolicitada !== '' && $dataSolicitada >= $hoje) {
+                            if ($prazoOpcao === '7+' && $dataSolicitada !== '' && $dataSolicitada > $baseRenovacao) {
                                 $novaData = $dataSolicitada;
                             } else {
                                 $diasMapa = ['1-3' => 3, '3-5' => 5, '3-7' => 7, '7+' => 7];
                                 $diasExtra = $diasMapa[$prazoOpcao] ?? 3;
-                                $novaData = (new DateTimeImmutable('today +' . $diasExtra . ' days'))->format('Y-m-d');
+                                $novaData = (new DateTimeImmutable($baseRenovacao, new DateTimeZone('America/Sao_Paulo')))
+                                    ->modify('+' . $diasExtra . ' days')
+                                    ->format('Y-m-d');
                             }
                         }
 
@@ -401,78 +428,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $notify($pdo, $id_pedido, $uid, $msgAprovada, 'aprovado', $notCols, 'feliz');
                         }
                     } else {
-                        if ($itemTable === null || $compQtdCol === null) {
-                            throw new RuntimeException('schema_estoque');
+                        if (!in_array($statusAtualPedido, ['pendente', 'enviado'], true)) {
+                            throw new RuntimeException('situacao_pedido');
                         }
-
-                        $itemPedidoCol = in_array('id_pedido', $itemCols, true) ? 'id_pedido' : null;
-                        $itemCompCol = in_array('id_comp', $itemCols, true) ? 'id_comp'
-                            : (in_array('id_componente', $itemCols, true) ? 'id_componente' : null);
-                        $itemQtdCol = in_array('qtd_solicitada', $itemCols, true) ? 'qtd_solicitada'
-                            : (in_array('quantidade', $itemCols, true) ? 'quantidade' : null);
-
-                        if ($itemPedidoCol === null || $itemCompCol === null || $itemQtdCol === null) {
-                            throw new RuntimeException('schema_estoque');
+                        if ($periodoEncerrado) {
+                            throw new RuntimeException('periodo_encerrado');
                         }
+                        $ajustarEstoque(true);
+                        $datas = $temPeriodo ? ['data_retirada_prevista' => $retiradaValida] : [];
+                        $setStatus($pdo, $id_pedido, 'em-separacao', $statusCol, $updatedCol, null, null, $datas);
 
-                        $stmtItens = $pdo->prepare(
-                            "SELECT {$itemCompCol} AS id_comp, SUM({$itemQtdCol}) AS qtd FROM {$itemTable} WHERE {$itemPedidoCol} = :id GROUP BY {$itemCompCol}"
-                        );
-                        $stmtItens->execute(['id' => $id_pedido]);
-                        $itensPedido = $stmtItens->fetchAll();
-
-                        if (empty($itensPedido)) {
-                            throw new RuntimeException('estoque_insuficiente');
+                        $mensagem = 'Pedido aprovado!';
+                        if ($temPeriodo) {
+                            $rotuloRetirada = $retiradaValida !== $dataRetirada
+                                ? ' A retirada solicitada para ' . date('d/m/Y', strtotime($dataRetirada))
+                                    . ' já passou. Nova previsão de retirada a partir de '
+                                : ' Retirada prevista a partir de ';
+                            $mensagem .= $rotuloRetirada . date('d/m/Y', strtotime($retiradaValida))
+                                . '. Devolução até ' . date('d/m/Y', strtotime($dataDevolucao))
+                                . '. Aguarde o aviso de que o material está pronto.';
                         }
-
-                        $pdo->beginTransaction();
-
-                        $stmtLockComp = $pdo->prepare("SELECT {$compQtdCol} AS qtd_disp FROM Componente WHERE id_comp = :id FOR UPDATE");
-                        $stmtUpdateComp = $pdo->prepare(
-                            $compStatusCol !== null
-                                ? "UPDATE Componente SET {$compQtdCol} = {$compQtdCol} - :qtd, {$compStatusCol} = CASE WHEN ({$compQtdCol} - :qtd_status) <= 0 THEN 'indisponivel' ELSE {$compStatusCol} END WHERE id_comp = :id"
-                                : "UPDATE Componente SET {$compQtdCol} = {$compQtdCol} - :qtd WHERE id_comp = :id"
-                        );
-
-                        foreach ($itensPedido as $itemPed) {
-                            $idComp = (int) ($itemPed['id_comp'] ?? 0);
-                            $qtdSolicitada = (int) ($itemPed['qtd'] ?? 0);
-
-                            if ($idComp <= 0 || $qtdSolicitada <= 0) {
-                                throw new RuntimeException('estoque_insuficiente');
-                            }
-
-                            $stmtLockComp->execute(['id' => $idComp]);
-                            $compRow = $stmtLockComp->fetch();
-                            $qtdDisponivel = (int) ($compRow['qtd_disp'] ?? 0);
-
-                            if (!$compRow || $qtdDisponivel < $qtdSolicitada) {
-                                throw new RuntimeException('estoque_insuficiente');
-                            }
-
-                            $paramsUpdate = ['id' => $idComp, 'qtd' => $qtdSolicitada];
-                            if ($compStatusCol !== null) {
-                                $paramsUpdate['qtd_status'] = $qtdSolicitada;
-                            }
-                            $stmtUpdateComp->execute($paramsUpdate);
-                        }
-
-                        $setStatus($pdo, $id_pedido, 'em-separacao', $statusCol, $updatedCol);
-
-                        $uid = $getUserId($pdo, $id_pedido);
-                        if ($uid) {
-                            $notify($pdo, $id_pedido, $uid, 'Pedido aprovado!', 'aprovado', $notCols, 'feliz');
-                        }
-                    }
-
-                    if ($pdo->inTransaction()) {
-                        $pdo->commit();
+                        $notify($pdo, $id_pedido, $uid, $mensagem, 'aprovado', $notCols, 'feliz');
                     }
                     break;
 
                 case 'negar':
                     /* Negação → justificativa obrigatória */
-                    $statusAtualPedido = $getPedidoStatus($pdo, $id_pedido, $statusCol);
                     if ($statusAtualPedido === 'renovacao-solicitada') {
                         if ($justificativa === '') {
                             $justificativa = 'Proposta de extensão não aprovada.';
@@ -500,9 +481,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             );
                         }
                     } else {
+                        if (!in_array($statusAtualPedido, ['pendente', 'enviado'], true)) {
+                            throw new RuntimeException('situacao_pedido');
+                        }
                         if ($justificativa === '') {
-                            header('Location: ./acessar.php?erro=justificativa');
-                            exit;
+                            throw new RuntimeException('justificativa');
                         }
 
                         $setStatus($pdo, $id_pedido, 'negado', $statusCol, $updatedCol, $motivoCol, $justificativa);
@@ -516,25 +499,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
 
                 case 'pronto-para-retirada':
-                    /* Pacote preparado fisicamente → notifica estudante para buscar */
-                    $setStatus($pdo, $id_pedido, 'pronto-para-retirada', $statusCol, $updatedCol);
-
-                    $uid = $getUserId($pdo, $id_pedido);
-                    if ($uid) {
-                        $notify($pdo, $id_pedido, $uid,
-                            'Seu pedido está pronto para retirada! Dirija-se ao laboratório para buscar.',
-                            'pronto-para-retirada', $notCols, 'feliz');
+                    if ($statusAtualPedido !== 'em-separacao') {
+                        throw new RuntimeException('situacao_pedido');
                     }
+                    if ($periodoEncerrado) {
+                        throw new RuntimeException('periodo_encerrado');
+                    }
+                    $datas = $temPeriodo ? ['data_retirada_prevista' => $retiradaValida] : [];
+                    $setStatus($pdo, $id_pedido, 'pronto-para-retirada', $statusCol, $updatedCol, null, null, $datas);
+                    $mensagem = 'Seu pedido está pronto para retirada! Dirija-se ao laboratório para buscar.';
+                    if ($temPeriodo) {
+                        $mensagem = 'Seu pedido está pronto. Retire a partir de ' . date('d/m/Y', strtotime($retiradaValida))
+                            . ' e devolva até ' . date('d/m/Y', strtotime($dataDevolucao)) . '.';
+                    }
+                    $notify($pdo, $id_pedido, $uid, $mensagem, 'pronto-para-retirada', $notCols, 'feliz');
                     break;
 
                 case 'em-andamento':
-                    /* Estudante retirou o pacote — prazo de 1 semana para devolução */
-                    $setStatus($pdo, $id_pedido, 'em-andamento', $statusCol, $updatedCol);
+                    if ($statusAtualPedido !== 'pronto-para-retirada' || !empty($pedidoAtual['data_retirada_real'])) {
+                        throw new RuntimeException('situacao_pedido');
+                    }
+                    if ($periodoEncerrado) {
+                        throw new RuntimeException('periodo_encerrado');
+                    }
+                    if ($temPeriodo && $hojeEmprestimo < $dataRetirada) {
+                        throw new RuntimeException('retirada_antecipada');
+                    }
+                    $datas = array_key_exists('data_retirada_real', $pedidoAtual) ? ['data_retirada_real' => $hojeEmprestimo] : [];
+                    $setStatus($pdo, $id_pedido, 'em-andamento', $statusCol, $updatedCol, null, null, $datas);
+                    break;
+
+                case 'cancelar-expirado':
+                    if (!$periodoEncerrado || !empty($pedidoAtual['data_retirada_real'])
+                        || !in_array($statusAtualPedido, ['em-separacao', 'pronto-para-retirada'], true)) {
+                        throw new RuntimeException('situacao_pedido');
+                    }
+                    $ajustarEstoque(false);
+                    $setStatus($pdo, $id_pedido, 'cancelado', $statusCol, $updatedCol);
+                    $notify($pdo, $id_pedido, $uid,
+                        'Pedido cancelado. O período terminou antes da retirada. Se ainda precisar dos materiais, envie um novo pedido com outras datas.',
+                        'cancelado', $notCols, 'triste');
                     break;
 
                 case 'finalizar':
-                    $setStatus($pdo, $id_pedido, 'finalizado', $statusCol, $updatedCol);
+                    if (!in_array($statusAtualPedido, ['em-andamento', 'em-atraso'], true)) {
+                        throw new RuntimeException('situacao_pedido');
+                    }
+                    $ajustarEstoque(false);
+                    $datas = array_key_exists('data_devolucao_real', $pedidoAtual) ? ['data_devolucao_real' => $hojeEmprestimo] : [];
+                    $setStatus($pdo, $id_pedido, 'finalizado', $statusCol, $updatedCol, null, null, $datas);
+                    $notify($pdo, $id_pedido, $uid,
+                        'Devolução registrada! Seu pedido foi finalizado.',
+                        'finalizado', $notCols, 'feliz');
                     break;
+            }
+            if ($pdo->inTransaction()) {
+                $pdo->commit();
             }
 
         } catch (Throwable $e) {
@@ -545,8 +565,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $redirectUrl = './acessar.php?erro=estoque';
             } elseif (in_array($e->getMessage(), ['pedido_bloqueado', 'schema_responsavel', 'sessao_invalida', 'falha_liberar'], true)) {
                 $redirectUrl = './acessar.php?erro=bloqueado';
+            } elseif (in_array($e->getMessage(), ['situacao_pedido', 'periodo_encerrado', 'retirada_antecipada', 'justificativa'], true)) {
+                $redirectUrl = './acessar.php?erro=' . $e->getMessage();
+            } else {
+                $redirectUrl = './acessar.php?erro=alteracao';
             }
-            /* BD indisponível — falha silenciosa */
         }
     }
 
@@ -742,6 +765,7 @@ $status_map = [
     'em-separacao'         => ['label' => 'Em separação',         'class' => 'em-separacao'],
     'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
     'em-andamento'         => ['label' => 'Em andamento',         'class' => 'em-andamento'],
+    'em-atraso'            => ['label' => 'Em atraso',            'class' => 'negado'],
     'negado'               => ['label' => 'Negado',               'class' => 'negado'],
     'cancelado'            => ['label' => 'Cancelado',            'class' => 'cancelado'],
     'finalizado'           => ['label' => 'Finalizado',           'class' => 'finalizado'],
@@ -1986,7 +2010,7 @@ $status_map = [
                 <div class="preview-items-list" id="previewItems"></div>
             </section>
             <section class="preview-section" id="previewJustificativaWrap" aria-labelledby="previewJustificativaTitulo" hidden>
-                <h3 class="preview-subtitle" id="previewJustificativaTitulo">Justificativa do prazo</h3>
+                <h3 class="preview-subtitle" id="previewJustificativaTitulo">Motivo do pedido</h3>
                 <div id="previewJustificativa" class="preview-msg-box"></div>
             </section>
             <section class="preview-section" id="previewMsgWrap" aria-labelledby="previewMensagemTitulo" hidden>
@@ -2088,11 +2112,23 @@ $status_map = [
     </div>
     <?php elseif ($erro === 'estoque'): ?>
     <div class="alert-erro">
-        Não foi possível aprovar o pedido porque o estoque de um ou mais componentes é insuficiente.
+        Não foi possível ajustar a reserva. Confira o estoque dos componentes do pedido.
     </div>
     <?php elseif ($erro === 'bloqueado'): ?>
     <div class="alert-erro">
         Este pedido já está em atendimento por outro laboratorista ou sua sessão não possui permissão para alterar este item.
+    </div>
+    <?php elseif ($erro === 'periodo_encerrado'): ?>
+    <div class="alert-erro">
+        O prazo de devolução já chegou. Negue o pedido pendente ou cancele a reserva se o material ainda não foi retirado.
+    </div>
+    <?php elseif ($erro === 'retirada_antecipada'): ?>
+    <div class="alert-erro">
+        A retirada só pode ser registrada a partir do dia previsto.
+    </div>
+    <?php elseif ($erro === 'situacao_pedido' || $erro === 'alteracao'): ?>
+    <div class="alert-erro">
+        Não foi possível concluir a ação. Confira a situação atual do pedido e tente novamente.
     </div>
     <?php endif; ?>
 
@@ -2175,6 +2211,9 @@ $status_map = [
             $pedidoMeu = $pedidoPego && $laboratoristaId > 0 && $idLabResp === $laboratoristaId;
             $pedidoOutro = $pedidoPego && !$pedidoMeu;
             $dataPrevistaRaw = trim((string) ($p['data_devolucao_prevista'] ?? ''));
+            $retiradaPrevistaRaw = trim((string) ($p['data_retirada_prevista'] ?? ''));
+            $prazoVencidoSemRetirada = $retiradaPrevistaRaw !== '' && $dataPrevistaRaw !== ''
+                && max($retiradaPrevistaRaw, $hojeEmprestimo) >= $dataPrevistaRaw;
             $dataCriacaoRaw = trim((string) ($p['data_criacao_raw'] ?? ''));
             $obsPrazo = (string) ($p['mensagem_aluno'] ?? '');
             $prazoCarrinho = '';
@@ -2196,7 +2235,7 @@ $status_map = [
             if (preg_match('/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $mPrazoCarrinho)) {
                 $prazoCarrinho = trim((string) ($mPrazoCarrinho[1] ?? ''));
             }
-            if (preg_match('/Data proposta:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $mDataCarrinho)) {
+            if (preg_match('/^Prazo solicitado pelo estudante:[^.]+\. Data proposta:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $mDataCarrinho)) {
                 $dataCarrinhoRaw = trim((string) ($mDataCarrinho[1] ?? ''));
                 if ($dataCarrinhoRaw !== '') {
                     try {
@@ -2206,7 +2245,7 @@ $status_map = [
                     }
                 }
             }
-            if (preg_match('/Proposta do aluno:\s*(.+)$/us', $obsPrazo, $mPropostaCarrinho)) {
+            if (preg_match('/(?:Motivo do pedido|Proposta do aluno):\s*(.+)$/us', $obsPrazo, $mPropostaCarrinho)) {
                 $propostaCarrinho = trim((string) ($mPropostaCarrinho[1] ?? ''));
             }
             $pedidoAtrasado = false;
@@ -2288,6 +2327,14 @@ $status_map = [
                 <div class="pedido-meta">
                     <span>Pedido feito por: <strong style="color:var(--texto-medio)"><?= htmlspecialchars($p['nome_estudante']) ?></strong></span>
                     <span>Data da última atualização: <?= htmlspecialchars($p['data_fmt'] ?? '—') ?></span>
+                    <?php if ($retiradaPrevistaRaw !== '' && $dataPrevistaRaw !== ''): ?>
+                        <span>Período: <?= htmlspecialchars(date('d/m/Y', strtotime($retiradaPrevistaRaw))) ?> até <?= htmlspecialchars(date('d/m/Y', strtotime($dataPrevistaRaw))) ?></span>
+                    <?php endif; ?>
+                    <?php if (in_array($status, ['pendente', 'enviado'], true) && $retiradaPrevistaRaw !== '' && $retiradaPrevistaRaw < $hojeEmprestimo && !$prazoVencidoSemRetirada): ?>
+                        <span style="color:var(--cor-alerta);font-weight:600">Retirada solicitada já passou · aprovar ajusta retirada para <?= htmlspecialchars(date('d/m/Y', strtotime($hojeEmprestimo))) ?></span>
+                    <?php elseif ($prazoVencidoSemRetirada && empty($p['data_retirada_real']) && in_array($status, ['pendente', 'enviado', 'em-separacao', 'pronto-para-retirada'], true)): ?>
+                        <span style="color:var(--cor-erro);font-weight:600">Período solicitado já encerrado</span>
+                    <?php endif; ?>
                     <?php if ($atendimentoInfo !== ''): ?>
                         <span>Atendimento: <?= htmlspecialchars($atendimentoInfo) ?></span>
                     <?php endif; ?>
@@ -2305,21 +2352,39 @@ $status_map = [
                 <!-- Menu de 3 risquinhos -->
                 <?php
                 /* Define quais ações são exibidas conforme o status atual */
+                $retiradaAntecipada = $retiradaPrevistaRaw !== '' && $hojeEmprestimo < $retiradaPrevistaRaw;
                 $acoes = [];
-                if ($status === 'pendente') {
+                if (in_array($status, ['pendente', 'enviado'], true)) {
+                    if (!$prazoVencidoSemRetirada) {
+                        $acoes[] = ['action' => 'aprovar', 'label' => 'Aprovar pedido', 'type' => 'success', 'icon' => 'check'];
+                    }
+                    $acoes[] = [
+                        'action' => 'negar',
+                        'label' => $prazoVencidoSemRetirada ? 'Negar pedido com prazo vencido' : 'Negar pedido',
+                        'type' => 'danger',
+                        'icon' => 'x',
+                        'sugestao' => $prazoVencidoSemRetirada ? 'O período solicitado para o empréstimo já encerrou antes da aprovação. Envie um novo pedido com datas atualizadas se ainda precisar dos materiais.' : '',
+                    ];
+                } elseif ($prazoVencidoSemRetirada && empty($p['data_retirada_real'])
+                    && in_array($status, ['em-separacao', 'pronto-para-retirada'], true)) {
                     $acoes = [
-                        ['action' => 'aprovar', 'label' => 'Aprovar pedido',  'type' => 'success', 'icon' => 'check'],
-                        ['action' => 'negar',   'label' => 'Negar pedido',    'type' => 'danger',  'icon' => 'x'],
+                        ['action' => 'cancelar-expirado', 'label' => 'Cancelar reserva vencida', 'type' => 'danger', 'icon' => 'x'],
                     ];
                 } elseif ($status === 'em-separacao') {
                     $acoes = [
                         ['action' => 'pronto-para-retirada', 'label' => 'Pronto para retirada', 'type' => 'normal', 'icon' => 'package'],
                     ];
                 } elseif ($status === 'pronto-para-retirada') {
-                    $acoes = [
-                        ['action' => 'em-andamento', 'label' => 'Em andamento', 'type' => 'normal', 'icon' => 'truck'],
-                    ];
-                } elseif ($status === 'em-andamento') {
+                    if ($retiradaAntecipada) {
+                        $acoes = [
+                            ['action' => 'aguardando-retirada', 'label' => 'Retirada em ' . date('d/m/Y', strtotime($retiradaPrevistaRaw)), 'type' => 'normal', 'icon' => 'truck'],
+                        ];
+                    } else {
+                        $acoes = [
+                            ['action' => 'em-andamento', 'label' => 'Em andamento', 'type' => 'normal', 'icon' => 'truck'],
+                        ];
+                    }
+                } elseif (in_array($status, ['em-andamento', 'em-atraso'], true)) {
                     $acoes = [
                         ['action' => 'finalizar', 'label' => 'Finalizar pedido', 'type' => 'success', 'icon' => 'check'],
                     ];
@@ -2463,12 +2528,24 @@ $status_map = [
                                 <?= htmlspecialchars($acao['label']) ?>
                             </button>
 
+                            <?php elseif ($acao['action'] === 'aguardando-retirada'): ?>
+                            <button
+                                type="button"
+                                class="menu-item normal"
+                                disabled
+                                style="opacity:.6;cursor:not-allowed"
+                            >
+                                <?= svgIcon($acao['icon']) ?>
+                                <?= htmlspecialchars($acao['label']) ?>
+                            </button>
+
                             <?php elseif ($acao['action'] === 'negar'): ?>
                             <!-- Negar → abre modal com justificativa -->
                             <button
                                 type="button"
                                 class="menu-item danger"
-                                onclick="abrirModalNegar(<?= (int) $p['id_pedido'] ?>)"
+                                data-sugestao="<?= htmlspecialchars($acao['sugestao'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                onclick="abrirModalNegar(<?= (int) $p['id_pedido'] ?>, this.dataset.sugestao)"
                             >
                                 <?= svgIcon($acao['icon']) ?>
                                 <?= htmlspecialchars($acao['label']) ?>
@@ -2561,13 +2638,13 @@ function svgIcon(string $name): string {
     });
 
     /* ── Modal de negação ────────────────── */
-    function abrirModalNegar(id_pedido) {
+    function abrirModalNegar(id_pedido, sugestao = '') {
         /* Fecha o dropdown antes de abrir o modal */
         document.querySelectorAll('.menu-dropdown.open')
                 .forEach(function (el) { el.classList.remove('open'); });
 
         document.getElementById('modalNegarId').value = id_pedido;
-        document.getElementById('justificativaInput').value = '';
+        document.getElementById('justificativaInput').value = sugestao || '';
         document.getElementById('modalHint').textContent = 'Obrigatório para prosseguir.';
         document.getElementById('modalHint').classList.remove('error');
         document.getElementById('modalNegar').classList.add('open');
@@ -2700,7 +2777,7 @@ function svgIcon(string $name): string {
         const temPrazoEstruturado = prazoCarrinho !== '' || dataCarrinho !== '' || propostaCarrinho !== '';
         const mostrarJustificativa = propostaCarrinho !== '' || /7\s*\+/.test(prazoCarrinho);
         document.getElementById('previewJustificativaWrap').hidden = !mostrarJustificativa;
-        document.getElementById('previewJustificativa').textContent = propostaCarrinho || 'Não informada pelo estudante.';
+        document.getElementById('previewJustificativa').textContent = propostaCarrinho || 'Não informado pelo estudante.';
         document.getElementById('previewMsgWrap').hidden = temPrazoEstruturado || msgAluno === '';
         document.getElementById('previewMensagemAluno').textContent = msgAluno;
 

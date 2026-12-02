@@ -5,6 +5,9 @@ checkAccess(['estudante', 'admin']);
 require_once '../../src/config/database.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 
+$hojeCalendario = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+$permitirTestePrazo = env('APP_ENV') === 'local';
+
 /* ── Finalizar pedido (POST) ─────────────────────────────── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'finalizar-pedido') {
     $id_usuario = (int) ($_SESSION['auth_user']['id'] ?? 0);
@@ -18,9 +21,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
     }
     $payloadRaw = (string) ($_POST['cart_payload'] ?? '');
     $payloadArr = json_decode($payloadRaw, true);
-    $prazoOpcao = trim((string) ($_POST['prazo_devolucao_opcao'] ?? ''));
-    $prazoData = trim((string) ($_POST['prazo_devolucao_data'] ?? ''));
-    $prazoDetalhe = trim((string) ($_POST['prazo_devolucao_detalhe'] ?? ''));
+    $campoPrazo = static fn (string $nome): string =>
+        is_string($_POST[$nome] ?? null) ? trim($_POST[$nome]) : '';
+    $prazoOpcao = $campoPrazo('prazo_devolucao_opcao');
+    $prazoData = $campoPrazo('prazo_devolucao_data');
+    $motivoPedido = $campoPrazo(array_key_exists('motivo_pedido', $_POST) ? 'motivo_pedido' : 'prazo_devolucao_detalhe');
+    $motivoPedido = preg_replace('/^[\s\p{Z}]+|[\s\p{Z}]+$/u', '', $motivoPedido) ?? '';
 
     if ($id_usuario <= 0) {
         header('Location: ./carrinho.php?erro=usuario');
@@ -32,17 +38,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
         exit;
     }
 
-    if (!in_array($prazoOpcao, ['1-3', '3-5', '3-7', '7+', 'teste'], true)) {
+    if (!in_array($prazoOpcao, ['1-3', '3-5', '3-7', '7+', 'calendario', 'teste'], true)
+        || ($prazoOpcao === 'teste' && !$permitirTestePrazo)) {
         header('Location: ./carrinho.php?erro=prazo');
         exit;
     }
 
-    if ($prazoOpcao === '7+' && $prazoDetalhe === '') {
-        header('Location: ./carrinho.php?erro=prazo_detalhe');
+    if ($motivoPedido === '') {
+        header('Location: ./carrinho.php?erro=motivo');
         exit;
     }
 
     $prazoDataFinal = null;
+    $retiradaPrevista = null;
+    $diasCalendario = null;
+    if ($prazoOpcao === 'calendario') {
+        $lerData = static function (string $valor) use ($hojeCalendario): ?DateTimeImmutable {
+            if (!preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $valor)) {
+                return null;
+            }
+            $data = DateTimeImmutable::createFromFormat('!Y-m-d', $valor, $hojeCalendario->getTimezone());
+            return $data && $data->format('Y-m-d') === $valor ? $data : null;
+        };
+        $inicio = $lerData($campoPrazo('prazo_retirada_data'));
+        $fim = $lerData($prazoData);
+        if ($inicio === null || $fim === null || $inicio < $hojeCalendario || $fim <= $inicio) {
+            header('Location: ./carrinho.php?erro=prazo_data');
+            exit;
+        }
+        $diasCalendario = $inicio->diff($fim)->days;
+        if ($diasCalendario > 14 && $campoPrazo('prazo_longo_confirmado') !== '1') {
+            header('Location: ./carrinho.php?erro=prazo_longo');
+            exit;
+        }
+        $retiradaPrevista = $inicio->format('Y-m-d');
+        $prazoDataFinal = $fim->format('Y-m-d');
+    }
     if ($prazoOpcao === '7+') {
         if ($prazoData === '') {
             header('Location: ./carrinho.php?erro=prazo_data');
@@ -56,16 +87,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             exit;
         }
 
-        $hoje = (new DateTimeImmutable('today'))->format('Y-m-d');
+        $hoje = $hojeCalendario->format('Y-m-d');
         if ($prazoDataFinal < $hoje) {
             header('Location: ./carrinho.php?erro=prazo_data');
             exit;
         }
+        $devolucao = new DateTimeImmutable($prazoDataFinal, $hojeCalendario->getTimezone());
+        if ($hojeCalendario->diff($devolucao)->days > 14 && $campoPrazo('prazo_longo_confirmado') !== '1') {
+            header('Location: ./carrinho.php?erro=prazo_longo');
+            exit;
+        }
     }
 
-    if (mb_strlen($prazoDetalhe) > 1500) {
-        $prazoDetalhe = mb_substr($prazoDetalhe, 0, 1500);
-    }
+    $motivoPedido = mb_substr($motivoPedido, 0, 1500, 'UTF-8');
 
     $itensPayload = [];
     foreach ($payloadArr as $row) {
@@ -111,9 +145,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
         $updatedCol = in_array('data_atualizacao', $pedidoCols, true) ? 'data_atualizacao' : null;
         $numeroCol = in_array('numero_pedido', $pedidoCols, true) ? 'numero_pedido' : null;
         $devolucaoPrevistaCol = in_array('data_devolucao_prevista', $pedidoCols, true) ? 'data_devolucao_prevista' : null;
+        $retiradaPrevistaCol = in_array('data_retirada_prevista', $pedidoCols, true) ? 'data_retirada_prevista' : null;
         $obsLaboratoristaCol = in_array('obs_laboratorista', $pedidoCols, true) ? 'obs_laboratorista' : null;
 
-        if ($statusCol === null || $createdCol === null) {
+        if ($statusCol === null || $createdCol === null || $obsLaboratoristaCol === null
+            || ($prazoOpcao === 'calendario' && (!$retiradaPrevistaCol || !$devolucaoPrevistaCol))) {
             throw new RuntimeException('Colunas essenciais de Pedido não encontradas.');
         }
 
@@ -206,6 +242,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             '7+' => '7+ dias',
             'teste' => 'Teste (forçar atraso)',
         ][$prazoOpcao] ?? 'Não informado';
+        if ($diasCalendario !== null) {
+            $prazoLabel = $diasCalendario === 1 ? '1 dia' : $diasCalendario . ' dias';
+        }
 
         $dataDevolucaoPrevista = null;
         if ($prazoOpcao === '1-3') {
@@ -214,21 +253,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             $dataDevolucaoPrevista = (new DateTimeImmutable('today +5 days'))->format('Y-m-d');
         } elseif ($prazoOpcao === '3-7') {
             $dataDevolucaoPrevista = (new DateTimeImmutable('today +7 days'))->format('Y-m-d');
-        } elseif ($prazoOpcao === '7+' && $prazoDataFinal !== null) {
+        } elseif (in_array($prazoOpcao, ['7+', 'calendario'], true)) {
             $dataDevolucaoPrevista = $prazoDataFinal;
         } elseif ($prazoOpcao === 'teste') {
             $dataDevolucaoPrevista = (new DateTimeImmutable('today -1 days'))->format('Y-m-d');
         }
 
         $obsPrazo = 'Prazo solicitado pelo estudante: ' . $prazoLabel;
-        if ($prazoOpcao === '7+') {
-            if ($prazoDataFinal !== null) {
-                $obsPrazo .= '. Data proposta: ' . $prazoDataFinal;
-            }
-            if ($prazoDetalhe !== '') {
-                $obsPrazo .= '. Proposta do aluno: ' . $prazoDetalhe;
-            }
+        if ($prazoDataFinal !== null) {
+            $obsPrazo .= '. Data proposta: ' . $prazoDataFinal;
         }
+        $obsPrazo .= '. Motivo do pedido: ' . $motivoPedido;
 
         if ($numeroCol !== null) {
             $pedidoFields[] = $numeroCol;
@@ -239,16 +274,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             $pedidoFields[] = $updatedCol;
             $pedidoValues[] = 'NOW()';
         }
+        if ($retiradaPrevista !== null) {
+            $pedidoFields[] = $retiradaPrevistaCol;
+            $pedidoValues[] = ':data_retirada_prevista';
+            $paramsPedido['data_retirada_prevista'] = $retiradaPrevista;
+        }
         if ($devolucaoPrevistaCol !== null && $dataDevolucaoPrevista !== null) {
             $pedidoFields[] = $devolucaoPrevistaCol;
             $pedidoValues[] = ':data_devolucao_prevista';
             $paramsPedido['data_devolucao_prevista'] = $dataDevolucaoPrevista;
         }
-        if ($obsLaboratoristaCol !== null) {
-            $pedidoFields[] = $obsLaboratoristaCol;
-            $pedidoValues[] = ':obs_laboratorista';
-            $paramsPedido['obs_laboratorista'] = $obsPrazo;
-        }
+        $pedidoFields[] = $obsLaboratoristaCol;
+        $pedidoValues[] = ':obs_laboratorista';
+        $paramsPedido['obs_laboratorista'] = $obsPrazo;
 
         $sqlPedido = sprintf(
             'INSERT INTO Pedido (%s) VALUES (%s)',
@@ -355,8 +393,40 @@ try {
 } catch (Throwable) {
     /* BD indisponível */
 }
+
+$historicoCalendario = [];
+$historicoIndisponivel = false;
+if ($db_ok) {
+    try {
+        $historico = $pdo->prepare('
+            SELECT p.id_pedido, DATE(p.data_criacao) AS dia,
+                   p.data_retirada_prevista, p.data_devolucao_prevista, c.nome
+            FROM Pedido p
+            LEFT JOIN Item_Pedido ip ON ip.id_pedido = p.id_pedido
+            LEFT JOIN Componente c ON c.id_comp = ip.id_comp
+            WHERE p.id_user = :id AND p.data_criacao >= :inicio
+            ORDER BY p.data_criacao DESC, p.id_pedido DESC, c.nome
+        ');
+        $historico->execute(['id' => (int) $_SESSION['auth_user']['id'], 'inicio' => '2024-01-01']);
+        foreach ($historico as $registro) {
+            $dia = $registro['dia'];
+            $pedido = (int) $registro['id_pedido'];
+            $historicoCalendario[$dia][$pedido] ??= [
+                'itens' => [],
+                'retirada' => $registro['data_retirada_prevista'],
+                'devolucao' => $registro['data_devolucao_prevista'],
+            ];
+            if ($registro['nome'] !== null) {
+                $historicoCalendario[$dia][$pedido]['itens'][] = $registro['nome'];
+            }
+        }
+    } catch (Throwable) {
+        $historicoIndisponivel = true;
+    }
+}
 ?>
 
+<link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=5">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -583,27 +653,19 @@ try {
         cursor: not-allowed;
     }
 
-    .confirm-overlay {
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: 220;
-        background-color: var(--overlay-modal);
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-    }
-
-    .confirm-overlay.open { display: flex; }
-
     .confirm-box {
-        width: 100%;
-        max-width: 540px;
+        width: min(540px, calc(100% - 24px));
+        max-height: calc(100dvh - 24px);
+        overflow: auto;
+        margin: auto;
+        color: var(--texto-principal);
         background-color: var(--bg-modal);
         border: 1px solid var(--borda-forte);
         border-radius: 16px;
         padding: 28px 26px;
     }
+
+    .confirm-box::backdrop { background-color: var(--overlay-modal); }
 
     .confirm-title {
         font-size: 1.4rem;
@@ -625,7 +687,6 @@ try {
         font-weight: 600;
     }
 
-    .confirm-select,
     .confirm-textarea {
         width: 100%;
         background-color: var(--bg-campo-interno);
@@ -638,11 +699,10 @@ try {
         outline: none;
     }
 
-    .confirm-select:focus,
-    .confirm-textarea:focus { border-color: var(--borda-foco); }
+    .confirm-textarea:focus-visible { outline: 2px solid var(--borda-foco); }
 
     .confirm-textarea {
-        min-height: 96px;
+        min-height: 64px;
         resize: vertical;
     }
 
@@ -788,10 +848,12 @@ try {
                 echo 'Um ou mais itens ficaram indisponíveis para empréstimo.';
             } elseif ($erro === 'prazo') {
                 echo 'Selecione um prazo de devolução válido antes de enviar o pedido.';
-            } elseif ($erro === 'prazo_detalhe') {
-                echo 'Para prazo 7+ dias, informe quantos dias/meses pretende ficar e o motivo.';
+            } elseif ($erro === 'motivo' || $erro === 'prazo_detalhe') {
+                echo 'Informe por que você deseja fazer este pedido.';
             } elseif ($erro === 'prazo_data') {
-                echo 'Para prazo 7+ dias, informe uma data válida (hoje ou futura).';
+                echo 'Confira as datas. A retirada começa hoje ou depois, e a devolução deve ser posterior.';
+            } elseif ($erro === 'prazo_longo') {
+                echo 'Confirme o aviso para solicitar mais de duas semanas.';
             } else {
                 echo 'Não foi possível finalizar o pedido agora. Tente novamente em instantes.';
             }
@@ -809,6 +871,10 @@ try {
             </svg>
         </a>
     </div>
+
+    <?php if ($db_ok): ?>
+        <button type="button" class="btn-confirm-cancel calendario-historico-abrir" id="abrirHistoricoCalendario">Histórico no calendário</button>
+    <?php endif; ?>
 
     <!-- Lista de itens -->
     <?php if (!$db_ok): ?>
@@ -881,49 +947,22 @@ try {
     </div>
 
     <!-- Botão enviar -->
-    <button class="btn-enviar" id="btnEnviar" onclick="enviarPedido()">
-        Enviar pedido
+    <button type="button" class="btn-enviar" id="btnEnviar">
+        Escolher datas do pedido
     </button>
 
     <form method="POST" action="./carrinho.php" id="formEnviarPedido" style="display:none;">
         <input type="hidden" name="action" value="finalizar-pedido">
         <input type="hidden" name="cart_payload" id="cartPayloadInput" value="">
         <input type="hidden" name="prazo_devolucao_opcao" id="prazoDevolucaoInput" value="">
+        <input type="hidden" name="prazo_retirada_data" id="prazoRetiradaInput" value="">
         <input type="hidden" name="prazo_devolucao_data" id="prazoDataInput" value="">
-        <input type="hidden" name="prazo_devolucao_detalhe" id="prazoDetalheInput" value="">
+        <input type="hidden" name="motivo_pedido" id="motivoPedidoInput" value="">
+        <input type="hidden" name="prazo_longo_confirmado" id="prazoLongoInput" value="">
     </form>
     <?php endif; ?>
 
-    <div class="confirm-overlay" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitulo">
-        <div class="confirm-box">
-            <h2 class="confirm-title" id="confirmTitulo">Você tem certeza?</h2>
-            <p class="confirm-desc">Antes de prosseguir, preencha mais algumas informações:</p>
-
-            <label for="prazoSelect" class="confirm-label">Data/prazo para devolução *</label>
-            <select id="prazoSelect" class="confirm-select">
-                <option value="">Selecione uma opção</option>
-                <option value="1-3">1 a 3 dias</option>
-                <option value="3-5">3 a 5 dias</option>
-                <option value="7+">7+ dias</option>
-                <option value="teste">Teste (forçar atraso)</option>
-            </select>
-
-            <div id="detalhePrazoWrap" style="display:none; margin-top:12px;">
-                <label for="prazoData" class="confirm-label">Data que você quer devolver *</label>
-                <input type="date" id="prazoData" class="confirm-select">
-
-                <label for="prazoDetalhe" class="confirm-label">Informe quantos dias/meses pretende ficar e por quê *</label>
-                <textarea id="prazoDetalhe" class="confirm-textarea" maxlength="1500" placeholder="Ex.: 2 meses, pois vou usar no TCC e nas aulas práticas de eletrônica."></textarea>
-            </div>
-
-            <p class="confirm-hint" id="confirmHint">Essa informação ajuda o laboratorista a organizar os pacotes.</p>
-
-            <div class="confirm-actions">
-                <button type="button" class="btn-confirm-cancel" onclick="fecharModalConfirmacao()">Cancelar</button>
-                <button type="button" class="btn-confirm-submit" onclick="confirmarEnvioPedido()">Confirmar envio</button>
-            </div>
-        </div>
-    </div>
+    <?php require __DIR__ . '/../includes/calendario_pedidos.php'; ?>
 
 </main>
 
@@ -982,101 +1021,8 @@ try {
         return payload;
     }
 
-    function enviarPedido() {
-        const payload = coletarPayloadCarrinho();
-
-        if (payload.length === 0) {
-            alert('Seu carrinho está vazio.');
-            return;
-        }
-
-        document.getElementById('confirmHint').textContent = 'Essa informação ajuda o laboratorista a organizar os pacotes.';
-        document.getElementById('confirmHint').classList.remove('error');
-        document.getElementById('prazoSelect').value = '';
-        document.getElementById('prazoData').value = '';
-        document.getElementById('prazoDetalhe').value = '';
-        document.getElementById('detalhePrazoWrap').style.display = 'none';
-        document.getElementById('confirmModal').classList.add('open');
-    }
-
-    function fecharModalConfirmacao() {
-        document.getElementById('confirmModal').classList.remove('open');
-    }
-
-    document.getElementById('prazoSelect').addEventListener('change', function () {
-        const wrap = document.getElementById('detalhePrazoWrap');
-        const prazoDataInput = document.getElementById('prazoData');
-        const hoje = new Date();
-        const hojeIso = new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-        prazoDataInput.min = hojeIso;
-
-        if (this.value === '7+') {
-            wrap.style.display = 'block';
-        } else {
-            wrap.style.display = 'none';
-        }
-    });
-
-    function confirmarEnvioPedido() {
-        const payload = coletarPayloadCarrinho();
-        if (payload.length === 0) {
-            alert('Seu carrinho está vazio.');
-            return;
-        }
-
-        const prazo = (document.getElementById('prazoSelect').value || '').trim();
-        const prazoData = (document.getElementById('prazoData').value || '').trim();
-        const detalhe = (document.getElementById('prazoDetalhe').value || '').trim();
-        const hint = document.getElementById('confirmHint');
-
-        if (!['1-3', '3-5', '3-7', '7+', 'teste'].includes(prazo)) {
-            hint.textContent = 'Selecione um prazo de devolução para continuar.';
-            hint.classList.add('error');
-            return;
-        }
-
-        if (prazo === '7+' && detalhe === '') {
-            hint.textContent = 'Para 7+ dias, informe quantos dias/meses pretende ficar e o motivo.';
-            hint.classList.add('error');
-            document.getElementById('prazoDetalhe').focus();
-            return;
-        }
-
-        if (prazo === '7+' && prazoData === '') {
-            hint.textContent = 'Para 7+ dias, informe a data que você quer devolver.';
-            hint.classList.add('error');
-            document.getElementById('prazoData').focus();
-            return;
-        }
-
-        if (prazo === '7+' && prazoData !== '') {
-            const hoje = new Date();
-            const hojeIso = new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-            if (prazoData < hojeIso) {
-                hint.textContent = 'A data do prazo 7+ não pode ser menor que hoje.';
-                hint.classList.add('error');
-                document.getElementById('prazoData').focus();
-                return;
-            }
-        }
-
-        hint.classList.remove('error');
-
-        document.getElementById('cartPayloadInput').value = JSON.stringify(payload);
-        document.getElementById('prazoDevolucaoInput').value = prazo;
-        document.getElementById('prazoDataInput').value = prazoData;
-        document.getElementById('prazoDetalheInput').value = detalhe;
-        document.getElementById('formEnviarPedido').submit();
-    }
-
-    document.getElementById('confirmModal').addEventListener('click', function (e) {
-        if (e.target === this) fecharModalConfirmacao();
-    });
-
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') fecharModalConfirmacao();
-    });
 </script>
+<script src="../assets/js/calendario-pedidos.js?v=5" defer></script>
 
 </body>
 </html>
