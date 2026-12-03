@@ -130,13 +130,13 @@ function formatarMensagemNotificacao(string $mensagem): string {
     .count-badge { display:inline-grid; place-items:center; min-width:22px; height:22px; padding:0 6px; border-radius:20px; background:var(--cor-primaria); color:#fff; font-size:.72rem; }
     .notif-panel[hidden], .count-badge[hidden], .notif-empty[hidden] { display:none; }
     .notif-list { display:grid; gap:14px; }
-    .notif-card { display:grid; grid-template-columns:48px minmax(0,1fr) auto; align-items:start; gap:20px; padding:24px; border:1px solid var(--borda-card); border-left:3px solid var(--cor-primaria); border-radius:16px; background:var(--bg-superficie); }
+    .notif-card { display:grid; grid-template-columns:48px minmax(0,1fr) auto; align-items:start; gap:20px; padding:24px; border:1px solid var(--borda-card); border-left:3px solid var(--cor-primaria); border-radius:16px; background:var(--bg-superficie); transition:border-left-color .45s ease; }
     .notif-card.lida { border-left-color:var(--borda-card); }
     .notif-icon { width:48px; height:48px; display:grid; place-items:center; border-radius:12px; background:var(--bg-controle); color:var(--texto-secundario); }
     .notif-icon svg { width:30px; height:30px; }
     .notif-body { min-width:0; }
     .notif-titulo { display:flex; align-items:center; gap:10px; margin:0 0 10px; color:var(--texto-principal); font-size:1rem; font-weight:700; overflow-wrap:anywhere; }
-    .dot-new { width:7px; height:7px; flex-shrink:0; border-radius:50%; background:var(--cor-primaria); }
+    .dot-new { width:7px; height:7px; flex-shrink:0; border-radius:50%; background:var(--cor-primaria); transition:opacity .35s ease; }
     .notif-remetente { margin:0 0 8px; color:var(--texto-secundario); font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
     .notif-mensagem { margin:0; color:var(--texto-principal); font-size:.9rem; line-height:1.7; overflow-wrap:anywhere; }
     .notif-data { display:block; margin-top:14px; color:var(--texto-secundario); font-size:.75rem; }
@@ -282,13 +282,13 @@ function formatarMensagemNotificacao(string $mensagem): string {
         <?php endforeach; ?>
     </div>
     <?php foreach ($grupos as $grupo => $rotulo): ?>
-    <section class="notif-panel" id="painel-<?= $grupo ?>" role="tabpanel" aria-labelledby="tab-<?= $grupo ?>" tabindex="0" <?= $grupo === $grupoInicial ? '' : 'hidden' ?>>
+    <section class="notif-panel" id="painel-<?= $grupo ?>" data-grupo="<?= $grupo === 'avisos' ? 'avisos' : 'pedidos' ?>" role="tabpanel" aria-labelledby="tab-<?= $grupo ?>" tabindex="0" <?= $grupo === $grupoInicial ? '' : 'hidden' ?>>
         <div class="notif-list">
         <?php foreach ($notificacoes[$grupo] as $n):
             $texto = separarRemetenteNotificacao((string) ($n['mensagem'] ?? ''));
             $idNot = (int) $n['id_not'];
         ?>
-            <article class="notif-card <?= $n['lida'] ? 'lida' : '' ?>" id="notif-<?= $idNot ?>" aria-labelledby="titulo-<?= $idNot ?>">
+            <article class="notif-card <?= $n['lida'] ? 'lida' : '' ?>" id="notif-<?= $idNot ?>" data-notif-id="<?= $idNot ?>" aria-labelledby="titulo-<?= $idNot ?>">
                 <div class="notif-icon" aria-hidden="true"><?= robotFaceSvg($n['humor'] ?: null, (string) $n['mensagem'], (string) $n['tipo']) ?></div>
                 <div class="notif-body">
                     <h2 class="notif-titulo" id="titulo-<?= $idNot ?>"><?= htmlspecialchars($n['titulo'], ENT_QUOTES, 'UTF-8') ?><?php if (!$n['lida']): ?><span class="dot-new" role="img" aria-label="Não lida"></span><?php endif; ?></h2>
@@ -300,9 +300,6 @@ function formatarMensagemNotificacao(string $mensagem): string {
                     <time class="notif-data" datetime="<?= date('c', strtotime($n['data'])) ?>"><?= date('d/m/Y', strtotime($n['data'])) ?> às <?= date('H:i', strtotime($n['data'])) ?></time>
                 </div>
                 <div class="notif-actions">
-                    <button type="button" class="btn-notif btn-lida <?= $n['lida'] ? 'active' : '' ?>" data-acao="marcar_lida" data-id="<?= $idNot ?>" title="<?= $n['lida'] ? 'Lida' : 'Marcar como lida' ?>" aria-label="<?= $n['lida'] ? 'Lida' : 'Marcar como lida' ?>" <?= $n['lida'] ? 'disabled' : '' ?>>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </button>
                     <button type="button" class="btn-notif btn-excluir" data-acao="excluir" data-id="<?= $idNot ?>" title="Excluir notificação" aria-label="Excluir notificação">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/></svg>
                     </button>
@@ -314,6 +311,6 @@ function formatarMensagemNotificacao(string $mensagem): string {
     </section>
     <?php endforeach; endif; ?>
 </main>
-<script src="<?= htmlspecialchars($basePath) ?>/assets/js/notificacoes.js" defer></script>
+<script src="<?= htmlspecialchars($basePath) ?>/assets/js/notificacoes.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/notificacoes.js') ?>" defer></script>
 </body>
 </html>

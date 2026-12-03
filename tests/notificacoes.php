@@ -72,6 +72,25 @@ try {
     [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'excluir', 'id' => $pedido]);
     conferir($status === 200 && $data['resumo']['total'] === 0, 'Exclusão de não lida atualiza contagem');
     conferir((int) $pdo->query('SELECT lida FROM Notificacao WHERE id_not = ' . $outro)->fetchColumn() === 0, 'Outra conta permanece intacta');
+
+    // Leitura automática por aba/grupo (somente IDs visíveis e somente a aba aberta)
+    $avisoAuto = $inserir($usuarios[0], 'aviso');
+    $pedAuto1 = $inserir($usuarios[0], 'pedido_aprovado');
+    $pedAuto2 = $inserir($usuarios[0], 'pedido_aprovado');
+    [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'invalido']);
+    conferir($status === 400, 'Recusa grupo inválido na marcação automática');
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'avisos', 'ids' => $avisoAuto . ',' . $outro . ',' . $pedAuto1]);
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 2, 'avisos' => 0, 'pedidos' => 2], 'Marcação automática da aba avisos lê somente avisos da própria conta');
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto1]);
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 1, 'avisos' => 0, 'pedidos' => 1], 'Marcação automática respeita os IDs visíveis e preserva notificação recém-chegada');
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto2]);
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 0, 'avisos' => 0, 'pedidos' => 0], 'Marcação automática conclui leitura da aba pedidos');
+    conferir((int) $pdo->query('SELECT lida FROM Notificacao WHERE id_not = ' . $outro)->fetchColumn() === 0, 'Marcação automática não altera notificações de outra conta');
+
+    // Leitura automática no painel do laboratorista
+    [$status, $data] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas']);
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 0, 'avisos' => 0, 'pedidos' => 0], 'Laboratorista marca avisos como lidos automaticamente');
+
     $antiga = separarRemetenteNotificacao('Admin Nome completo te enviou: Olá, estudante!');
     conferir($antiga === ['remetente' => 'Admin Nome completo te enviou:', 'mensagem' => 'Olá, estudante!'], 'Separa remetente de avisos antigos');
     $nova = separarRemetenteNotificacao("Laboratorista Nome completo te enviou:\n\nOlá!\nSegunda linha.");
@@ -81,7 +100,12 @@ try {
     foreach (['/index.php', '/perfil.php', '/pages_aluno/notificacoes.php', '/pages_aluno/carrinho.php', '/pages_aluno/verpedidos.php', '/pages_aluno/arquivados.php'] as $url) {
         [$status, , $html] = pedir($clientes[0], $url);
         conferir($status === 200 && str_contains($html, 'data-notificacoes-link') && !str_contains($html, 'Fatal error'), 'Renderiza menu de notificações em ' . $url);
+        if ($url === '/pages_aluno/notificacoes.php') {
+            conferir(!str_contains($html, 'data-acao="marcar_lida"') && str_contains($html, 'data-notif-id='), 'Tela do aluno remove botão manual de leitura e expõe IDs para leitura automática');
+        }
     }
+    [$status, , $htmlLab] = pedir($clientes[2], '/pages_laboratorista/notificacao.php');
+    conferir($status === 200 && str_contains($htmlLab, 'marcar_todas_lidas') && !str_contains($htmlLab, 'Marcar como lida') && !str_contains($htmlLab, 'Fatal error'), 'Tela do laboratorista usa leitura automática sem botão manual');
     echo "OK: {$checks} verificações de notificações.\n";
 } finally {
     foreach ($usuarios as $id) {

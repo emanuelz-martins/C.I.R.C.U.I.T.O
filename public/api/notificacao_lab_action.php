@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/notificacoes.php';
 
 header('Content-Type: application/json');
 
@@ -10,7 +11,30 @@ $id_usuario = $_SESSION['auth_user']['id'] ?? null;
 $acao       = $_POST['acao'] ?? '';
 $id         = (int) ($_POST['id'] ?? 0);
 
-if (!$id_usuario || !$id) {
+if (!$id_usuario) {
+    http_response_code(401);
+    echo json_encode(['ok' => false, 'erro' => 'Não autenticado']);
+    exit;
+}
+
+if ($acao === 'marcar_todas_lidas') {
+    try {
+        $pdo = db();
+        $ids = notificacoesIdsValidos($_POST['ids'] ?? '');
+        $marcadas = marcarNotificacoesLidas($pdo, (int) $id_usuario, 'avisos', $ids);
+        echo json_encode([
+            'ok' => true,
+            'marcadas' => $marcadas,
+            'resumo' => resumoNotificacoesNaoLidas($pdo, (int) $id_usuario, (string) $_SESSION['auth_user']['perfil']),
+        ]);
+    } catch (Throwable) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Erro interno']);
+    }
+    exit;
+}
+
+if (!$id) {
     http_response_code(400);
     echo json_encode(['ok' => false, 'erro' => 'Dados inválidos']);
     exit;
@@ -34,12 +58,12 @@ try {
     if ($acao === 'marcar_lida') {
         $pdo->prepare('UPDATE Notificacao SET lida = 1 WHERE id_not = ? AND id_user = ?')
             ->execute([$id, $id_usuario]);
-        echo json_encode(['ok' => true]);
+        echo json_encode(['ok' => true, 'resumo' => resumoNotificacoesNaoLidas($pdo, (int) $id_usuario, (string) $_SESSION['auth_user']['perfil'])]);
 
     } elseif ($acao === 'excluir') {
         $pdo->prepare('DELETE FROM Notificacao WHERE id_not = ? AND id_user = ?')
             ->execute([$id, $id_usuario]);
-        echo json_encode(['ok' => true]);
+        echo json_encode(['ok' => true, 'resumo' => resumoNotificacoesNaoLidas($pdo, (int) $id_usuario, (string) $_SESSION['auth_user']['perfil'])]);
 
     } else {
         http_response_code(400);

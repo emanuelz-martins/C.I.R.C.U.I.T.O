@@ -3,8 +3,73 @@
     if (!page) return;
     const tabs = [...page.querySelectorAll('[role="tab"]')];
     const erro = page.querySelector('[data-notif-error]');
+    const timersVisual = new WeakMap();
+
+    function aplicarLeituraVisual(cards) {
+        cards.forEach(card => {
+            if (!card.isConnected) return;
+            card.classList.add('lida');
+            const dot = card.querySelector('.dot-new');
+            if (dot) {
+                dot.style.opacity = '0';
+                setTimeout(() => dot.remove(), 350);
+            }
+        });
+    }
+
+    async function marcarPainelVisivel() {
+        if (document.hidden) return;
+        const painel = page.querySelector('.notif-panel:not([hidden])');
+        if (!painel || painel.dataset.lidasSolicitadas === 'true') return;
+        const grupo = painel.dataset.grupo;
+        if (!grupo) return;
+
+        const naoLidas = [...painel.querySelectorAll('.notif-card:not(.lida)')];
+        if (naoLidas.length === 0) {
+            painel.dataset.lidasSolicitadas = 'true';
+            return;
+        }
+
+        const ids = naoLidas.map(card => card.dataset.notifId).filter(Boolean);
+        painel.dataset.lidasSolicitadas = 'true';
+
+        try {
+            const fd = new FormData();
+            fd.append('acao', 'marcar_grupo_lidas');
+            fd.append('grupo', grupo);
+            if (ids.length > 0) fd.append('ids', ids.join(','));
+            const res = await fetch(page.dataset.actionUrl, {
+                method: 'POST',
+                body: fd,
+                headers: { Accept: 'application/json' },
+                keepalive: true,
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                delete painel.dataset.lidasSolicitadas;
+                return;
+            }
+            document.dispatchEvent(new CustomEvent('notificacoes:atualizadas', { detail: data.resumo }));
+            const timerAnterior = timersVisual.get(painel);
+            if (timerAnterior) clearTimeout(timerAnterior);
+            const timer = setTimeout(() => {
+                aplicarLeituraVisual(naoLidas);
+                timersVisual.delete(painel);
+            }, 900);
+            timersVisual.set(painel, timer);
+        } catch {
+            delete painel.dataset.lidasSolicitadas;
+        }
+    }
 
     function selecionar(tab, atualizarUrl = true) {
+        const painelAnterior = page.querySelector('.notif-panel:not([hidden])');
+        if (painelAnterior && timersVisual.has(painelAnterior)) {
+            clearTimeout(timersVisual.get(painelAnterior));
+            timersVisual.delete(painelAnterior);
+            aplicarLeituraVisual([...painelAnterior.querySelectorAll('.notif-card:not(.lida)')]);
+        }
+
         tabs.forEach(item => {
             const ativa = item === tab;
             item.setAttribute('aria-selected', String(ativa));
@@ -12,9 +77,17 @@
             document.getElementById(item.getAttribute('aria-controls')).hidden = !ativa;
         });
         if (atualizarUrl) history.replaceState(null, '', location.pathname + location.search + (tab.id === 'tab-avisos' ? '#avisos' : '#pedidos'));
+        marcarPainelVisivel();
     }
+
     const hashTab = tabs.find(tab => tab.id === (location.hash === '#pedidos' ? 'tab-automaticas' : location.hash === '#avisos' ? 'tab-avisos' : ''));
     if (hashTab) selecionar(hashTab, false);
+    else marcarPainelVisivel();
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) marcarPainelVisivel();
+    });
+
     tabs.forEach((tab, index) => {
         tab.addEventListener('click', () => selecionar(tab));
         tab.addEventListener('keydown', e => {
@@ -47,11 +120,7 @@
             const data = await res.json();
             if (!res.ok || !data.ok) throw new Error(data.erro || data.mensagem || 'Não foi possível atualizar a notificação. Tente novamente.');
             if (botao.dataset.acao === 'marcar_lida') {
-                card.classList.add('lida');
-                card.querySelector('.dot-new')?.remove();
-                botao.classList.add('active');
-                botao.title = 'Lida';
-                botao.setAttribute('aria-label', 'Lida');
+                aplicarLeituraVisual([card]);
             } else {
                 const painel = card.closest('.notif-panel');
                 card.remove();
@@ -62,7 +131,7 @@
             erro.textContent = err instanceof TypeError ? 'Não foi possível conectar. Tente novamente.' : err.message;
         } finally {
             delete card.dataset.ocupada;
-            botoes.forEach(item => { item.disabled = item.classList.contains('btn-lida') && card.classList.contains('lida'); });
+            botoes.forEach(item => { item.disabled = false; });
         }
     });
 })();

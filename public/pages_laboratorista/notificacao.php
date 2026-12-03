@@ -209,14 +209,7 @@ try {
             </button>
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
-                <a href="./notificacao.php" role="menuitem">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                    </svg>
-                    Notificações
-                </a>
+                <?php $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -272,7 +265,7 @@ try {
             $data     = $n['data'] ? date('d/m/Y \à\s H:i', strtotime($n['data'])) : '';
             $texto    = separarRemetenteNotificacao((string) $n['mensagem']);
         ?>
-        <div class="notif-card <?= $lida ? '' : 'nao-lida' ?>" id="notif-<?= $idNot ?>">
+        <div class="notif-card <?= $lida ? '' : 'nao-lida' ?>" id="notif-<?= $idNot ?>" data-notif-id="<?= $idNot ?>">
             <div class="notif-icon">
                 <?php if (!empty($n['humor']) && in_array($n['humor'], ['feliz', 'neutro', 'triste'], true)):
                     [$corHumor, $bocaHumor] = match ($n['humor']) {
@@ -328,16 +321,6 @@ try {
                 <div class="notif-footer">
                     <span class="notif-data"><?= htmlspecialchars($data) ?></span>
 
-                    <?php if (!$lida): ?>
-                    <button class="notif-action-btn" onclick="marcarLida(this, <?= $idNot ?>)">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="20 6 9 17 4 12"/>
-                        </svg>
-                        Marcar como lida
-                    </button>
-                    <?php endif; ?>
-
                     <button class="notif-action-btn danger" onclick="excluirNotif(this, <?= $idNot ?>)">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -358,24 +341,59 @@ try {
 </main>
 
 <script>
-    function marcarLida(btn, id) {
-        btn.disabled = true;
-        const fd = new FormData();
-        fd.append('acao', 'marcar_lida');
-        fd.append('id', id);
+    (() => {
+        let marcacaoIniciada = false;
 
-        fetch('../api/notificacao_lab_action.php', { method: 'POST', body: fd })
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) {
-                    const card = document.getElementById('notif-' + id);
-                    card.classList.remove('nao-lida');
-                    const dot = card.querySelector('.notif-unread-dot');
-                    if (dot) dot.remove();
-                    btn.remove();
+        async function marcarVisiveisComoLidas() {
+            if (marcacaoIniciada || document.hidden) return;
+            const naoLidas = [...document.querySelectorAll('.notif-card.nao-lida')];
+            if (naoLidas.length === 0) {
+                marcacaoIniciada = true;
+                return;
+            }
+            const ids = naoLidas.map(card => card.dataset.notifId).filter(Boolean);
+            marcacaoIniciada = true;
+
+            try {
+                const fd = new FormData();
+                fd.append('acao', 'marcar_todas_lidas');
+                if (ids.length > 0) fd.append('ids', ids.join(','));
+                const res = await fetch('../api/notificacao_lab_action.php', {
+                    method: 'POST',
+                    body: fd,
+                    headers: { Accept: 'application/json' },
+                    keepalive: true,
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    marcacaoIniciada = false;
+                    return;
                 }
-            });
-    }
+                if (data.resumo) {
+                    document.dispatchEvent(new CustomEvent('notificacoes:atualizadas', { detail: data.resumo }));
+                }
+                setTimeout(() => {
+                    naoLidas.forEach(card => {
+                        if (!card.isConnected) return;
+                        card.classList.remove('nao-lida');
+                        const dot = card.querySelector('.notif-unread-dot');
+                        if (dot) dot.remove();
+                    });
+                }, 900);
+            } catch {
+                marcacaoIniciada = false;
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', marcarVisiveisComoLidas, { once: true });
+        } else {
+            marcarVisiveisComoLidas();
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) marcarVisiveisComoLidas();
+        });
+    })();
 
     function excluirNotif(btn, id) {
         if (!confirm('Remover esta notificação?')) return;
@@ -388,6 +406,9 @@ try {
             .then(r => r.json())
             .then(data => {
                 if (data.ok) {
+                    if (data.resumo) {
+                        document.dispatchEvent(new CustomEvent('notificacoes:atualizadas', { detail: data.resumo }));
+                    }
                     const card = document.getElementById('notif-' + id);
                     card.style.opacity = '0';
                     setTimeout(() => {

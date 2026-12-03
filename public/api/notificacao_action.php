@@ -18,6 +18,29 @@ if (!$id_usuario) {
 $acao = $_POST['acao'] ?? '';
 $id = (int) ($_POST['id'] ?? 0);
 
+if ($acao === 'marcar_grupo_lidas') {
+    $grupo = (string) ($_POST['grupo'] ?? '');
+    if (!in_array($grupo, ['avisos', 'pedidos'], true)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'erro' => 'Grupo inválido']);
+        exit;
+    }
+    try {
+        $pdo = db();
+        $ids = notificacoesIdsValidos($_POST['ids'] ?? '');
+        $marcadas = marcarNotificacoesLidas($pdo, (int) $id_usuario, $grupo, $ids);
+        echo json_encode([
+            'ok' => true,
+            'marcadas' => $marcadas,
+            'resumo' => resumoNotificacoesNaoLidas($pdo, (int) $id_usuario, (string) $_SESSION['auth_user']['perfil']),
+        ]);
+    } catch (Throwable) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Erro interno']);
+    }
+    exit;
+}
+
 if (!$id) {
     http_response_code(400);
     echo json_encode(['ok' => false, 'erro' => 'ID inválido']);
