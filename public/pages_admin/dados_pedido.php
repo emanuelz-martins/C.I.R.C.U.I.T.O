@@ -32,7 +32,7 @@ try {
 } catch (Throwable) {}
 ?>
 
-<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=1">
+<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
 <style>
     .main {
         padding: 48px 48px 80px;
@@ -836,7 +836,10 @@ try {
                     <p class="preview-eyebrow">Detalhes do pedido</p>
                     <h2 class="preview-title" id="detalheTitulo">Pedido</h2>
                 </div>
-                <span class="pedido-status" id="detalheStatus"></span>
+                <div class="preview-status-group">
+                    <span class="pedido-status" id="detalheStatus"></span>
+                    <button type="button" class="btn-info-finalizado" id="detalheInfoFinalizadoBtn" hidden aria-expanded="false" aria-controls="detalheInfoFinalizadoBox" title="Ver avaliação da devolução" aria-label="Ver avaliação da devolução">i</button>
+                </div>
             </div>
             <div class="preview-requester">
                 <div id="detalheFoto"></div>
@@ -848,6 +851,7 @@ try {
             </div>
         </div>
         <div class="preview-body">
+            <div class="info-finalizado-box" id="detalheInfoFinalizadoBox" hidden></div>
             <div class="preview-atraso-alert" id="detalheAtrasoAlert" hidden></div>
 
             <section class="preview-section" aria-labelledby="detalheRelatorioTitulo">
@@ -901,7 +905,7 @@ try {
     </div>
 </div>
 
-<script src="../assets/js/pedido-calendario-preview.js?v=1"></script>
+<script src="../assets/js/pedido-calendario-preview.js?v=2"></script>
 <script>
     let pedidoAtual      = null;
     let usuarioAtualId   = null;
@@ -1118,6 +1122,17 @@ try {
 
         /* Cálculo de datas, prazo em dias e atraso */
         const calApi = window.CircuitoPedidoCalendario;
+        if (calApi && typeof calApi.configurarInfoFinalizado === 'function') {
+            calApi.configurarInfoFinalizado(
+                document.getElementById('detalheInfoFinalizadoBtn'),
+                document.getElementById('detalheInfoFinalizadoBox'),
+                {
+                    statusRaw: p.status || '',
+                    itens: Array.isArray(p.itens) ? p.itens : [],
+                    avaliacao: p.avaliacao_devolucao || null,
+                }
+            );
+        }
         const obs = String(p.obs_laboratorista || '').trim();
         let prazoObs = '';
         let motivoObs = '';

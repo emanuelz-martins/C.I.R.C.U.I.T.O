@@ -1028,6 +1028,7 @@ try {
     /* ── Itens por pedido (para o pop-up de preview) ─ */
     $itens_por_pedido = [];
     $renovacao_por_pedido = [];
+    $avaliacao_por_pedido = [];
     if (!empty($pedidos)) {
         $ids          = array_column($pedidos, 'id_pedido');
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -1035,8 +1036,10 @@ try {
             $itemPedidoColsLista = $getCols($pdo, 'Item_Pedido');
             $qtdAprovadaSql = in_array('qtd_aprovada', $itemPedidoColsLista, true) ? 'ip.qtd_aprovada' : 'NULL';
             $idItemSql = in_array('id_item', $itemPedidoColsLista, true) ? 'ip.id_item' : '0';
+            $estadoDevSql = in_array('estado_devolucao', $itemPedidoColsLista, true) ? 'ip.estado_devolucao' : 'NULL';
             $stmtItens = $pdo->prepare("
-                SELECT {$idItemSql} AS id_item, ip.id_pedido, ip.qtd_solicitada, {$qtdAprovadaSql} AS qtd_aprovada, c.id_comp, c.nome AS nome_comp, c.imagem_url
+                SELECT {$idItemSql} AS id_item, ip.id_pedido, ip.qtd_solicitada, {$qtdAprovadaSql} AS qtd_aprovada,
+                       {$estadoDevSql} AS estado_devolucao, c.id_comp, c.nome AS nome_comp, c.imagem_url
                 FROM Item_Pedido ip
                 JOIN Componente c ON c.id_comp = ip.id_comp
                 WHERE ip.id_pedido IN ({$placeholders})
@@ -1046,6 +1049,27 @@ try {
                 $itens_por_pedido[(int) $row['id_pedido']][] = $row;
             }
         } catch (Throwable) { /* ignora se tabelas não existem */ }
+
+        try {
+            $stmtHistFin = $pdo->prepare("
+                SELECT h.id_pedido, h.descricao, h.nome_ator, h.criado_em
+                FROM Pedido_Historico h
+                INNER JOIN (
+                    SELECT id_pedido, MAX(id_historico) AS max_id
+                    FROM Pedido_Historico
+                    WHERE status = 'finalizado' AND id_pedido IN ({$placeholders})
+                    GROUP BY id_pedido
+                ) m ON m.max_id = h.id_historico
+            ");
+            $stmtHistFin->execute($ids);
+            foreach ($stmtHistFin->fetchAll() as $hf) {
+                $avaliacao_por_pedido[(int) $hf['id_pedido']] = [
+                    'descricao' => (string) ($hf['descricao'] ?? ''),
+                    'nome_ator' => (string) ($hf['nome_ator'] ?? ''),
+                    'criado_em' => (string) ($hf['criado_em'] ?? ''),
+                ];
+            }
+        } catch (Throwable) { /* ignora se tabela não existe */ }
 
         try {
             $stmtRen = $pdo->prepare("SELECT r.id_pedido, r.prazo_opcao, r.data_solicitada, r.justificativa
@@ -1081,7 +1105,7 @@ $status_map = [
 ];
 ?>
 
-<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=1">
+<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -2533,7 +2557,10 @@ $status_map = [
                     <p class="preview-eyebrow">Detalhes do pedido</p>
                     <h2 class="preview-title" id="previewTitulo">Pedido</h2>
                 </div>
-                <span class="status-badge" id="previewStatus"></span>
+                <div class="preview-status-group">
+                    <span class="status-badge" id="previewStatus"></span>
+                    <button type="button" class="btn-info-finalizado" id="previewInfoFinalizadoBtn" hidden aria-expanded="false" aria-controls="previewInfoFinalizadoBox" title="Ver avaliação da devolução" aria-label="Ver avaliação da devolução">i</button>
+                </div>
             </div>
             <div class="preview-requester">
                 <div id="previewFoto"></div>
@@ -2545,6 +2572,7 @@ $status_map = [
             </div>
         </div>
         <div class="preview-body">
+            <div class="info-finalizado-box" id="previewInfoFinalizadoBox" hidden></div>
             <div class="preview-atraso-alert" id="previewAtrasoAlert" hidden>
                 <span id="previewAtrasoTexto"></span>
                 <button type="button" class="preview-atraso-btn" id="previewAtrasoBtn" hidden>Ver aviso de atraso</button>
@@ -2906,6 +2934,7 @@ $status_map = [
                 'id_pedido' => (int) $p['id_pedido'],
                 'numero' => $numFmt,
                 'status' => $statusInfo['label'],
+                'status_raw' => $status,
                 'status_classe' => $statusInfo['class'],
                 'matricula' => $p['matricula_estudante'] ?? '',
                 'turma' => $p['turma_estudante'] ?? '',
@@ -2923,6 +2952,7 @@ $status_map = [
                 'atrasado' => $pedidoAtrasado,
                 'dias_atraso' => $diasAtraso,
                 'pode_ver_nota_atraso' => $mostrarOpcaoAtraso,
+                'avaliacao_devolucao' => $avaliacao_por_pedido[(int) $p['id_pedido']] ?? null,
                 'hoje' => $hojeEmprestimo,
             ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
 
@@ -3252,7 +3282,7 @@ function svgIcon(string $name): string {
 }
 ?>
 
-<script src="../assets/js/pedido-calendario-preview.js?v=1"></script>
+<script src="../assets/js/pedido-calendario-preview.js?v=2"></script>
 <script>
     /* ── User dropdown ───────────────────── */
     function toggleUserDropdown() {
@@ -3421,6 +3451,17 @@ function svgIcon(string $name): string {
 
         /* Prazo em dias + calendário verde */
         const calApi = window.CircuitoPedidoCalendario;
+        if (calApi && typeof calApi.configurarInfoFinalizado === 'function') {
+            calApi.configurarInfoFinalizado(
+                document.getElementById('previewInfoFinalizadoBtn'),
+                document.getElementById('previewInfoFinalizadoBox'),
+                {
+                    statusRaw: resumo.status_raw || '',
+                    itens: itens,
+                    avaliacao: resumo.avaliacao_devolucao || null,
+                }
+            );
+        }
         const prazoInfo = (resumo.prazo_dias != null && Number(resumo.prazo_dias) > 0)
             ? { dias: Number(resumo.prazo_dias), mesmoDia: Boolean(resumo.prazo_mesmo_dia) }
             : (calApi ? calApi.calcularPrazoDias(resumo.periodo_inicio, resumo.periodo_fim) : null);

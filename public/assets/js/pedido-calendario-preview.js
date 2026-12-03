@@ -209,11 +209,111 @@
         return { ok: true, prazoTexto: prazoTexto, prazoInfo: prazoInfo };
     }
 
+    function configurarInfoFinalizado(btnEl, boxEl, opts) {
+        if (!btnEl || !boxEl) return;
+        const ehFinalizado = String((opts && opts.statusRaw) || '') === 'finalizado';
+        btnEl.classList.remove('tem-ocorrencia', 'tem-dano');
+        btnEl.setAttribute('aria-expanded', 'false');
+        boxEl.hidden = true;
+        boxEl.innerHTML = '';
+
+        if (!ehFinalizado) {
+            btnEl.hidden = true;
+            btnEl.onclick = null;
+            return;
+        }
+
+        const itens = Array.isArray(opts && opts.itens) ? opts.itens : [];
+        const avaliacao = (opts && opts.avaliacao) || null;
+        const estadosMap = {
+            'ok': { label: 'Sem problemas', cls: 'ok', gravidade: 0 },
+            'sem-problemas': { label: 'Sem problemas', cls: 'ok', gravidade: 0 },
+            'manutencao': { label: 'Em manutenção', cls: 'manut', gravidade: 1 },
+            'parcial-manutencao': { label: 'Parcial · Em manutenção', cls: 'manut', gravidade: 1 },
+            'danificado': { label: 'Danificado (indisponível)', cls: 'dano', gravidade: 2 },
+            'indisponivel': { label: 'Danificado (indisponível)', cls: 'dano', gravidade: 2 },
+            'parcial-danificado': { label: 'Parcial · Danificado', cls: 'dano', gravidade: 2 },
+        };
+
+        let maxGravidade = 0;
+        const itensHtml = itens.map(function (it) {
+            const estRaw = String(it.estado_devolucao || '').trim().toLowerCase();
+            const info = estadosMap[estRaw] || {
+                label: estRaw ? estRaw.replace(/[-_]+/g, ' ') : 'Sem registro de avaria',
+                cls: estRaw ? 'manut' : 'neutro',
+                gravidade: estRaw ? 1 : 0,
+            };
+            if (info.gravidade > maxGravidade) maxGravidade = info.gravidade;
+            const qtd = it.qtd_aprovada != null ? it.qtd_aprovada : it.qtd_solicitada;
+            return `
+                <div class="info-finalizado-item">
+                    <div>
+                        <span class="info-finalizado-item-nome">${escapar(it.nome_comp || 'Componente')}</span>
+                        <span class="info-finalizado-item-qtd">(${escapar(String(qtd || 1))} un.)</span>
+                    </div>
+                    <span class="devolucao-pill ${info.cls}">${escapar(info.label)}</span>
+                </div>
+            `;
+        }).join('');
+
+        if (maxGravidade >= 2) {
+            btnEl.classList.add('tem-dano');
+        } else if (maxGravidade === 1) {
+            btnEl.classList.add('tem-ocorrencia');
+        }
+
+        let metaTxt = '';
+        if (avaliacao && (avaliacao.nome_ator || avaliacao.criado_em)) {
+            const partesMeta = [];
+            if (avaliacao.nome_ator) partesMeta.push('Registrado por ' + avaliacao.nome_ator);
+            if (avaliacao.criado_em) {
+                const m = String(avaliacao.criado_em).match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+                if (m) {
+                    partesMeta.push(m[4] && m[5] ? `${m[3]}/${m[2]}/${m[1]} às ${m[4]}:${m[5]}` : `${m[3]}/${m[2]}/${m[1]}`);
+                }
+            }
+            metaTxt = partesMeta.join(' · ');
+        }
+
+        const descTxt = avaliacao && avaliacao.descricao
+            ? avaliacao.descricao
+            : (maxGravidade === 0
+                ? 'Devolução finalizada sem registro de danos ou manutenção.'
+                : 'Ocorrências registradas na devolução dos itens abaixo.');
+
+        boxEl.innerHTML = `
+            <div class="info-finalizado-head">
+                <div>
+                    <p class="info-finalizado-title">Avaliação da devolução</p>
+                    ${metaTxt ? `<p class="info-finalizado-meta">${escapar(metaTxt)}</p>` : ''}
+                </div>
+                <button type="button" class="info-finalizado-close" aria-label="Fechar avaliação">×</button>
+            </div>
+            <p class="info-finalizado-note">${escapar(descTxt)}</p>
+            ${itensHtml ? `<div class="info-finalizado-itens">${itensHtml}</div>` : ''}
+        `;
+
+        const fecharBox = function () {
+            boxEl.hidden = true;
+            btnEl.setAttribute('aria-expanded', 'false');
+        };
+        const closeBtn = boxEl.querySelector('.info-finalizado-close');
+        if (closeBtn) closeBtn.addEventListener('click', fecharBox);
+
+        btnEl.hidden = false;
+        btnEl.onclick = function () {
+            const abrir = boxEl.hidden;
+            boxEl.hidden = !abrir;
+            btnEl.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+        };
+    }
+
     global.CircuitoPedidoCalendario = {
         normalizarIso: normalizarIso,
         formatarBr: formatarBr,
         calcularPrazoDias: calcularPrazoDias,
         formatarPrazoDias: formatarPrazoDias,
         renderizarCalendarioPedido: renderizarCalendarioPedido,
+        configurarInfoFinalizado: configurarInfoFinalizado,
     };
 })(window);

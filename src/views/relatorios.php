@@ -73,7 +73,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
     <?php
 };
 ?>
-    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css') ?>">
+    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=2') ?>">
 </head>
 <body>
 <nav class="navbar report-navbar" aria-label="Menu principal">
@@ -193,19 +193,54 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                 ? 'Nenhum relatório recebido.' : 'Nenhum relatório encontrado.' ?></p>
         <?php endif; ?>
         <div class="report-list">
-            <?php foreach (array_slice($historico, 0, RELATORIOS_POR_PAGINA) as $item): ?>
-                <a class="report-list-item report-panel" href="<?= $h($url('detalhe', ['id' => $item['id_relatorio'], 'origem' => $view])) ?>">
-                    <span>
-                        <strong><?= $h(RELATORIO_TIPOS[$item['tipo']] . ' #' . $item['id_relatorio']) ?></strong>
-                        <small><?= $h($view === 'recebidos' ? $item['nome_autor'] . ' · ' : '') ?><?= $h($quantidade($item)) ?>
-                            · <?= $h(relatorioData($view === 'recebidos' ? $item['enviado_em'] : $item['criado_em'], true)) ?></small>
-                    </span>
-                    <?php if ($item['enviado_em'] !== null): ?>
-                        <span class="report-badge" data-status="<?= (int) $item['lido'] ? 'finalizado' : 'em-andamento' ?>">
-                            <?= (int) $item['lido'] ? 'Visto' : ($view === 'recebidos' ? 'Novo' : 'Enviado') ?>
+            <?php foreach (array_slice($historico, 0, RELATORIOS_POR_PAGINA) as $item):
+                $itemEnviado = $item['enviado_em'] !== null;
+                $itemLido = (int) $item['lido'] !== 0;
+                $itemEhGerencial = $item['tipo'] === 'gerencial';
+            ?>
+                <?php if ($view === 'recebidos'): ?>
+                    <a class="report-list-item report-panel" href="<?= $h($url('detalhe', ['id' => $item['id_relatorio'], 'origem' => $view])) ?>">
+                        <span>
+                            <strong><?= $h(RELATORIO_TIPOS[$item['tipo']] . ' #' . $item['id_relatorio']) ?></strong>
+                            <small><?= $h($item['nome_autor'] . ' · ' . $quantidade($item) . ' · ' . relatorioData($item['enviado_em'], true)) ?></small>
                         </span>
-                    <?php endif; ?>
-                </a>
+                        <span class="report-badge" data-status="<?= $itemLido ? 'finalizado' : 'em-andamento' ?>">
+                            <?= $itemLido ? 'Visto' : 'Novo' ?>
+                        </span>
+                    </a>
+                <?php else: ?>
+                    <div class="report-list-row report-panel">
+                        <a class="report-list-link" href="<?= $h($url('detalhe', ['id' => $item['id_relatorio'], 'origem' => $view])) ?>">
+                            <strong><?= $h(RELATORIO_TIPOS[$item['tipo']] . ' #' . $item['id_relatorio']) ?></strong>
+                            <small><?= $h($quantidade($item)) ?> · <?= $h(relatorioData($item['criado_em'], true)) ?></small>
+                        </a>
+                        <div class="report-list-meta">
+                            <?php if ($itemEnviado): ?>
+                                <span class="report-badge" data-status="<?= $itemLido ? 'finalizado' : 'enviado-verde' ?>">
+                                    <?= $itemLido ? 'Visto' : 'Enviado' ?>
+                                </span>
+                            <?php else: ?>
+                                <?php if (!$itemEhGerencial): ?>
+                                    <span class="report-badge" data-status="nao-enviado">Não enviado</span>
+                                <?php endif; ?>
+                                <form method="post" action="<?= $h($url('historico', $tipo !== '' ? ['tipo' => $tipo] : [])) ?>" onsubmit="return confirm('Tem certeza que deseja excluir este relatório não enviado?');">
+                                    <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                                    <input type="hidden" name="acao" value="excluir">
+                                    <input type="hidden" name="id" value="<?= (int) $item['id_relatorio'] ?>">
+                                    <button class="report-btn-delete" type="submit" title="Excluir relatório não enviado" aria-label="Excluir relatório #<?= (int) $item['id_relatorio'] ?>">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="3 6 5 6 21 6"/>
+                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                                            <path d="M10 11v6"/><path d="M14 11v6"/>
+                                            <path d="M9 6V4h6v2"/>
+                                        </svg>
+                                        <span>Excluir</span>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             <?php endforeach; ?>
         </div>
         <?php $paginacao($view, ['tipo' => $tipo], count($historico) > RELATORIOS_POR_PAGINA); ?>
@@ -213,6 +248,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
         <?php
         $enviado = $registro['enviado_em'] !== null;
         $visto = (int) $registro['lido'] !== 0;
+        $podeExcluirDetalhe = !$enviado && (int) ($registro['id_autor'] ?? 0) === $autor;
         $filtrosSalvos = json_decode($registro['filtros_json'], true, 512, JSON_THROW_ON_ERROR);
         ?>
         <section class="report-panel report-toolbar" aria-label="Ações do relatório">
@@ -220,13 +256,25 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                 <p><strong><?= $h($registro['nome_autor']) ?></strong> · <?= $h(relatorioData($registro['criado_em'], true)) ?> · <?= $h($quantidade($registro)) ?></p>
                 <?php if ($enviado): ?>
                     <p class="report-sent">Enviado em <?= $h(relatorioData($registro['enviado_em'], true)) ?>
-                        <span class="report-badge" data-status="<?= $visto ? 'finalizado' : 'em-andamento' ?>"><?= $visto ? 'Visto' : 'Enviado' ?></span>
+                        <span class="report-badge" data-status="<?= $visto ? 'finalizado' : 'enviado-verde' ?>"><?= $visto ? 'Visto' : 'Enviado' ?></span>
+                    </p>
+                <?php elseif ($registro['tipo'] !== 'gerencial'): ?>
+                    <p class="report-sent">
+                        <span class="report-badge" data-status="nao-enviado">Não enviado</span>
                     </p>
                 <?php endif; ?>
             </div>
             <div class="report-actions">
                 <a class="report-btn" href="<?= $h($url('exportar', ['id' => $id, 'formato' => 'pdf'])) ?>">Baixar PDF</a>
                 <a class="report-btn" href="<?= $h($url('exportar', ['id' => $id, 'formato' => 'csv'])) ?>">Baixar CSV</a>
+                <?php if ($podeExcluirDetalhe): ?>
+                    <form method="post" action="<?= $h($url('detalhe', ['id' => $id, 'origem' => $origem])) ?>" onsubmit="return confirm('Tem certeza que deseja excluir este relatório não enviado?');">
+                        <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                        <input type="hidden" name="acao" value="excluir">
+                        <input type="hidden" name="id" value="<?= (int) $id ?>">
+                        <button class="report-btn report-danger" type="submit">Excluir</button>
+                    </form>
+                <?php endif; ?>
                 <?php if ((!$admin && !$enviado && (int) $registro['total_registros'] > 0) || ($admin && $enviado && !$visto)): ?>
                     <form method="post" action="<?= $h($url('detalhe', ['id' => $id, 'origem' => $origem])) ?>">
                         <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">

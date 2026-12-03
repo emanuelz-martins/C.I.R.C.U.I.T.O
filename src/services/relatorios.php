@@ -110,6 +110,28 @@ function relatorioDefinirEnvio(PDO $pdo, int $id, int $usuario, bool $marcarLido
     }
 }
 
+function relatorioExcluir(PDO $pdo, int $id, int $usuario): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT tipo, enviado_em FROM Relatorio WHERE id_relatorio = ? AND id_autor = ? FOR UPDATE');
+        $stmt->execute([$id, $usuario]);
+        $registro = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$registro || $registro['enviado_em'] !== null) {
+            $pdo->rollBack();
+            return false;
+        }
+        $pdo->prepare('DELETE FROM Relatorio_Pedido WHERE id_relatorio = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM Relatorio WHERE id_relatorio = ?')->execute([$id]);
+        relatorioAuditar($pdo, $usuario, 'relatorio_excluido', ['id' => $id, 'tipo' => $registro['tipo']]);
+        $pdo->commit();
+        return true;
+    } catch (Throwable $erro) {
+        $pdo->rollBack();
+        throw $erro;
+    }
+}
+
 function relatorioHistorico(PDO $pdo, int $usuario, bool $recebidos, string $tipo, int $pagina): array
 {
     $params = $recebidos ? [] : [$usuario];

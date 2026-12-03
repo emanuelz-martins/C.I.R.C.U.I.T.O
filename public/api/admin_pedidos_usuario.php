@@ -82,6 +82,7 @@ try {
     $itensPorPedido = [];
     $relatoriosEnviadosPorPedido = [];
     $relatoriosRascunhoPorPedido = [];
+    $avaliacaoPorPedido = [];
 
     if (!empty($pedidos)) {
         $ids = array_map(static fn (array $row): int => (int) $row['id_pedido'], $pedidos);
@@ -89,8 +90,10 @@ try {
 
         try {
             $qtdAprovSql = in_array('qtd_aprovada', $itemCols, true) ? 'ip.qtd_aprovada' : 'NULL';
+            $estadoDevSql = in_array('estado_devolucao', $itemCols, true) ? 'ip.estado_devolucao' : 'NULL';
             $stmtItens = $pdo->prepare("
                 SELECT ip.id_pedido, ip.qtd_solicitada, {$qtdAprovSql} AS qtd_aprovada,
+                       {$estadoDevSql} AS estado_devolucao,
                        c.id_comp, c.nome AS nome_comp, c.imagem_url
                 FROM Item_Pedido ip
                 JOIN Componente c ON c.id_comp = ip.id_comp
@@ -106,10 +109,34 @@ try {
                     'imagem_url' => $item['imagem_url'] !== null ? (string) $item['imagem_url'] : '',
                     'qtd_solicitada' => (int) $item['qtd_solicitada'],
                     'qtd_aprovada' => $item['qtd_aprovada'] !== null ? (int) $item['qtd_aprovada'] : null,
+                    'estado_devolucao' => $item['estado_devolucao'] !== null ? (string) $item['estado_devolucao'] : '',
                 ];
             }
         } catch (Throwable) {
             // Mantém resposta funcional caso Item_Pedido/Componente falhe.
+        }
+
+        try {
+            $stmtHistFin = $pdo->prepare("
+                SELECT h.id_pedido, h.descricao, h.nome_ator, h.criado_em
+                FROM Pedido_Historico h
+                INNER JOIN (
+                    SELECT id_pedido, MAX(id_historico) AS max_id
+                    FROM Pedido_Historico
+                    WHERE status = 'finalizado' AND id_pedido IN ({$placeholders})
+                    GROUP BY id_pedido
+                ) m ON m.max_id = h.id_historico
+            ");
+            $stmtHistFin->execute($ids);
+            foreach ($stmtHistFin->fetchAll(PDO::FETCH_ASSOC) as $hf) {
+                $avaliacaoPorPedido[(int) $hf['id_pedido']] = [
+                    'descricao' => (string) ($hf['descricao'] ?? ''),
+                    'nome_ator' => (string) ($hf['nome_ator'] ?? ''),
+                    'criado_em' => (string) ($hf['criado_em'] ?? ''),
+                ];
+            }
+        } catch (Throwable) {
+            // Tabela Pedido_Historico opcional em bancos legados.
         }
 
         try {
@@ -153,6 +180,7 @@ try {
         $ped['tem_relatorio_rascunho'] = empty($enviados) && isset($relatoriosRascunhoPorPedido[$pid]);
         $ped['relatorios_enviados'] = $enviados;
         $ped['itens'] = $itensPorPedido[$pid] ?? [];
+        $ped['avaliacao_devolucao'] = $avaliacaoPorPedido[$pid] ?? null;
         $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
     }
     unset($ped);

@@ -57,6 +57,14 @@ try {
             header('Location: ' . $url('detalhe', ['id' => $id]), true, 303);
             exit;
         }
+        if ($acao === 'excluir' && in_array($view, ['historico', 'detalhe'], true)) {
+            $idExcluir = filter_var($_POST['id'] ?? $id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+            if (!$idExcluir || !relatorioExcluir($pdo, $idExcluir, $autor)) {
+                negarAcesso(404, 'Relatório indisponível ou já enviado ao administrador.');
+            }
+            header('Location: ' . $url('historico', $tipo !== '' ? ['tipo' => $tipo] : []), true, 303);
+            exit;
+        }
         if ($view !== 'detalhe' || ($admin ? $acao !== 'marcar' : $acao !== 'enviar')) {
             negarAcesso(403, 'Você não tem permissão para esta ação.');
         }
