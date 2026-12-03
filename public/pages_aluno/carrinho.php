@@ -361,9 +361,17 @@ $itens = [];
 $db_ok = false;
 $erro = (string) ($_GET['erro'] ?? '');
 $sucesso = (string) ($_GET['sucesso'] ?? '');
+$alunoPreBloqueado = false;
+$motivoPreBloqueio = '';
 
 try {
     $pdo = db();
+    $idUsuarioGet = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
+    if ($idUsuarioGet > 0) {
+        $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, $idUsuarioGet);
+        $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
+        $motivoPreBloqueio = (string) ($statusPreBloqueio['motivo'] ?? '');
+    }
     
     /* Obtém itens da sessão (carrinho armazenado localmente) */
     $carrinho_sessao = $_SESSION['carrinho'] ?? [];
@@ -880,6 +888,12 @@ if ($db_ok) {
     </div>
     <?php endif; ?>
 
+    <?php if ($alunoPreBloqueado): ?>
+    <div style="background-color:var(--bg-erro-card);border:1px solid var(--borda-erro);border-radius:14px;padding:14px 18px;color:var(--texto-erro);font-size:0.9rem;margin-bottom:20px;">
+        <?= htmlspecialchars($motivoPreBloqueio !== '' ? $motivoPreBloqueio : 'Você está pré-bloqueado e não pode enviar novos pedidos.') ?>
+    </div>
+    <?php endif; ?>
+
     <!-- Cabeçalho -->
     <div class="page-header">
         <h1 class="page-title">Seu carrinho de itens</h1>
@@ -966,8 +980,8 @@ if ($db_ok) {
     </div>
 
     <!-- Botão enviar -->
-    <button type="button" class="btn-enviar" id="btnEnviar">
-        Escolher datas do pedido
+    <button type="button" class="btn-enviar" id="btnEnviar" <?= $alunoPreBloqueado ? 'disabled title="Você está pré-bloqueado e não pode enviar novos pedidos."' : '' ?>>
+        <?= $alunoPreBloqueado ? 'Bloqueado para novos pedidos' : 'Escolher datas do pedido' ?>
     </button>
 
     <form method="POST" action="./carrinho.php" id="formEnviarPedido" style="display:none;">

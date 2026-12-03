@@ -786,7 +786,7 @@ try {
     $joinResponsavel = $responsavelIdCol !== null ? 'LEFT JOIN Usuario ulab ON ulab.id_user = p.' . $responsavelIdCol : '';
     $selectResponsavelId = $responsavelIdCol !== null ? 'p.' . $responsavelIdCol . ' AS id_laboratorista_responsavel' : 'NULL AS id_laboratorista_responsavel';
     if ($responsavelIdCol !== null && $responsavelNomeCol !== null) {
-        $selectResponsavelNome = 'COALESCE(p.' . $responsavelNomeCol . ', ulab.nome) AS nome_laboratorista_responsavel';
+        $selectResponsavelNome = "COALESCE(NULLIF(ulab.nome, ''), NULLIF(p.{$responsavelNomeCol}, '')) AS nome_laboratorista_responsavel";
     } elseif ($responsavelIdCol !== null) {
         $selectResponsavelNome = 'ulab.nome AS nome_laboratorista_responsavel';
     } else {
@@ -878,6 +878,7 @@ $status_map = [
 ];
 ?>
 
+<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=1">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -1063,10 +1064,28 @@ $status_map = [
         display: flex;
         align-items: center;
         gap: 20px;
-        transition: border-color 0.15s;
+        cursor: pointer;
+        transition: border-color 0.15s, background-color 0.15s;
     }
 
-    .pedido-card:hover { border-color: var(--borda-controle); }
+    .pedido-card:hover {
+        border-color: var(--borda-foco);
+        background-color: var(--bg-hover-linha);
+    }
+
+    .pedido-card:focus-visible {
+        outline: 2px solid var(--borda-destaque);
+        outline-offset: 2px;
+    }
+
+    .pedido-card.atrasado {
+        border-color: var(--borda-erro);
+        border-left: 4px solid var(--cor-erro);
+    }
+
+    .pedido-card.atrasado:hover {
+        border-color: var(--cor-erro);
+    }
 
     .pedido-info {
         flex: 1;
@@ -1080,6 +1099,10 @@ $status_map = [
         margin-bottom: 4px;
     }
 
+    .pedido-card.atrasado .pedido-numero {
+        color: var(--cor-erro-claro);
+    }
+
     .pedido-meta {
         font-size: 0.82rem;
         color: var(--texto-secundario);
@@ -1087,6 +1110,101 @@ $status_map = [
     }
 
     .pedido-meta span { display: block; }
+
+    .pedido-estudante-nome {
+        color: var(--texto-medio);
+    }
+
+    .pedido-card.atrasado .pedido-estudante-nome {
+        color: var(--cor-erro-claro);
+    }
+
+    .pedido-atraso-banner {
+        margin-top: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--borda-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+        font-size: 0.8rem;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .pedido-atraso-banner:hover {
+        background-color: var(--bg-erro-hover);
+        border-color: var(--cor-erro);
+    }
+
+    .pedido-atraso-banner.estatico {
+        cursor: default;
+    }
+
+    .pedido-atraso-banner.estatico:hover {
+        background-color: var(--bg-erro-card);
+        border-color: var(--borda-erro);
+    }
+
+    .pedido-atraso-banner .alerta {
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background-color: var(--cor-erro-forte);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        line-height: 1;
+        font-weight: 800;
+        flex-shrink: 0;
+    }
+
+    .pedido-atraso-cta {
+        margin-left: 4px;
+        font-weight: 600;
+        opacity: 0.9;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .preview-atraso-alert {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--borda-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 18px;
+    }
+
+    .preview-atraso-btn {
+        border: 1px solid var(--borda-erro);
+        background-color: var(--cor-erro-forte);
+        color: #ffffff;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background-color 0.15s;
+    }
+
+    .preview-atraso-btn:hover {
+        background-color: var(--cor-erro-hover);
+    }
 
     /* ── Ações do card ────────────────────── */
     .pedido-actions {
@@ -1366,24 +1484,6 @@ $status_map = [
 
     .btn-confirmar-negar:hover { background-color: var(--cor-erro-hover); }
 
-    /* ── Botão olho (preview) ─────────────── */
-    .btn-eye {
-        width: 42px;
-        height: 42px;
-        border-radius: 10px;
-        background-color: var(--bg-controle-alt);
-        border: 1px solid var(--borda-controle);
-        color: var(--texto-principal);
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        transition: background-color 0.15s;
-    }
-    .btn-eye:hover { background-color: var(--bg-controle); }
-    .btn-eye svg   { width: 18px; height: 18px; pointer-events: none; }
-
     .btn-extensao {
         width: 42px;
         height: 42px;
@@ -1400,56 +1500,6 @@ $status_map = [
     }
     .btn-extensao:hover { background-color: var(--bg-alerta-badge); }
     .btn-extensao svg { width: 18px; height: 18px; pointer-events: none; }
-
-    .btn-atrasado {
-        height: 42px;
-        border-radius: 10px;
-        border: 1px solid var(--borda-erro);
-        background-color: var(--bg-erro-card);
-        color: var(--texto-erro);
-        padding: 0 12px;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 0.8rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: background-color 0.15s, border-color 0.15s;
-    }
-
-    .btn-atrasado:hover {
-        background-color: var(--bg-erro-hover);
-        border-color: var(--borda-erro);
-    }
-
-    .btn-atrasado.neutro {
-        border-color: var(--borda-controle);
-        background-color: var(--bg-controle-alt);
-        color: var(--texto-medio);
-    }
-
-    .btn-atrasado.neutro:hover {
-        background-color: var(--bg-controle-alt);
-        border-color: var(--borda-forte);
-    }
-
-    .btn-atrasado.neutro .alerta {
-        background-color: var(--texto-secundario);
-    }
-
-    .btn-atrasado .alerta {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background-color: var(--cor-erro-forte);
-        color: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.75rem;
-        line-height: 1;
-        font-weight: 800;
-    }
 
     /* ── Modal preview do pedido ─────────── */
     .preview-overlay {
@@ -2096,6 +2146,10 @@ $status_map = [
             </div>
         </div>
         <div class="preview-body">
+            <div class="preview-atraso-alert" id="previewAtrasoAlert" hidden>
+                <span id="previewAtrasoTexto"></span>
+                <button type="button" class="preview-atraso-btn" id="previewAtrasoBtn" hidden>Ver aviso de atraso</button>
+            </div>
             <section class="preview-section" aria-labelledby="previewResumoTitulo">
                 <h3 class="preview-subtitle" id="previewResumoTitulo">Resumo do pedido</h3>
                 <dl class="preview-summary">
@@ -2108,6 +2162,13 @@ $status_map = [
                     <div id="previewRetiradaRealWrap" hidden><dt>Retirado em</dt><dd id="previewRetiradaReal"></dd></div>
                     <div id="previewDevolucaoRealWrap" hidden><dt>Devolvido em</dt><dd id="previewDevolucaoReal"></dd></div>
                 </dl>
+            </section>
+            <section class="preview-section" id="previewCalendarioSection" aria-labelledby="previewCalendarioTitulo" hidden>
+                <div class="pedido-cal-head">
+                    <h3 class="preview-subtitle" id="previewCalendarioTitulo" style="margin:0;">Período solicitado</h3>
+                    <span class="pedido-cal-pill" id="previewCalendarioDias"></span>
+                </div>
+                <div id="previewCalendario"></div>
             </section>
             <section class="preview-section" aria-labelledby="previewItensTitulo">
                 <div class="preview-section-heading">
@@ -2301,6 +2362,28 @@ $status_map = [
 
     <?php else: ?>
     <div class="pedidos-list">
+        <?php
+            $tzEmprestimo = new DateTimeZone('America/Sao_Paulo');
+            $hojeDt = new DateTimeImmutable('today', $tzEmprestimo);
+            $parseDia = static function (string $raw) use ($tzEmprestimo): ?DateTimeImmutable {
+                $raw = trim($raw);
+                if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+                    return null;
+                }
+                $iso = substr($raw, 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $iso)) {
+                    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $iso, $tzEmprestimo);
+                    if ($dt instanceof DateTimeImmutable) {
+                        return $dt;
+                    }
+                }
+                try {
+                    return (new DateTimeImmutable($raw, $tzEmprestimo))->setTime(0, 0, 0);
+                } catch (Throwable) {
+                    return null;
+                }
+            };
+        ?>
         <?php foreach ($pedidos as $p):
             $status     = $p['status_pedido'] ?? 'pendente';
             $statusInfo = $status_map[$status] ?? ['label' => ucfirst($status), 'class' => 'pendente'];
@@ -2326,19 +2409,6 @@ $status_map = [
             $prazoCarrinho = '';
             $dataCarrinhoFmt = '';
             $propostaCarrinho = '';
-            $resumoPreview = htmlspecialchars(json_encode([
-                'numero' => $numFmt,
-                'status' => $statusInfo['label'],
-                'status_classe' => $statusInfo['class'],
-                'matricula' => $p['matricula_estudante'] ?? '',
-                'turma' => $p['turma_estudante'] ?? '',
-                'data_criacao' => $dataCriacaoRaw,
-                'data_devolucao_prevista' => $dataPrevistaRaw,
-                'data_retirada_prevista' => $p['data_retirada_prevista'] ?? '',
-                'data_retirada_real' => $p['data_retirada_real'] ?? '',
-                'data_devolucao_real' => $p['data_devolucao_real'] ?? '',
-                'responsavel' => $nomeLabRespRaw,
-            ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
             if (preg_match('/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $mPrazoCarrinho)) {
                 $prazoCarrinho = trim((string) ($mPrazoCarrinho[1] ?? ''));
             }
@@ -2355,51 +2425,83 @@ $status_map = [
             if (preg_match('/(?:Motivo do pedido|Proposta do aluno):\s*(.+)$/us', $obsPrazo, $mPropostaCarrinho)) {
                 $propostaCarrinho = trim((string) ($mPropostaCarrinho[1] ?? ''));
             }
-            $pedidoAtrasado = false;
-            $diasAtraso = 0;
-            $dataLimiteAtraso = null;
-            if ($status === 'em-andamento' && $dataPrevistaRaw !== '') {
-                try {
-                    $dataLimiteAtraso = new DateTimeImmutable($dataPrevistaRaw);
-                } catch (Throwable) {
-                    $dataLimiteAtraso = null;
-                }
-            }
-            if ($status === 'em-andamento' && $dataLimiteAtraso === null && $dataCriacaoRaw !== '') {
-                $diasPrazo = 0;
-                if (preg_match('/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $m)) {
-                    $prazoTxt = mb_strtolower(trim((string) ($m[1] ?? '')));
-                    if (str_contains($prazoTxt, '1 a 3')) {
-                        $diasPrazo = 3;
-                    } elseif (str_contains($prazoTxt, '3 a 5')) {
-                        $diasPrazo = 5;
-                    } elseif (str_contains($prazoTxt, '3 a 7')) {
-                        $diasPrazo = 7;
-                    } elseif (str_contains($prazoTxt, 'teste')) {
-                        $diasPrazo = -1;
-                    }
-                }
 
-                if ($diasPrazo !== 0) {
-                    try {
-                        $dataLimiteAtraso = (new DateTimeImmutable($dataCriacaoRaw))->modify('+' . $diasPrazo . ' days');
-                    } catch (Throwable) {
-                        $dataLimiteAtraso = null;
+            $criadoDt = $parseDia($dataCriacaoRaw);
+            $retiradaPrevistaDt = $parseDia($retiradaPrevistaRaw);
+            $devolucaoPrevistaDt = $parseDia($dataPrevistaRaw);
+
+            $dataLimiteAtraso = $devolucaoPrevistaDt;
+            if ($dataLimiteAtraso === null && $criadoDt !== null) {
+                $diasPrazoInf = 0;
+                if ($prazoCarrinho !== '') {
+                    $prazoTxt = mb_strtolower($prazoCarrinho);
+                    if (str_contains($prazoTxt, '1 a 3')) {
+                        $diasPrazoInf = 3;
+                    } elseif (str_contains($prazoTxt, '3 a 5')) {
+                        $diasPrazoInf = 5;
+                    } elseif (str_contains($prazoTxt, '3 a 7')) {
+                        $diasPrazoInf = 7;
+                    } elseif (str_contains($prazoTxt, 'teste')) {
+                        $diasPrazoInf = -1;
                     }
                 }
-            }
-            if ($status === 'em-andamento' && $dataLimiteAtraso !== null) {
-                try {
-                    $hoje = new DateTimeImmutable('today');
-                    if ($hoje > $dataLimiteAtraso) {
-                        $pedidoAtrasado = true;
-                        $diasAtraso = (int) $dataLimiteAtraso->diff($hoje)->days;
-                    }
-                } catch (Throwable) {
-                    $pedidoAtrasado = false;
+                if ($diasPrazoInf !== 0) {
+                    $dataLimiteAtraso = $criadoDt->modify('+' . $diasPrazoInf . ' days');
                 }
             }
-            $mostrarOpcaoAtraso = $status === 'em-andamento' && ($pedidoMeu || $fluxoLivre);
+
+            $statusAtivoAtraso = in_array($status, ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true);
+            $pedidoAtrasado = ($status === 'em-atraso');
+            $diasAtraso = 0;
+            if ($statusAtivoAtraso && $dataLimiteAtraso !== null && $hojeDt > $dataLimiteAtraso) {
+                $pedidoAtrasado = true;
+                $diasAtraso = (int) $dataLimiteAtraso->diff($hojeDt)->days;
+            }
+            $mostrarOpcaoAtraso = $statusAtivoAtraso && ($pedidoMeu || $fluxoLivre);
+
+            $periodoInicioDt = $retiradaPrevistaDt ?? $criadoDt;
+            $periodoInicioLabel = $retiradaPrevistaDt !== null ? 'Retirada prevista' : 'Solicitado em';
+            $periodoFimDt = $devolucaoPrevistaDt ?? $dataLimiteAtraso;
+            $periodoInicioIso = '';
+            $periodoFimIso = '';
+            $prazoDias = null;
+            $prazoMesmoDia = false;
+            if ($periodoInicioDt !== null && $periodoFimDt !== null && $periodoFimDt >= $periodoInicioDt) {
+                $periodoInicioIso = $periodoInicioDt->format('Y-m-d');
+                $periodoFimIso = $periodoFimDt->format('Y-m-d');
+                $diffDias = (int) $periodoInicioDt->diff($periodoFimDt)->days;
+                $prazoDias = $diffDias === 0 ? 1 : $diffDias;
+                $prazoMesmoDia = ($diffDias === 0);
+            }
+
+            $responsavelPreview = $nomeLabRespRaw !== ''
+                ? $nomeLabRespRaw
+                : ($fluxoLivre ? 'Livre para laboratoristas' : 'Aguardando atendimento');
+
+            $resumoPreview = htmlspecialchars(json_encode([
+                'id_pedido' => (int) $p['id_pedido'],
+                'numero' => $numFmt,
+                'status' => $statusInfo['label'],
+                'status_classe' => $statusInfo['class'],
+                'matricula' => $p['matricula_estudante'] ?? '',
+                'turma' => $p['turma_estudante'] ?? '',
+                'data_criacao' => $dataCriacaoRaw,
+                'data_devolucao_prevista' => $dataPrevistaRaw,
+                'data_retirada_prevista' => $p['data_retirada_prevista'] ?? '',
+                'data_retirada_real' => $p['data_retirada_real'] ?? '',
+                'data_devolucao_real' => $p['data_devolucao_real'] ?? '',
+                'responsavel' => $responsavelPreview,
+                'periodo_inicio' => $periodoInicioIso,
+                'periodo_fim' => $periodoFimIso,
+                'periodo_inicio_label' => $periodoInicioLabel,
+                'prazo_dias' => $prazoDias,
+                'prazo_mesmo_dia' => $prazoMesmoDia,
+                'atrasado' => $pedidoAtrasado,
+                'dias_atraso' => $diasAtraso,
+                'pode_ver_nota_atraso' => $mostrarOpcaoAtraso,
+                'hoje' => $hojeEmprestimo,
+            ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
+
             $renovacaoInfo = $renovacao_por_pedido[(int) $p['id_pedido']] ?? null;
             $temRenovacaoPendente = is_array($renovacaoInfo) && !empty($renovacaoInfo);
             $prazoRenov = (string) ($renovacaoInfo['prazo_opcao'] ?? '');
@@ -2426,16 +2528,30 @@ $status_map = [
                 $atendimentoInfo = 'Em atendimento com ' . $nomeLabResp;
             }
         ?>
-        <div class="pedido-card" id="card-<?= (int) $p['id_pedido'] ?>">
+        <div
+            class="pedido-card<?= $pedidoAtrasado ? ' atrasado' : '' ?>"
+            id="card-<?= (int) $p['id_pedido'] ?>"
+            role="button"
+            tabindex="0"
+            aria-label="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
+            data-resumo="<?= $resumoPreview ?>"
+            data-itens="<?= $itensJson ?>"
+            data-foto="<?= $fotoEstud ?>"
+            data-nome="<?= $nomeEstud ?>"
+            data-msg="<?= $msgAluno ?>"
+            data-prazo-carrinho="<?= htmlspecialchars($prazoCarrinho, ENT_QUOTES) ?>"
+            data-data-carrinho="<?= htmlspecialchars($dataCarrinhoFmt, ENT_QUOTES) ?>"
+            data-proposta-carrinho="<?= htmlspecialchars($propostaCarrinho, ENT_QUOTES) ?>"
+        >
 
             <!-- Info -->
             <div class="pedido-info">
                 <p class="pedido-numero">Pedido #<?= htmlspecialchars($numFmt) ?></p>
                 <div class="pedido-meta">
-                    <span>Pedido feito por: <strong style="color:var(--texto-medio)"><?= htmlspecialchars($p['nome_estudante']) ?></strong></span>
+                    <span>Pedido feito por: <strong class="pedido-estudante-nome"><?= htmlspecialchars($p['nome_estudante']) ?></strong></span>
                     <span>Data da última atualização: <?= htmlspecialchars($p['data_fmt'] ?? '—') ?></span>
                     <?php if ($retiradaPrevistaRaw !== '' && $dataPrevistaRaw !== ''): ?>
-                        <span>Período: <?= htmlspecialchars(date('d/m/Y', strtotime($retiradaPrevistaRaw))) ?> até <?= htmlspecialchars(date('d/m/Y', strtotime($dataPrevistaRaw))) ?></span>
+                        <span>Período: <?= htmlspecialchars(date('d/m/Y', strtotime($retiradaPrevistaRaw))) ?> até <?= htmlspecialchars(date('d/m/Y', strtotime($dataPrevistaRaw))) ?><?php if ($prazoDias !== null): ?> (<?= $prazoDias ?> <?= $prazoDias === 1 ? 'dia' : 'dias' ?>)<?php endif; ?></span>
                     <?php endif; ?>
                     <?php if (in_array($status, ['pendente', 'enviado'], true) && $retiradaPrevistaRaw !== '' && $retiradaPrevistaRaw < $hojeEmprestimo && !$prazoVencidoSemRetirada): ?>
                         <span style="color:var(--cor-alerta);font-weight:600">Retirada solicitada já passou · aprovar ajusta retirada para <?= htmlspecialchars(date('d/m/Y', strtotime($hojeEmprestimo))) ?></span>
@@ -2446,6 +2562,28 @@ $status_map = [
                         <span>Atendimento: <?= htmlspecialchars($atendimentoInfo) ?></span>
                     <?php endif; ?>
                 </div>
+                <?php if ($pedidoAtrasado): ?>
+                    <?php $textoAtraso = $diasAtraso > 0
+                        ? 'Produto atrasado há ' . $diasAtraso . ' ' . ($diasAtraso === 1 ? 'dia' : 'dias')
+                        : 'Produto em atraso'; ?>
+                    <?php if ($mostrarOpcaoAtraso): ?>
+                    <button
+                        type="button"
+                        class="pedido-atraso-banner"
+                        onclick="event.stopPropagation(); abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
+                        title="Abrir aviso de atraso e contato do estudante"
+                    >
+                        <span class="alerta">!</span>
+                        <span><?= htmlspecialchars($textoAtraso) ?></span>
+                        <span class="pedido-atraso-cta">Ver aviso ›</span>
+                    </button>
+                    <?php else: ?>
+                    <span class="pedido-atraso-banner estatico">
+                        <span class="alerta">!</span>
+                        <span><?= htmlspecialchars($textoAtraso) ?></span>
+                    </span>
+                    <?php endif; ?>
+                <?php endif; ?>
             </div>
 
             <!-- Ações -->
@@ -2526,32 +2664,11 @@ $status_map = [
                     </span>
                 <?php endif; ?>
 
-                <!-- Olho: ver itens do pedido -->
-                <button
-                    type="button"
-                    class="btn-eye"
-                    onclick="abrirPreview(this)"
-                    data-resumo="<?= $resumoPreview ?>"
-                    data-itens="<?= $itensJson ?>"
-                    data-foto="<?= $fotoEstud ?>"
-                    data-nome="<?= $nomeEstud ?>"
-                    data-msg="<?= $msgAluno ?>"
-                    data-prazo-carrinho="<?= htmlspecialchars($prazoCarrinho, ENT_QUOTES) ?>"
-                    data-data-carrinho="<?= htmlspecialchars($dataCarrinhoFmt, ENT_QUOTES) ?>"
-                    data-proposta-carrinho="<?= htmlspecialchars($propostaCarrinho, ENT_QUOTES) ?>"
-                    aria-label="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                </button>
-
                 <?php if ($temRenovacaoPendente): ?>
                 <button
+                    type="button"
                     class="btn-extensao"
-                    onclick="abrirRenovacaoPedido(this)"
+                    onclick="event.stopPropagation(); abrirRenovacaoPedido(this)"
                     data-pedido="<?= (int) $p['id_pedido'] ?>"
                     data-itens="<?= $itensJson ?>"
                     data-foto="<?= $fotoEstud ?>"
@@ -2571,21 +2688,10 @@ $status_map = [
                 </button>
                 <?php endif; ?>
 
-                <?php if ($mostrarOpcaoAtraso && $pedidoAtrasado): ?>
-                <button
-                    class="btn-atrasado"
-                    onclick="abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
-                    aria-label="Produto atrasado"
-                    title="Produto atrasado há <?= (int) $diasAtraso ?> dia(s)"
-                >
-                    <span class="alerta">!</span>
-                    Produto atrasado
-                </button>
-                <?php endif; ?>
-
                 <?php if ($pedidoMeu || $fluxoLivre): ?>
                 <div class="menu-wrap" id="wrap-<?= (int) $p['id_pedido'] ?>">
                     <button
+                        type="button"
                         class="btn-menu"
                         onclick="toggleMenu(<?= (int) $p['id_pedido'] ?>, event)"
                         aria-label="Ações do pedido"
@@ -2614,7 +2720,16 @@ $status_map = [
                         <?php endif; ?>
 
                         <?php if (!empty($acoes) && ($pedidoMeu || $fluxoLivre)): ?>
-                        <?php if ($mostrarOpcaoAtraso && !$pedidoAtrasado): ?>
+                        <?php if ($mostrarOpcaoAtraso && $pedidoAtrasado): ?>
+                            <button
+                                type="button"
+                                class="menu-item danger"
+                                onclick="abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
+                            >
+                                <?= svgIcon('eye') ?>
+                                Ver aviso de atraso
+                            </button>
+                        <?php elseif ($mostrarOpcaoAtraso && !$pedidoAtrasado): ?>
                             <button
                                 type="button"
                                 class="menu-item normal"
@@ -2702,6 +2817,7 @@ function svgIcon(string $name): string {
 }
 ?>
 
+<script src="../assets/js/pedido-calendario-preview.js?v=1"></script>
 <script>
     /* ── User dropdown ───────────────────── */
     function toggleUserDropdown() {
@@ -2840,10 +2956,67 @@ function svgIcon(string $name): string {
         document.getElementById('previewCadastro').textContent = cadastro.join(' · ');
         document.getElementById('previewCadastro').hidden = cadastro.length === 0;
 
+        /* Alerta de atraso no topo do modal */
+        const atrasoAlert = document.getElementById('previewAtrasoAlert');
+        const atrasoTexto = document.getElementById('previewAtrasoTexto');
+        const atrasoBtn = document.getElementById('previewAtrasoBtn');
+        if (resumo.atrasado) {
+            const diasAt = Number(resumo.dias_atraso || 0);
+            atrasoTexto.textContent = diasAt > 0
+                ? `Produto atrasado há ${diasAt} ${diasAt === 1 ? 'dia' : 'dias'}. O estudante está pré-bloqueado automaticamente para novos pedidos.`
+                : 'Produto em atraso. O estudante está pré-bloqueado automaticamente para novos pedidos.';
+            atrasoAlert.hidden = false;
+            if (resumo.pode_ver_nota_atraso && Number(resumo.id_pedido) > 0) {
+                atrasoBtn.hidden = false;
+                atrasoBtn.onclick = function () {
+                    const pid = Number(resumo.id_pedido);
+                    fecharPreview();
+                    abrirNotaAtraso(pid);
+                };
+            } else {
+                atrasoBtn.hidden = true;
+                atrasoBtn.onclick = null;
+            }
+        } else {
+            atrasoAlert.hidden = true;
+            atrasoBtn.hidden = true;
+            atrasoBtn.onclick = null;
+        }
+
+        /* Prazo em dias + calendário verde */
+        const calApi = window.CircuitoPedidoCalendario;
+        const prazoInfo = (resumo.prazo_dias != null && Number(resumo.prazo_dias) > 0)
+            ? { dias: Number(resumo.prazo_dias), mesmoDia: Boolean(resumo.prazo_mesmo_dia) }
+            : (calApi ? calApi.calcularPrazoDias(resumo.periodo_inicio, resumo.periodo_fim) : null);
+        const prazoExibicao = calApi
+            ? calApi.formatarPrazoDias(prazoInfo, prazoCarrinho)
+            : (prazoCarrinho || 'Não informado');
+
         document.getElementById('previewCriacao').textContent = formatDateBr(resumo.data_criacao) || 'Não informada';
-        document.getElementById('previewPrazo').textContent = prazoCarrinho || 'Não informado';
+        document.getElementById('previewPrazo').textContent = prazoExibicao;
         document.getElementById('previewDevolucao').textContent = formatDateBr(resumo.data_devolucao_prevista) || 'A definir';
         document.getElementById('previewResponsavel').textContent = resumo.responsavel || 'Aguardando atendimento';
+
+        const calSection = document.getElementById('previewCalendarioSection');
+        const calContainer = document.getElementById('previewCalendario');
+        const calDiasPill = document.getElementById('previewCalendarioDias');
+        if (calApi && resumo.periodo_inicio && resumo.periodo_fim) {
+            const calRes = calApi.renderizarCalendarioPedido(calContainer, {
+                inicioIso: resumo.periodo_inicio,
+                fimIso: resumo.periodo_fim,
+                inicioLabel: resumo.periodo_inicio_label || 'Retirada prevista',
+                fimLabel: 'Devolução prevista',
+                hojeIso: resumo.hoje || '',
+                atrasado: Boolean(resumo.atrasado),
+                diasAtraso: Number(resumo.dias_atraso || 0),
+            });
+            calSection.hidden = !calRes.ok;
+            calDiasPill.textContent = calRes.ok ? calRes.prazoTexto : '';
+        } else {
+            calSection.hidden = true;
+            calContainer.innerHTML = '';
+            calDiasPill.textContent = '';
+        }
 
         const datasOpcionais = {
             previewDataProposta: formatDateBr(dataCarrinho) !== formatDateBr(resumo.data_devolucao_prevista) ? dataCarrinho : '',
@@ -2906,9 +3079,29 @@ function svgIcon(string $name): string {
         if (previewTrigger) previewTrigger.focus();
     }
 
+    /* Clique direto no card de pedido abre o pop-up de detalhes */
+    document.querySelectorAll('.pedido-card[data-resumo]').forEach(function (card) {
+        card.addEventListener('click', function (e) {
+            if (e.target.closest('button, a, form, input, select, textarea, .menu-wrap, .atendimento-wrap, .pedido-atraso-banner')) {
+                return;
+            }
+            abrirPreview(card);
+        });
+        card.addEventListener('keydown', function (e) {
+            if (e.target !== card) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                abrirPreview(card);
+            }
+        });
+    });
+
     document.getElementById('modalPreview').addEventListener('keydown', function (e) {
         if (e.key !== 'Tab') return;
-        const controles = this.querySelectorAll('a[href], button');
+        const controles = Array.from(this.querySelectorAll('a[href], button')).filter(function (el) {
+            return !el.disabled && el.offsetParent !== null;
+        });
+        if (!controles.length) return;
         const primeiro = controles[0];
         const ultimo = controles[controles.length - 1];
         if (e.shiftKey && document.activeElement === primeiro) {

@@ -104,12 +104,32 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
         SELECT ' . implode(', ', $selectCols) . '
         FROM Pedido
         WHERE id_user = :id_user
-          AND (' . $statusCol . ' = "em-andamento" OR ' . $statusCol . ' = "em-atraso")
+          AND ' . $statusCol . ' IN ("em-andamento", "em-atraso", "renovacao-solicitada")
     ');
     $stmtPedidos->execute(['id_user' => $idUsuario]);
     $pedidos = $stmtPedidos->fetchAll();
 
-    $hoje = new DateTimeImmutable('today');
+    $tz = new DateTimeZone('America/Sao_Paulo');
+    $hoje = new DateTimeImmutable('today', $tz);
+    $parseDataDia = static function (string $raw) use ($tz): ?DateTimeImmutable {
+        $raw = trim($raw);
+        if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+            return null;
+        }
+        $iso = substr($raw, 0, 10);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $iso)) {
+            $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $iso, $tz);
+            if ($dt instanceof DateTimeImmutable) {
+                return $dt;
+            }
+        }
+        try {
+            return (new DateTimeImmutable($raw, $tz))->setTime(0, 0, 0);
+        } catch (Throwable) {
+            return null;
+        }
+    };
+
     $maxDiasAtraso = 0;
     $emAtraso = false;
 
@@ -117,28 +137,15 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
         $status = (string) ($pedido['status_pedido'] ?? '');
         if ($status === 'em-atraso') {
             $emAtraso = true;
-            continue;
         }
 
-        $limite = null;
-        $devolucaoRaw = trim((string) ($pedido['data_devolucao_prevista'] ?? ''));
-        if ($devolucaoRaw !== '') {
-            try {
-                $limite = new DateTimeImmutable($devolucaoRaw);
-            } catch (Throwable) {
-                $limite = null;
-            }
-        }
+        $limite = $parseDataDia((string) ($pedido['data_devolucao_prevista'] ?? ''));
 
         if ($limite === null) {
             $diasPrazo = $inferPrazoDias((string) ($pedido['obs_laboratorista'] ?? ''));
-            $criadoRaw = trim((string) ($pedido['data_criacao_raw'] ?? ''));
-            if ($diasPrazo !== 0 && $criadoRaw !== '') {
-                try {
-                    $limite = (new DateTimeImmutable($criadoRaw))->modify('+' . $diasPrazo . ' days');
-                } catch (Throwable) {
-                    $limite = null;
-                }
+            $criadoDt = $parseDataDia((string) ($pedido['data_criacao_raw'] ?? ''));
+            if ($diasPrazo !== 0 && $criadoDt !== null) {
+                $limite = $criadoDt->modify('+' . $diasPrazo . ' days');
             }
         }
 
@@ -176,7 +183,7 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
                 WHERE pan.id_user = :id_user
                   AND pan.obrigatoria = 1
                   AND pan.status = "aguardando-aluno"
-                  AND p.' . $statusCol . ' IN ("em-andamento", "em-atraso")
+                  AND p.' . $statusCol . ' IN ("em-andamento", "em-atraso", "renovacao-solicitada")
                 LIMIT 1
             ');
             $stmtNota->execute(['id_user' => $idUsuario]);

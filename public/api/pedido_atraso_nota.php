@@ -278,35 +278,43 @@ try {
     $atrasado = false;
     $diasAtraso = 0;
     $dataLimite = null;
+    $tz = new DateTimeZone('America/Sao_Paulo');
+    $hoje = new DateTimeImmutable('today', $tz);
+    $statusAtivoAtraso = in_array($statusPedido, ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true);
 
-    if ($statusPedido === 'em-andamento' && $dataPrevistaRaw !== '') {
-        try {
-            $dataLimite = new DateTimeImmutable($dataPrevistaRaw);
-        } catch (Throwable) {
-            $dataLimite = null;
-        }
-    }
-
-    if ($statusPedido === 'em-andamento' && $dataLimite === null && $dataCriacaoRaw !== '') {
-        $diasPrazo = $inferPrazoDias($obsPrazo);
-        if ($diasPrazo !== 0) {
+    if ($statusAtivoAtraso && $dataPrevistaRaw !== '' && !str_starts_with($dataPrevistaRaw, '0000-00-00')) {
+        $isoPrev = substr($dataPrevistaRaw, 0, 10);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $isoPrev)) {
+            $dataLimite = DateTimeImmutable::createFromFormat('!Y-m-d', $isoPrev, $tz) ?: null;
+        } else {
             try {
-                $dataLimite = (new DateTimeImmutable($dataCriacaoRaw))->modify('+' . $diasPrazo . ' days');
+                $dataLimite = (new DateTimeImmutable($dataPrevistaRaw, $tz))->setTime(0, 0, 0);
             } catch (Throwable) {
                 $dataLimite = null;
             }
         }
     }
 
-    if ($statusPedido === 'em-andamento' && $dataLimite !== null) {
-        try {
-            $hoje = new DateTimeImmutable('today');
-            if ($hoje > $dataLimite) {
-                $atrasado = true;
-                $diasAtraso = (int) $dataLimite->diff($hoje)->days;
+    if ($statusAtivoAtraso && $dataLimite === null && $dataCriacaoRaw !== '' && !str_starts_with($dataCriacaoRaw, '0000-00-00')) {
+        $diasPrazo = $inferPrazoDias($obsPrazo);
+        if ($diasPrazo !== 0) {
+            try {
+                $criadoBase = (new DateTimeImmutable(substr($dataCriacaoRaw, 0, 10), $tz))->setTime(0, 0, 0);
+                $dataLimite = $criadoBase->modify('+' . $diasPrazo . ' days');
+            } catch (Throwable) {
+                $dataLimite = null;
             }
-        } catch (Throwable) {
-            $atrasado = false;
+        }
+    }
+
+    if ($statusPedido === 'em-atraso') {
+        $atrasado = true;
+    }
+
+    if ($statusAtivoAtraso && $dataLimite !== null) {
+        if ($hoje > $dataLimite) {
+            $atrasado = true;
+            $diasAtraso = (int) $dataLimite->diff($hoje)->days;
         }
     }
 

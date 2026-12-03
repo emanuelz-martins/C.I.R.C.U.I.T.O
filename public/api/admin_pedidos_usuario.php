@@ -17,6 +17,16 @@ if (!$id_user) {
 try {
     $pdo = db();
 
+    $getCols = static function (PDO $pdo, string $table): array {
+        $stmt = $pdo->prepare('
+            SELECT COLUMN_NAME
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table
+        ');
+        $stmt->execute(['table' => $table]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    };
+
     $stmtUser = $pdo->prepare('SELECT id_user, nome, tipo_perfil FROM Usuario WHERE id_user = ?');
     $stmtUser->execute([$id_user]);
     $usuario = $stmtUser->fetch(PDO::FETCH_ASSOC);
@@ -27,48 +37,132 @@ try {
         exit;
     }
 
+    $pedidoCols = $getCols($pdo, 'Pedido');
+    $usuarioCols = $getCols($pdo, 'Usuario');
+    $itemCols = $getCols($pdo, 'Item_Pedido');
+
+    $selectNumero = in_array('numero_pedido', $pedidoCols, true) ? 'p.numero_pedido' : 'p.id_pedido';
+    $selectRetPrev = in_array('data_retirada_prevista', $pedidoCols, true) ? 'p.data_retirada_prevista' : 'NULL';
+    $selectRetReal = in_array('data_retirada_real', $pedidoCols, true) ? 'p.data_retirada_real' : 'NULL';
+    $selectObs = in_array('obs_laboratorista', $pedidoCols, true) ? 'p.obs_laboratorista' : 'NULL';
+    $selectFluxo = in_array('fluxo_livre_laboratoristas', $pedidoCols, true) ? 'p.fluxo_livre_laboratoristas' : '0';
+    $selectFoto = in_array('foto_perfil', $usuarioCols, true) ? 'aluno.foto_perfil' : 'NULL';
+    $selectMat = in_array('matricula', $usuarioCols, true) ? 'aluno.matricula' : 'NULL';
+    $selectTurma = in_array('turma', $usuarioCols, true) ? 'aluno.turma' : 'NULL';
+
     // Estudante: pedidos que fez. Laboratorista: pedidos sob sua responsabilidade.
     $ehLaboratorista = $usuario['tipo_perfil'] === 'laboratorista';
     $colunaUsuario = $ehLaboratorista ? 'p.id_laboratorista_responsavel' : 'p.id_user';
-    $stmt = $pdo->prepare('
-        SELECT p.id_pedido, p.status, p.data_criacao,
-               p.data_devolucao_prevista, p.data_devolucao_real,
-               COALESCE(NULLIF(p.nome_laboratorista_responsavel, \'\'), lab.nome) AS nome_laboratorista_responsavel,
+    $stmt = $pdo->prepare("
+        SELECT p.id_pedido,
+               {$selectNumero} AS numero_pedido,
+               p.status,
+               p.data_criacao,
+               {$selectRetPrev} AS data_retirada_prevista,
+               {$selectRetReal} AS data_retirada_real,
+               p.data_devolucao_prevista,
+               p.data_devolucao_real,
+               {$selectObs} AS obs_laboratorista,
+               {$selectFluxo} AS fluxo_livre_laboratoristas,
+               COALESCE(NULLIF(lab.nome, ''), NULLIF(p.nome_laboratorista_responsavel, '')) AS nome_laboratorista_responsavel,
                aluno.nome AS nome_aluno,
+               {$selectFoto} AS foto_aluno,
+               {$selectMat} AS matricula_aluno,
+               {$selectTurma} AS turma_aluno,
                (SELECT COUNT(*) FROM Item_Pedido ip WHERE ip.id_pedido = p.id_pedido) AS total_itens
         FROM Pedido p
         LEFT JOIN Usuario aluno ON aluno.id_user = p.id_user
         LEFT JOIN Usuario lab ON lab.id_user = p.id_laboratorista_responsavel
-        WHERE ' . $colunaUsuario . ' = ?
+        WHERE {$colunaUsuario} = ?
         ORDER BY p.data_criacao DESC, p.id_pedido DESC
-    ');
+    ");
     $stmt->execute([$id_user]);
     $pedidos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $entregues = [];
-    try {
-        $stmtRel = $pdo->prepare("
-            SELECT DISTINCT rp.id_pedido
-            FROM Relatorio_Pedido rp
-            JOIN Relatorio r ON r.id_relatorio = rp.id_relatorio
-            JOIN Pedido p ON p.id_pedido = rp.id_pedido
-            WHERE r.enviado_em IS NOT NULL AND {$colunaUsuario} = ?
-        ");
-        $stmtRel->execute([$id_user]);
-        $entregues = array_fill_keys($stmtRel->fetchAll(PDO::FETCH_COLUMN), true);
-    } catch (PDOException $erro) {
-        if ($erro->getCode() !== '42S02') {
-            throw $erro;
+    $itensPorPedido = [];
+    $relatoriosEnviadosPorPedido = [];
+    $relatoriosRascunhoPorPedido = [];
+
+    if (!empty($pedidos)) {
+        $ids = array_map(static fn (array $row): int => (int) $row['id_pedido'], $pedidos);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        try {
+            $qtdAprovSql = in_array('qtd_aprovada', $itemCols, true) ? 'ip.qtd_aprovada' : 'NULL';
+            $stmtItens = $pdo->prepare("
+                SELECT ip.id_pedido, ip.qtd_solicitada, {$qtdAprovSql} AS qtd_aprovada,
+                       c.id_comp, c.nome AS nome_comp, c.imagem_url
+                FROM Item_Pedido ip
+                JOIN Componente c ON c.id_comp = ip.id_comp
+                WHERE ip.id_pedido IN ({$placeholders})
+                ORDER BY c.nome ASC
+            ");
+            $stmtItens->execute($ids);
+            foreach ($stmtItens->fetchAll(PDO::FETCH_ASSOC) as $item) {
+                $pid = (int) $item['id_pedido'];
+                $itensPorPedido[$pid][] = [
+                    'id_comp' => (int) $item['id_comp'],
+                    'nome_comp' => (string) $item['nome_comp'],
+                    'imagem_url' => $item['imagem_url'] !== null ? (string) $item['imagem_url'] : '',
+                    'qtd_solicitada' => (int) $item['qtd_solicitada'],
+                    'qtd_aprovada' => $item['qtd_aprovada'] !== null ? (int) $item['qtd_aprovada'] : null,
+                ];
+            }
+        } catch (Throwable) {
+            // Mantém resposta funcional caso Item_Pedido/Componente falhe.
         }
-        // Bancos anteriores ao módulo ainda podem consultar os pedidos.
+
+        try {
+            $stmtRel = $pdo->prepare("
+                SELECT rp.id_pedido, r.id_relatorio, r.tipo, r.nome_autor, r.criado_em, r.enviado_em, r.lido
+                FROM Relatorio_Pedido rp
+                JOIN Relatorio r ON r.id_relatorio = rp.id_relatorio
+                WHERE rp.id_pedido IN ({$placeholders})
+                ORDER BY COALESCE(r.enviado_em, r.criado_em) DESC, r.id_relatorio DESC
+            ");
+            $stmtRel->execute($ids);
+            foreach ($stmtRel->fetchAll(PDO::FETCH_ASSOC) as $rel) {
+                $pid = (int) $rel['id_pedido'];
+                if ($rel['enviado_em'] !== null) {
+                    $relatoriosEnviadosPorPedido[$pid][] = [
+                        'id_relatorio' => (int) $rel['id_relatorio'],
+                        'tipo' => (string) $rel['tipo'],
+                        'nome_autor' => (string) $rel['nome_autor'],
+                        'criado_em' => (string) $rel['criado_em'],
+                        'enviado_em' => (string) $rel['enviado_em'],
+                        'lido' => (int) ($rel['lido'] ?? 0) === 1,
+                    ];
+                } else {
+                    $relatoriosRascunhoPorPedido[$pid] = true;
+                }
+            }
+        } catch (PDOException $erro) {
+            if ($erro->getCode() !== '42S02') {
+                throw $erro;
+            }
+            // Bancos anteriores ao módulo ainda podem consultar os pedidos.
+        }
     }
 
+    $hojeIso = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+
     foreach ($pedidos as &$ped) {
-        $ped['tem_relatorio'] = isset($entregues[$ped['id_pedido']]);
+        $pid = (int) $ped['id_pedido'];
+        $enviados = $relatoriosEnviadosPorPedido[$pid] ?? [];
+        $ped['tem_relatorio'] = !empty($enviados);
+        $ped['tem_relatorio_rascunho'] = empty($enviados) && isset($relatoriosRascunhoPorPedido[$pid]);
+        $ped['relatorios_enviados'] = $enviados;
+        $ped['itens'] = $itensPorPedido[$pid] ?? [];
+        $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
     }
     unset($ped);
 
-    echo json_encode(['ok' => true, 'usuario' => $usuario, 'pedidos' => $pedidos]);
+    echo json_encode([
+        'ok' => true,
+        'hoje' => $hojeIso,
+        'usuario' => $usuario,
+        'pedidos' => $pedidos,
+    ]);
 
 } catch (Throwable $e) {
     http_response_code(500);
