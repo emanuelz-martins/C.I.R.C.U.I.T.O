@@ -2,6 +2,8 @@
 //SERVIDOR LOCAL TIPO XAMP E NOSSOS AMIGOS
 declare(strict_types=1);
 
+date_default_timezone_set('America/Sao_Paulo');
+
 require_once __DIR__ . '/database_always.php';
 
 if (!function_exists('env')) {
@@ -94,6 +96,7 @@ if (!function_exists('dbXampp')) {
 				PDO::ATTR_EMULATE_PREPARES   => false,
 			]
 		);
+		$pdoXampp->exec("SET time_zone = '-03:00'");
 
 		return $pdoXampp;
 	}

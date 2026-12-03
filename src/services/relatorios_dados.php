@@ -261,7 +261,7 @@ function relatorioBuscarPedidos(PDO $pdo, array $filtros, DateTimeImmutable $ago
     $params = [$agora->format('Y-m-d')];
     $comparacoes = [
         'categoria' => 'c.id_cat = ?', 'item' => 'ip.id_comp = ?', 'usuario' => 'p.id_user = ?',
-        'status' => 'p.situacao = ?', 'de' => 'p.atualizacao >= ?', 'ate' => 'DATE(p.atualizacao) <= ?',
+        'status' => 'p.situacao = ?', 'de' => 'DATE(p.atualizacao) >= ?', 'ate' => 'DATE(p.atualizacao) <= ?',
         'status_item' => 'c.id_comp IS NOT NULL AND (' . RELATORIO_STATUS_COMPONENTE_SQL . ') = ?',
     ];
     foreach ($comparacoes as $chave => $condicao) {
