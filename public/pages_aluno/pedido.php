@@ -237,22 +237,6 @@ try {
             return $stmt->fetchAll(PDO::FETCH_COLUMN);
         };
 
-        $statusLabel = static function (string $status): string {
-            $map = [
-                'pendente' => 'Enviado',
-                'enviado' => 'Enviado',
-                'em-separacao' => 'Em separação',
-                'pronto-para-retirada' => 'Pronto para retirada',
-                'em-andamento' => 'Em andamento',
-                'em-atraso' => 'Em atraso',
-                'renovacao-solicitada' => 'Renovação solicitada',
-                'negado' => 'Negado',
-                'cancelado' => 'Cancelado',
-                'finalizado' => 'Finalizado',
-            ];
-            return $map[$status] ?? ucfirst(str_replace('-', ' ', $status));
-        };
-
         $pedidoCols = $getCols($pdo, 'Pedido');
         if (!empty($pedidoCols)) {
             $statusCol = in_array('status_pedido', $pedidoCols, true) ? 'status_pedido'
@@ -393,9 +377,14 @@ $etapas = [
     ['key' => 'enviado',             'label' => 'Enviado'],
     ['key' => 'em-separacao',        'label' => 'Em separação'],
     ['key' => 'pronto-para-retirada','label' => 'Pronto para retirada'],
-    ['key' => 'em-andamento',        'label' => 'Em andamento'],
-    ['key' => 'finalizado',          'label' => 'Finalizado'],
+    ['key' => 'em-andamento',        'label' => 'Devolução pendente'],
+    ['key' => 'finalizado',          'label' => 'Devolvido'],
 ];
+$pedido_em_atraso = $pedido !== null
+    && pedidoEstaEmAtraso((string) ($pedido['status_pedido'] ?? ''), $pedido['devolucao_prevista_iso'] ?? null);
+$etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-atraso', 'renovacao-solicitada'], true)
+    ? 'em-andamento'
+    : (string) ($pedido['status'] ?? '');
 ?>
 
 <style>
@@ -1094,7 +1083,17 @@ $etapas = [
 
     <!-- Estado atual -->
     <div class="estado-header">
-        <h2 class="section-title">Estado atual do pedido</h2>
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;">
+            <h2 class="section-title" style="margin-bottom:0;">Estado atual do pedido</h2>
+            <?php if ($pedido_em_atraso): ?>
+                <span class="status-badge em-andamento">Devolução pendente</span>
+                <span class="status-badge em-atraso">Em atraso</span>
+            <?php else:
+                $infoTopo = pedidoStatusInfo((string) ($pedido['status_pedido'] ?? 'enviado'), 'estudante');
+            ?>
+                <span class="status-badge <?= htmlspecialchars($infoTopo['class']) ?>"><?= htmlspecialchars($infoTopo['label']) ?></span>
+            <?php endif; ?>
+        </div>
         <?php if (!empty($pedido['retirada_prevista']) && !empty($pedido['devolucao_prevista'])): ?>
             <div class="periodo-pedido">
                 <span>Retirada prevista: <strong><?= htmlspecialchars($pedido['retirada_prevista']) ?></strong></span>
@@ -1107,7 +1106,7 @@ $etapas = [
 
     <div class="status-bar">
         <?php foreach ($etapas as $etapa): ?>
-            <div class="status-step <?= ($pedido['status'] ?? '') === $etapa['key'] ? 'active' : '' ?>">
+            <div class="status-step <?= $etapa_ativa_barra === $etapa['key'] ? 'active' : '' ?>">
                 <?= htmlspecialchars($etapa['label']) ?>
             </div>
         <?php endforeach; ?>

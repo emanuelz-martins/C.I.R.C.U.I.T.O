@@ -7,13 +7,17 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: same-origin');
 $autor = (int) $_SESSION['auth_user']['id'];
 $admin = $_SESSION['auth_user']['perfil'] === 'admin';
-$tipos = $admin ? RELATORIO_TIPOS : array_intersect_key(RELATORIO_TIPOS, array_flip(['estoque', 'emprestimos']));
+$tiposLab = array_intersect_key(RELATORIO_TIPOS, array_flip(['estoque', 'emprestimos']));
+$tipos = $tiposLab;
 $view = $_GET['view'] ?? ($admin ? 'recebidos' : 'gerar');
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tipo = $_GET['tipo'] ?? ($view === 'gerar' ? 'estoque' : '');
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $pagina = filter_var($_GET['pagina'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]) ?: 1;
-$origem = $admin && ($_GET['origem'] ?? '') === 'recebidos' ? 'recebidos' : 'historico';
+$origemRaw = (string) ($_GET['origem'] ?? '');
+$origem = $admin
+    ? (in_array($origemRaw, ['recebidos', 'arquivados', 'historico'], true) ? $origemRaw : 'recebidos')
+    : 'historico';
 $csrf = $_SESSION['csrf_relatorios'] ??= bin2hex(random_bytes(32));
 $url = static fn (string $destino, array $parametros = []): string => '?' . http_build_query(['view' => $destino] + $parametros);
 
@@ -21,10 +25,24 @@ if (!in_array($metodo, ['GET', 'HEAD', 'POST'], true)) {
     header('Allow: GET, HEAD, POST');
     negarAcesso(405, 'Método não permitido.');
 }
-if (!in_array($view, ['gerar', 'historico', 'detalhe', 'exportar'], true) && !($admin && $view === 'recebidos')) {
+if ($admin && $view === 'gerar') {
+    negarAcesso(403, 'A geração de relatórios é exclusiva do laboratorista.');
+}
+if (!$admin && in_array($view, ['recebidos', 'arquivados'], true)) {
+    negarAcesso(403, 'Você não tem permissão para acessar esta página.');
+}
+$viewsPermitidas = $admin
+    ? ['recebidos', 'arquivados', 'historico', 'detalhe', 'exportar']
+    : ['gerar', 'historico', 'detalhe', 'exportar'];
+if (!in_array($view, $viewsPermitidas, true)) {
     negarAcesso(404, 'Página indisponível.');
 }
-if (!is_string($tipo) || ($tipo !== '' && !isset($tipos[$tipo])) || ($view === 'gerar' && $tipo === '')) {
+if (!is_string($tipo)) {
+    negarAcesso(404, 'Tipo de relatório indisponível.');
+}
+if ($admin && $view === 'historico') {
+    $tipo = '';
+} elseif (($tipo !== '' && !isset($tipos[$tipo])) || ($view === 'gerar' && $tipo === '')) {
     negarAcesso(404, 'Tipo de relatório indisponível.');
 }
 
@@ -43,8 +61,12 @@ try {
         if (!is_string($token) || !hash_equals($csrf, $token)) {
             negarAcesso(403, 'Esta solicitação expirou. Volte e tente novamente.');
         }
-        $acao = $_POST['acao'] ?? '';
+        $acao = (string) ($_POST['acao'] ?? '');
+
         if ($view === 'gerar' && $acao === 'gerar') {
+            if ($admin) {
+                negarAcesso(403, 'A geração de relatórios é exclusiva do laboratorista.');
+            }
             if (!is_string($chave) || !preg_match('/^[0-9a-f]{32}$/D', $chave)) {
                 negarAcesso(400, 'Atualize a página e tente gerar o relatório novamente.');
             }
@@ -57,14 +79,40 @@ try {
             header('Location: ' . $url('detalhe', ['id' => $id]), true, 303);
             exit;
         }
+
         if ($acao === 'excluir' && in_array($view, ['historico', 'detalhe'], true)) {
+            if ($admin) {
+                negarAcesso(403, 'Administradores não excluem relatórios.');
+            }
             $idExcluir = filter_var($_POST['id'] ?? $id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
-            if (!$idExcluir || !relatorioExcluir($pdo, $idExcluir, $autor)) {
-                negarAcesso(404, 'Relatório indisponível ou já enviado ao administrador.');
+            $statusExclusao = $idExcluir ? relatorioExcluirStatus($pdo, $idExcluir, $autor) : 'nao_encontrado';
+            if ($statusExclusao === 'ja_enviado') {
+                negarAcesso(403, 'Relatórios já enviados não podem ser excluídos.');
+            }
+            if ($statusExclusao !== 'ok') {
+                negarAcesso(404, 'Relatório indisponível.');
             }
             header('Location: ' . $url('historico', $tipo !== '' ? ['tipo' => $tipo] : []), true, 303);
             exit;
         }
+
+        if (in_array($acao, ['arquivar', 'desarquivar'], true) && in_array($view, ['recebidos', 'arquivados', 'detalhe'], true)) {
+            if (!$admin) {
+                negarAcesso(403, 'Somente administradores podem arquivar relatórios.');
+            }
+            $idAlvo = filter_var($_POST['id'] ?? $id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+            $arquivar = $acao === 'arquivar';
+            if (!$idAlvo || !relatorioArquivar($pdo, $idAlvo, $autor, $arquivar)) {
+                negarAcesso(404, 'Relatório indisponível para arquivamento.');
+            }
+            if ($view === 'detalhe') {
+                header('Location: ' . $url('detalhe', ['id' => $idAlvo, 'origem' => $arquivar ? 'arquivados' : 'recebidos']), true, 303);
+            } else {
+                header('Location: ' . $url($view, $tipo !== '' ? ['tipo' => $tipo] : []), true, 303);
+            }
+            exit;
+        }
+
         if ($view !== 'detalhe' || ($admin ? $acao !== 'marcar' : $acao !== 'enviar')) {
             negarAcesso(403, 'Você não tem permissão para esta ação.');
         }
@@ -77,8 +125,8 @@ try {
 
     if ($view === 'gerar') {
         $opcoes = relatorioOpcoes($pdo, $tipo);
-    } elseif ($view === 'historico' || $view === 'recebidos') {
-        $historico = relatorioHistorico($pdo, $autor, $view === 'recebidos', $tipo, $pagina);
+    } elseif (in_array($view, ['historico', 'recebidos', 'arquivados'], true)) {
+        $historico = relatorioHistorico($pdo, $autor, $view, $tipo, $pagina, $admin);
         if ($metodo === 'GET') {
             relatorioAuditar($pdo, $autor, 'relatorio_listado', ['lista' => $view, 'tipo' => $tipo, 'pagina' => $pagina]);
         }
@@ -126,9 +174,10 @@ try {
 }
 
 $page_title = match ($view) {
-    'gerar' => $tipos[$tipo],
-    'detalhe' => $tipos[$tipo] ?? 'Relatório',
-    'historico' => 'Relatórios gerados',
+    'gerar' => RELATORIO_TIPOS[$tipo] ?? 'Relatório',
+    'detalhe' => RELATORIO_TIPOS[$tipo] ?? 'Relatório',
+    'arquivados' => 'Relatórios arquivados',
+    'historico' => $admin ? 'Histórico gerencial' : 'Relatórios gerados',
     default => 'Relatórios recebidos',
 };
 require __DIR__ . '/../views/relatorios.php';

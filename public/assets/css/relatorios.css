@@ -178,6 +178,26 @@
     flex-shrink: 0;
 }
 .report-list-meta form { margin: 0; }
+.report-btn-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--borda-controle);
+    background: var(--bg-controle);
+    color: var(--texto-principal);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+.report-btn-action:hover {
+    background: var(--bg-controle-hover);
+    border-color: var(--borda-foco);
+}
 .report-btn-delete {
     display: inline-flex;
     align-items: center;

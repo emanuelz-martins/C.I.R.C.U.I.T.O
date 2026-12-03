@@ -1,10 +1,40 @@
 <?php
 require_once '../includes/auth_check.php';
 checkAccess(['admin']);
-unset($_SESSION['admin_visualizacao']);
+unset($_SESSION['admin_visualizacao'], $_SESSION['carrinho_demonstracao']);
 $_SESSION['csrf_visualizacao_admin'] ??= bin2hex(random_bytes(32));
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_limites.php';
+
+$csrfLimitePedidos = $_SESSION['csrf_limite_pedidos'] ??= bin2hex(random_bytes(32));
+$limitePedidos = null;
+$erroLimitePedidos = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar-limite-pedidos') {
+    if (!is_string($_POST['csrf'] ?? null) || !hash_equals($csrfLimitePedidos, $_POST['csrf'])) {
+        negarAcesso(403, 'Atualize a página para alterar o limite de pedidos.');
+    }
+    $novoLimite = filter_var($_POST['limite_ativos'] ?? null, FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    if ($novoLimite === false) {
+        $erroLimitePedidos = 'Informe um número inteiro maior que zero.';
+    } else {
+        try {
+            db()->prepare('INSERT INTO Configuracao_Pedidos (id_configuracao, limite_ativos) VALUES (1, ?)
+                ON DUPLICATE KEY UPDATE limite_ativos = VALUES(limite_ativos)')->execute([$novoLimite]);
+            header('Location: ./index.php?limite_pedidos=salvo#configPedidos', true, 303);
+            exit;
+        } catch (Throwable $erro) {
+            error_log('Limite de pedidos: ' . $erro::class . ' (' . $erro->getCode() . ')');
+            $erroLimitePedidos = 'Não foi possível salvar o limite agora.';
+        }
+    }
+}
+try {
+    $limitePedidos = pedidoLimiteAtivos(db());
+} catch (Throwable $erro) {
+    error_log('Limite de pedidos: ' . $erro::class . ' (' . $erro->getCode() . ')');
+}
 
 $page_title = 'Admin';
 require_once '../includes/header.php';
@@ -39,14 +69,28 @@ try {
     }
     $usuarios_ativos = (int) ($stmt->fetch()['total'] ?? 0);
 
-    /* Relatórios para serem vistos */
+    /* Relatórios para serem vistos (excluindo arquivados pelo próprio administrador) */
     $relCols = $getCols($pdo, 'Relatorio');
     if (!empty($relCols)) {
         $lidaCol  = in_array('lido',    $relCols, true) ? 'lido'
                   : (in_array('lida', $relCols, true)   ? 'lida' : null);
+        $arqCols = $getCols($pdo, 'Relatorio_Arquivado');
+        $adminId = (int) ($_SESSION['auth_user']['id'] ?? 0);
         if ($lidaCol !== null) {
             $somenteEnviados = in_array('enviado_em', $relCols, true) ? ' AND enviado_em IS NOT NULL' : '';
-            $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0{$somenteEnviados}");
+            if (!empty($arqCols) && $adminId > 0) {
+                $stmt = $pdo->prepare(
+                    "SELECT COUNT(*) AS total FROM Relatorio r
+                     WHERE r.{$lidaCol} = 0{$somenteEnviados}
+                       AND NOT EXISTS (
+                           SELECT 1 FROM Relatorio_Arquivado ra
+                           WHERE ra.id_relatorio = r.id_relatorio AND ra.id_user = :admin_id
+                       )"
+                );
+                $stmt->execute(['admin_id' => $adminId]);
+            } else {
+                $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0{$somenteEnviados}");
+            }
             $relatorios_vistos = (int) ($stmt->fetch()['total'] ?? 0);
         } else {
             $stmt = $pdo->query('SELECT COUNT(*) AS total FROM Relatorio');
@@ -67,6 +111,13 @@ try {
 ?>
 
 <style>
+    .config-pedidos { margin-top: 28px; padding: 16px 20px; background: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 14px; }
+    .config-pedidos summary { cursor: pointer; font-weight: 700; }
+    .config-pedidos form { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+    .config-pedidos label { display: grid; gap: 7px; color: var(--texto-secundario); }
+    .config-pedidos input, .config-pedidos button { padding: 9px 12px; border-radius: 8px; border: 1px solid var(--borda-controle); }
+    .config-pedidos input { width: 9ch; background: var(--bg-controle); color: var(--texto-principal); }
+    .config-pedidos button { cursor: pointer; background: var(--bg-acao-primaria); color: var(--texto-acao-primaria); font-weight: 650; }
     .main {
         padding: 60px 48px 80px;
         max-width: 1300px;
@@ -185,7 +236,7 @@ try {
 
     .funcionalidades-grid {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         gap: 16px;
     }
 
@@ -449,7 +500,7 @@ try {
                     <line x1="15.5" y1="15.5" x2="18.5" y2="18.5"/>
                 </svg>
             </div>
-            <span class="func-label">Relatórios <br>omitidos</br>
+            <span class="func-label">Relatórios<br>recebidos</span>
         </a>
 
         <!-- 3. Controle de Categorias -->
@@ -468,20 +519,8 @@ try {
             <span class="func-label">Controle de<br>Categorias</span>
         </button>
 
-        <!-- 4. Definição de perfis de acesso -->
-        <a href="./perfis.php" class="func-card">
-            <div class="func-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                </svg>
-            </div>
-            <span class="func-label">Gerenciar<br>perfis de acesso</span>
-        </a>
-
-        <!-- 5. Mandar avisos -->
-        <a class="func-card" href="./controlar_aluno.php">
+        <!-- 4. Gerenciar usuários -->
+        <a class="func-card" href="./gerenciar_usuarios.php">
             <div class="func-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -491,11 +530,28 @@ try {
                     <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
             </div>
-            <span class="func-label">Mandar<br>Avisos</span>
+            <span class="func-label">Gerenciar<br>usuários</span>
         </a>
 
     </div>
 
+    <?php $limiteSalvo = ($_GET['limite_pedidos'] ?? '') === 'salvo'; ?>
+    <?php if ($limitePedidos !== null): ?>
+        <details class="config-pedidos" id="configPedidos" <?= $limiteSalvo || $erroLimitePedidos !== '' ? 'open' : '' ?>>
+            <summary>Limite de pedidos ativos por estudante</summary>
+            <?php if ($limiteSalvo || $erroLimitePedidos !== ''): ?>
+                <p role="status"><?= htmlspecialchars($erroLimitePedidos ?: 'Limite atualizado.') ?></p>
+            <?php endif; ?>
+            <form method="post" action="./index.php#configPedidos">
+                <input type="hidden" name="acao" value="salvar-limite-pedidos">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrfLimitePedidos) ?>">
+                <label>Pedidos ativos
+                    <input type="number" name="limite_ativos" min="1" max="2147483647" step="1" value="<?= $limitePedidos ?>" required>
+                </label>
+                <button type="submit">Salvar limite</button>
+            </form>
+        </details>
+    <?php endif; ?>
 </main>
 <?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 

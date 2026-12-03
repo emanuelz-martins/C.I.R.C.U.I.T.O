@@ -29,7 +29,7 @@ const RELATORIO_STATUS_ESTOQUE = [
 ];
 const RELATORIO_STATUS_COMPONENTE_SQL = "CASE
     WHEN c.status_atual IN ('manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção') THEN 'manutencao'
-    WHEN c.status_atual = 'disponivel' AND c.qtd_disponivel > 0 THEN 'disponivel'
+    WHEN c.status_atual = 'disponivel' AND c.qtd_disponivel > GREATEST(COALESCE(c.nivel_minimo, 0), 0) THEN 'disponivel'
     WHEN COALESCE(c.qtd_manutencao, 0) > 0 THEN 'manutencao'
     ELSE 'indisponivel' END";
 
@@ -212,18 +212,20 @@ function relatorioLinhasEstoque(PDO $pdo, array $filtros): array
     // O saldo disponível já é abatido na aprovação; somamos reservas, empréstimos, manutenção e indisponíveis ao total.
     $stmt = $pdo->prepare("
         SELECT c.id_comp, c.nome, cat.nome AS categoria, c.situacao,
-               CASE WHEN c.status_atual = 'disponivel' THEN c.saldo_disp ELSE 0 END AS disponiveis,
+               CASE WHEN c.status_atual = 'disponivel' OR (c.status_atual = 'indisponivel' AND c.saldo_disp <= c.nivel_minimo)
+                    THEN c.saldo_disp ELSE 0 END AS disponiveis,
                c.saldo_manut + CASE
                    WHEN c.status_atual IN ('manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção')
                    THEN c.saldo_disp ELSE 0 END AS manutencao,
                c.saldo_indisp + CASE
                    WHEN c.status_atual NOT IN ('disponivel', 'manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção')
+                    AND NOT (c.status_atual = 'indisponivel' AND c.saldo_disp <= c.nivel_minimo)
                    THEN c.saldo_disp ELSE 0 END AS indisponiveis,
                COALESCE(uso.reservados, 0) AS reservados, COALESCE(uso.emprestados, 0) AS emprestados,
                c.saldo_disp + c.saldo_manut + c.saldo_indisp + COALESCE(uso.reservados, 0) + COALESCE(uso.emprestados, 0) AS total
         FROM (
             SELECT c.id_comp, c.id_cat, c.nome, c.status_atual,
-                   c.qtd_disponivel AS saldo_disp,
+                   c.qtd_disponivel AS saldo_disp, GREATEST(COALESCE(c.nivel_minimo, 0), 0) AS nivel_minimo,
                    COALESCE(c.qtd_manutencao, 0) AS saldo_manut,
                    COALESCE(c.qtd_indisponivel, 0) AS saldo_indisp,
                    {$situacao} AS situacao
@@ -413,7 +415,7 @@ function relatorioPreparar(PDO $pdo, string $tipo, array $filtros, array $rotulo
         $linhas = relatorioLinhasEstoque($pdo, $filtros);
         $secoes = [['titulo' => 'Itens do estoque', 'linhas' => $linhas, 'colunas' => [
             'id_comp' => 'Código', 'nome' => 'Componente', 'categoria' => 'Categoria', 'situacao' => 'Status',
-            'total' => 'Total', 'disponiveis' => 'Disponíveis', 'reservados' => 'Reservados', 'emprestados' => 'Emprestados',
+            'total' => 'Total no inventário', 'disponiveis' => 'Aptas', 'reservados' => 'Reservados', 'emprestados' => 'Emprestados',
             'manutencao' => 'Em manutenção', 'indisponiveis' => 'Indisponíveis',
         ]]];
         $total = count($linhas);

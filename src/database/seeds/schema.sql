@@ -94,6 +94,25 @@ CREATE TABLE IF NOT EXISTS Componente (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
+-- Carrinho do estudante e limite de pedidos ativos
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS Carrinho_Item (
+    id_user INT NOT NULL,
+    navegador CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    id_comp INT NOT NULL,
+    quantidade INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id_user, navegador, id_comp),
+    CONSTRAINT fk_carrinho_user FOREIGN KEY (id_user) REFERENCES Usuario (id_user) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_carrinho_comp FOREIGN KEY (id_comp) REFERENCES Componente (id_comp) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Configuracao_Pedidos (
+    id_configuracao TINYINT UNSIGNED NOT NULL,
+    limite_ativos INT UNSIGNED NOT NULL DEFAULT 5,
+    PRIMARY KEY (id_configuracao)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
 -- Movimentacao_Estoque
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS Movimentacao_Estoque (
@@ -230,6 +249,16 @@ CREATE TABLE IF NOT EXISTS Relatorio_Pedido (
     KEY idx_relatorio_pedido (id_pedido, id_relatorio),
     CONSTRAINT fk_rp_relatorio FOREIGN KEY (id_relatorio) REFERENCES Relatorio (id_relatorio) ON DELETE CASCADE,
     CONSTRAINT fk_rp_pedido FOREIGN KEY (id_pedido) REFERENCES Pedido (id_pedido) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Relatorio_Arquivado (
+    id_relatorio BIGINT   NOT NULL,
+    id_user      INT      NOT NULL,
+    arquivado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id_relatorio, id_user),
+    KEY idx_ra_user_data (id_user, arquivado_em),
+    CONSTRAINT fk_ra_relatorio FOREIGN KEY (id_relatorio) REFERENCES Relatorio (id_relatorio) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_ra_user      FOREIGN KEY (id_user)      REFERENCES Usuario   (id_user)      ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------

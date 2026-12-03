@@ -4,6 +4,7 @@ checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
+require_once '../../src/services/pedidos_limites.php';
 
 $page_title = 'Meus pedidos';
 require_once '../includes/header.php';
@@ -11,6 +12,8 @@ require_once '../includes/header.php';
 $pedidos = [];
 $itensPorPedido = [];
 $db_ok = false;
+$ehEstudante = $_SESSION['auth_user']['perfil'] === 'estudante';
+$somenteAtivos = ($_GET['filtro'] ?? ($ehEstudante ? 'ativos' : 'todos')) === 'ativos';
 
 try {
 	$pdo = db();
@@ -54,9 +57,11 @@ try {
 
 				/* Verifica se coluna arquivado existe */
 				$temArquivado = in_array('arquivado', $pedidoCols, true);
-				$whereArquivado = $temArquivado
+				$selectArquivado = $temArquivado ? 'COALESCE(p.arquivado, 0)' : '0';
+				$whereArquivado = $temArquivado && !$somenteAtivos
 					? 'AND (p.arquivado IS NULL OR p.arquivado = 0)'
 					: '';
+				$whereAtivos = $somenteAtivos ? "AND p.{$statusCol} " . PEDIDOS_STATUS_ABERTOS_SQL : '';
 
 				$stmt = $pdo->prepare("
 					SELECT
@@ -64,9 +69,10 @@ try {
 						{$selectNumero},
 						{$selectStatus},
 						{$selectData},
+						{$selectArquivado} AS arquivado,
 						" . ($devolucaoPrevistaCol !== null ? "p.{$devolucaoPrevistaCol}" : "NULL") . " AS data_devolucao_prevista
 					FROM Pedido p
-					WHERE p.id_user = :id_user {$whereArquivado}
+					WHERE p.id_user = :id_user {$whereArquivado} {$whereAtivos}
 					ORDER BY {$orderBy}
 				");
 				$stmt->execute(['id_user' => $id_usuario]);
@@ -83,18 +89,6 @@ try {
 	/* BD indisponível */
 }
 
-$status_map = [
-	'pendente' => ['label' => 'Enviado', 'class' => 'enviado'],
-	'enviado' => ['label' => 'Enviado', 'class' => 'enviado'],
-	'em-separacao' => ['label' => 'Em separação', 'class' => 'em-separacao'],
-	'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-	'em-andamento' => ['label' => 'Em andamento', 'class' => 'em-andamento'],
-	'em-atraso' => ['label' => 'Em atraso', 'class' => 'cancelado'],
-	'negado' => ['label' => 'Negado', 'class' => 'cancelado'],
-	'cancelado' => ['label' => 'Cancelado', 'class' => 'cancelado'],
-	'finalizado' => ['label' => 'Finalizado', 'class' => 'finalizado'],
-	'renovacao-solicitada' => ['label' => 'Renovação solicitada', 'class' => 'pronto-para-retirada'],
-];
 ?>
 
 <style>
@@ -136,6 +130,14 @@ $status_map = [
 
 	.btn-back:hover { background-color: var(--bg-controle-hover); }
 	.btn-back svg { width: 20px; height: 20px; }
+
+	.pedidos-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 20px; }
+	.pedidos-filtro { display: inline-flex; align-items: center; gap: 3px; padding: 4px; border: 1px solid var(--borda-controle); border-radius: 999px; background: var(--bg-controle); }
+	.pedidos-filtro a { padding: 7px 15px; border-radius: 999px; color: var(--texto-secundario); text-decoration: none; font-size: .86rem; font-weight: 650; }
+	.pedidos-filtro a[aria-current] { color: var(--texto-acao-primaria); background: var(--bg-acao-primaria); }
+	.pedidos-filtro a:focus-visible, .pedidos-vagas-link:focus-visible { outline: 2px solid var(--texto-info-icone); outline-offset: 3px; }
+	.pedidos-vagas-link { color: var(--texto-secundario); font-size: .87rem; font-weight: 600; text-underline-offset: 3px; }
+	.pedidos-toolbar .link-arquivados { margin: 0 0 0 auto; }
 
 	.pedidos-list {
 		display: flex;
@@ -441,15 +443,24 @@ $status_map = [
 		</a>
 	</div>
 
-	<a href="./arquivados.php" class="link-arquivados">
-		<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-			 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<polyline points="21 8 21 21 3 21 3 8"/>
-			<rect x="1" y="3" width="22" height="5"/>
-			<line x1="10" y1="12" x2="14" y2="12"/>
-		</svg>
-		Ver pedidos arquivados
-	</a>
+	<div class="pedidos-toolbar">
+		<nav class="pedidos-filtro" aria-label="Filtrar pedidos">
+			<a href="./verpedidos.php?filtro=ativos"<?= $somenteAtivos ? ' aria-current="page"' : '' ?>>Ativos</a>
+			<a href="./verpedidos.php?filtro=todos"<?= !$somenteAtivos ? ' aria-current="page"' : '' ?>>Todos</a>
+		</nav>
+		<?php if ($ehEstudante): ?>
+			<a href="../perfil.php?aba=vagas#pedidosPerfil" class="pedidos-vagas-link">Ver vagas</a>
+		<?php endif; ?>
+		<a href="./arquivados.php" class="link-arquivados">
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+			     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+				<polyline points="21 8 21 21 3 21 3 8"/>
+				<rect x="1" y="3" width="22" height="5"/>
+				<line x1="10" y1="12" x2="14" y2="12"/>
+			</svg>
+			Ver pedidos arquivados
+		</a>
+	</div>
 
 	<?php if (!$db_ok): ?>
 	<div class="db-error">
@@ -458,14 +469,15 @@ $status_map = [
 	</div>
 
 	<?php elseif (empty($pedidos)): ?>
-	<p class="empty-state">Você ainda não possui pedidos realizados.</p>
+	<p class="empty-state"><?= $somenteAtivos ? 'Você ainda não tem pedidos ativos.' : 'Você ainda não possui pedidos realizados.' ?></p>
 
 	<?php else: ?>
 	<div class="pedidos-list">
 		<?php foreach ($pedidos as $p):
 			$idPed = (int) $p['id_pedido'];
 			$status = (string) ($p['status_pedido'] ?? 'pendente');
-			$statusInfo = pedidoStatusInfo($status);
+			$statusInfo = pedidoStatusInfo($status, 'estudante');
+			$emAtrasoAluno = pedidoEstaEmAtraso($status, $p['data_devolucao_prevista'] ?? null);
 			$numFmt = sprintf('%03d', (int) ($p['numero_pedido'] ?? 0));
 			$resumoItem = $itensPorPedido[$idPed] ?? null;
 			$tituloPedido = ($resumoItem && $resumoItem['titulo'] !== '') ? $resumoItem['titulo'] : ('Pedido #' . $numFmt);
@@ -497,6 +509,9 @@ $status_map = [
 					<?php if ($extrasPedido !== ''): ?>
 					<span class="pedido-extras"><?= htmlspecialchars($extrasPedido) ?></span>
 					<?php endif; ?>
+					<?php if ($p['arquivado']): ?>
+					<span class="pedido-extras">Arquivado</span>
+					<?php endif; ?>
 				</div>
 				<span class="pedido-codigo">Pedido #<?= htmlspecialchars($numFmt) ?></span>
 			</div>
@@ -508,10 +523,16 @@ $status_map = [
 				</div>
 
 				<div class="pedido-actions">
+					<?php if ($emAtrasoAluno): ?>
+					<span class="status-badge em-andamento">Devolução pendente</span>
+					<span class="status-badge cancelado">Em atraso</span>
+					<?php else: ?>
 					<span class="status-badge <?= htmlspecialchars($statusInfo['class']) ?>">
 						<?= htmlspecialchars($statusInfo['label']) ?>
 					</span>
+					<?php endif; ?>
 					<a href="./pedido.php?id=<?= $idPed ?>" class="btn-ver">Ver detalhes</a>
+					<?php if (!$p['arquivado']): ?>
 					<button class="btn-arquivar"
 							title="Arquivar pedido"
 							onclick="arquivarPedido(this, <?= $idPed ?>)">
@@ -523,6 +544,7 @@ $status_map = [
 							<line x1="10" y1="12" x2="14" y2="12"/>
 						</svg>
 					</button>
+					<?php endif; ?>
 				</div>
 			</div>
 		</div>
@@ -544,6 +566,10 @@ $status_map = [
 		if (!data.ok) {
 			if (data.erro) alert(data.erro);
 			btn.disabled = false;
+			return;
+		}
+		if (<?= $somenteAtivos ? 'true' : 'false' ?>) {
+			window.location.reload();
 			return;
 		}
 

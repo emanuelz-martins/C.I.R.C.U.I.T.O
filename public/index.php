@@ -14,6 +14,7 @@ if ($user_perfil === 'admin' && ($_SESSION['admin_visualizacao'] ?? '') !== 'est
 
 require_once '../src/config/database.php';
 require_once 'includes/pre_bloqueio_aluno.php';
+require_once __DIR__ . '/../src/services/estoque.php';
 
 /* ── Dados do usuário autenticado (via sessão) ── */
 $authUser = $_SESSION['auth_user'] ?? [];
@@ -22,7 +23,9 @@ $usuario_tipo_conta = is_array($authUser) ? (string) ($authUser['perfil'] ?? '')
 $alunoPreBloqueado = false;
 
 /* ── Categorias e componentes: serão carregados do BD ── */
+$busca = trim((string) ($_GET['q'] ?? ''));
 $categorias = [];
+$total_itens = 0;
 $db_ok = false;
 
 try {
@@ -30,27 +33,54 @@ try {
     $idUsuario = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
     $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, $idUsuario);
     $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
-    
-    /* Busca todas as categorias com seus componentes */
-    $stmt = $pdo->prepare('
-        SELECT
-            cat.id_cat,
-            cat.nome,
-            c.id_comp,
-            c.nome AS comp_nome,
-            c.descricao,
-            c.qtd_disponivel,
-            c.qtd_max_user,
-            c.imagem_url,
-            c.status_atual
-        FROM Categoria cat
-        LEFT JOIN Componente c ON c.id_cat = cat.id_cat
-        ORDER BY cat.nome, c.nome
-    ');
-    $stmt->execute();
+
+    /* Busca categorias e componentes (quando há termo, filtra apenas por nome do componente ou da categoria) */
+    if ($busca !== '') {
+        $termoLike = '%' . strtr($busca, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']) . '%';
+        $stmt = $pdo->prepare("
+            SELECT
+                cat.id_cat,
+                cat.nome,
+                c.id_comp,
+                c.nome AS comp_nome,
+                c.descricao,
+                c.qtd_disponivel,
+                c.qtd_max_user,
+                c.nivel_minimo,
+                c.imagem_url,
+                c.status_atual
+            FROM Categoria cat
+            INNER JOIN Componente c ON c.id_cat = cat.id_cat
+            WHERE c.nome LIKE :q_comp ESCAPE '\\\\'
+               OR cat.nome LIKE :q_cat ESCAPE '\\\\'
+            ORDER BY cat.nome, c.nome
+        ");
+        $stmt->execute([
+            'q_comp' => $termoLike,
+            'q_cat'  => $termoLike,
+        ]);
+    } else {
+        $stmt = $pdo->prepare('
+            SELECT
+                cat.id_cat,
+                cat.nome,
+                c.id_comp,
+                c.nome AS comp_nome,
+                c.descricao,
+                c.qtd_disponivel,
+                c.qtd_max_user,
+                c.nivel_minimo,
+                c.imagem_url,
+                c.status_atual
+            FROM Categoria cat
+            LEFT JOIN Componente c ON c.id_cat = cat.id_cat
+            ORDER BY cat.nome, c.nome
+        ');
+        $stmt->execute();
+    }
     $resultados = $stmt->fetchAll();
     $db_ok = true;
-    
+
     /* Agrupa componentes por categoria */
     foreach ($resultados as $row) {
         $cat_id = $row['id_cat'];
@@ -62,19 +92,23 @@ try {
             ];
         }
         if (!empty($row['id_comp'])) {
-            $disponivel = (($row['status_atual'] ?? 'indisponivel') === 'disponivel') && ((int)$row['qtd_disponivel'] > 0);
+            $estoqueEmprestavel = estoqueEmprestavel($row);
             $categorias[$cat_id]['itens'][] = [
                 'id'           => $row['id_comp'],
                 'nome'         => $row['comp_nome'],
                 'descricao'    => $row['descricao'],
-                'estoque'      => $row['qtd_disponivel'],
+                'estoque'      => $estoqueEmprestavel,
                 'qtd_max_user' => $row['qtd_max_user'],
                 'img'          => $row['imagem_url'],
-                'disponivel'   => $disponivel,
+                'disponivel'   => $estoqueEmprestavel > 0,
             ];
+            $total_itens++;
         }
     }
-    $categorias = array_values($categorias);
+    $categorias = array_values(array_filter(
+        $categorias,
+        static fn (array $cat): bool => !empty($cat['itens'])
+    ));
 } catch (Throwable) {
     /* BD indisponível – será exibido aviso na página */
 }
@@ -441,6 +475,7 @@ require_once 'includes/header.php';
     </div>
     <?php endif; ?>
 
+    <?php if ($busca === ''): ?>
     <!-- Card "Como usar a plataforma?" -->
     <section class="how-to-card">
         <h2 class="how-to-title">Como usar<br>a plataforma?</h2>
@@ -468,6 +503,17 @@ require_once 'includes/header.php';
             </div>
         </div>
     </section>
+    <?php else: ?>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:28px;">
+        <p style="color:var(--texto-secundario);font-size:0.95rem;">
+            Resultados da busca por <strong style="color:var(--texto-principal);">"<?= htmlspecialchars($busca) ?>"</strong>
+            (<?= $total_itens ?> <?= $total_itens === 1 ? 'item encontrado' : 'itens encontrados' ?>)
+        </p>
+        <a href="index.php" style="color:var(--texto-principal);font-size:0.88rem;font-weight:600;text-decoration:none;padding:8px 14px;border-radius:10px;background:var(--bg-controle);border:1px solid var(--borda-controle);">
+            Limpar busca
+        </a>
+    </div>
+    <?php endif; ?>
 
     <!-- Seções de categorias -->
     <?php if (!$db_ok): ?>
@@ -477,7 +523,12 @@ require_once 'includes/header.php';
     </div>
     <?php elseif (empty($categorias)): ?>
     <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave); margin-bottom: 40px;">
-        <p>Nenhuma categoria ou componente disponível no momento.</p>
+        <?php if ($busca !== ''): ?>
+            <p style="margin-bottom:14px;">Nenhum componente ou categoria encontrado para <strong>"<?= htmlspecialchars($busca) ?>"</strong>.</p>
+            <a href="index.php" style="display:inline-block;padding:10px 18px;border-radius:10px;background:var(--bg-controle);border:1px solid var(--borda-controle);color:var(--texto-principal);text-decoration:none;font-size:0.88rem;font-weight:600;">Ver catálogo completo</a>
+        <?php else: ?>
+            <p>Nenhuma categoria ou componente disponível no momento.</p>
+        <?php endif; ?>
     </div>
     <?php else: ?>
     <?php foreach ($categorias as $categoria): ?>
@@ -496,7 +547,7 @@ require_once 'includes/header.php';
                     class="component-card <?= !($item['disponivel'] ?? true) ? 'out-of-stock' : '' ?>"
                     href="pages_aluno/item.php?id=<?= (int) $item['id'] ?>"
                     data-disabled="<?= !($item['disponivel'] ?? true) ? '1' : '0' ?>"
-                    onclick="if (this.dataset.disabled === '1') { event.preventDefault(); alert('Produto fora de estoque.'); }"
+                    onclick="if (this.dataset.disabled === '1') { event.preventDefault(); alert('Este item está indisponível para empréstimo.'); }"
                 >
 
                     <?php if (!empty($item['img'])): ?>
@@ -517,9 +568,9 @@ require_once 'includes/header.php';
                     <div class="card-body">
                         <div class="card-name"><?= htmlspecialchars($item['nome']) ?></div>
                         <?php if (($item['disponivel'] ?? true)): ?>
-                        <div class="card-stock"><?= (int)$item['estoque'] ?> unidades em estoque</div>
+                        <div class="card-stock"><?= (int)$item['estoque'] ?> <?= $item['estoque'] === 1 ? 'unidade para empréstimo' : 'unidades para empréstimo' ?></div>
                         <?php else: ?>
-                        <div class="card-stock out">Produto fora de estoque</div>
+                        <div class="card-stock out">Indisponível</div>
                         <?php endif; ?>
                         <?php if (!empty($item['qtd_max_user']) && (int)$item['qtd_max_user'] > 0): ?>
                         <div class="card-stock" style="color:var(--texto-placeholder)">Máx. por usuário: <?= (int)$item['qtd_max_user'] ?> unid.</div>

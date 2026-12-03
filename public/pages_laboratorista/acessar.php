@@ -4,6 +4,7 @@ checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
+require_once '../../src/services/estoque.php';
 
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
@@ -227,7 +228,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     return;
                 }
-                $travarComp = $pdo->prepare("SELECT {$compQtdCol} FROM Componente WHERE id_comp = :id FOR UPDATE");
+                $statusConsulta = $compStatusCol ? "{$compStatusCol} AS status_atual" : "'disponivel' AS status_atual";
+                $travarComp = $pdo->prepare("SELECT {$compQtdCol} AS qtd_disponivel, nivel_minimo, {$statusConsulta}
+                    FROM Componente WHERE id_comp = :id FOR UPDATE");
                 $sqlSaldo = "UPDATE Componente SET {$compQtdCol} = :saldo";
                 if ($compStatusCol !== null) {
                     $sqlSaldo .= ", {$compStatusCol} = :disponibilidade";
@@ -237,14 +240,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $idComp = (int) $item['id_comp'];
                     $qtd = (int) $item['qtd'];
                     $travarComp->execute(['id' => $idComp]);
-                    $qtdDisponivel = $travarComp->fetchColumn();
-                    $saldo = (int) $qtdDisponivel + ($reservar ? -$qtd : $qtd);
-                    if ($qtdDisponivel === false || $qtd <= 0 || $saldo < 0) {
+                    $componente = $travarComp->fetch();
+                    if (!$componente || $qtd <= 0 || ($reservar && $qtd > estoqueEmprestavel($componente))) {
                         throw new RuntimeException('estoque_insuficiente');
                     }
+                    $saldo = (int) $componente['qtd_disponivel'] + ($reservar ? -$qtd : $qtd);
                     $params = ['id' => $idComp, 'saldo' => $saldo];
                     if ($compStatusCol !== null) {
-                        $params['disponibilidade'] = $saldo > 0 ? 'disponivel' : 'indisponivel';
+                        $params['disponibilidade'] = $componente['status_atual'] === 'manutencao'
+                            ? 'manutencao' : estoqueSituacao($saldo, (int) $componente['nivel_minimo']);
                     }
                     $atualizarComp->execute($params);
                 }
@@ -681,7 +685,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmtItensFin->execute(['id' => $id_pedido]);
                     $itensFin = $stmtItensFin->fetchAll();
 
-                    $selCompCols = "id_comp, nome, {$compQtdCol} AS qtd_disp"
+                    $selCompCols = "id_comp, nome, {$compQtdCol} AS qtd_disp, nivel_minimo"
                         . ($temManutCol ? ', COALESCE(qtd_manutencao, 0) AS qtd_manut' : ', 0 AS qtd_manut')
                         . ($temIndispCol ? ', COALESCE(qtd_indisponivel, 0) AS qtd_indisp' : ', 0 AS qtd_indisp')
                         . ($compStatusCol !== null ? ", {$compStatusCol} AS status_comp" : ", 'disponivel' AS status_comp");
@@ -779,15 +783,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         if ($compStatusCol !== null) {
                             $statusCompAtual = (string) ($compRow['status_comp'] ?? 'disponivel');
-                            if ($novaDisp > 0) {
-                                $novoStatusComp = in_array($statusCompAtual, ['manutencao', 'em-manutencao', 'em_manutencao'], true)
-                                    ? 'manutencao'
-                                    : 'disponivel';
-                            } elseif ($novaManut > 0) {
-                                $novoStatusComp = 'manutencao';
-                            } else {
-                                $novoStatusComp = 'indisponivel';
-                            }
+                            $novoStatusComp = in_array($statusCompAtual, ['manutencao', 'em-manutencao', 'em_manutencao'], true)
+                                ? 'manutencao' : estoqueSituacao($novaDisp, (int) $compRow['nivel_minimo']);
                             $updSets[] = "{$compStatusCol} = :status_comp";
                             $updParams['status_comp'] = $novoStatusComp;
                         }
@@ -1096,11 +1093,11 @@ $status_map = [
     'pendente'             => ['label' => 'Pendente',             'class' => 'pendente'],
     'em-separacao'         => ['label' => 'Em separação',         'class' => 'em-separacao'],
     'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-    'em-andamento'         => ['label' => 'Em andamento',         'class' => 'em-andamento'],
+    'em-andamento'         => ['label' => 'Aguardando devolução', 'class' => 'em-andamento'],
     'em-atraso'            => ['label' => 'Em atraso',            'class' => 'negado'],
     'negado'               => ['label' => 'Negado',               'class' => 'negado'],
     'cancelado'            => ['label' => 'Cancelado',            'class' => 'cancelado'],
-    'finalizado'           => ['label' => 'Finalizado',           'class' => 'finalizado'],
+    'finalizado'           => ['label' => 'Devolvido',            'class' => 'finalizado'],
     'renovacao-solicitada' => ['label' => 'Renovação solicitada', 'class' => 'renovacao-solicitada'],
 ];
 ?>
@@ -3080,12 +3077,12 @@ $status_map = [
                         ];
                     } else {
                         $acoes = [
-                            ['action' => 'em-andamento', 'label' => 'Em andamento', 'type' => 'normal', 'icon' => 'truck'],
+                            ['action' => 'em-andamento', 'label' => 'Aguardando devolução', 'type' => 'normal', 'icon' => 'truck'],
                         ];
                     }
                 } elseif (in_array($status, ['em-andamento', 'em-atraso'], true)) {
                     $acoes = [
-                        ['action' => 'finalizar', 'label' => 'Finalizar pedido', 'type' => 'success', 'icon' => 'check'],
+                        ['action' => 'finalizar', 'label' => 'Pedido devolvido', 'type' => 'success', 'icon' => 'check'],
                     ];
                 } elseif ($status === 'renovacao-solicitada') {
                     $acoes = [

@@ -20,10 +20,14 @@ function iniciarSessaoSegura(): void
 function criarSessaoUsuario(array $user, string $origem): string
 {
     iniciarSessaoSegura();
+    if ((int) ($_SESSION['auth_user']['id'] ?? 0) !== (int) $user['id_user']) {
+        unset($_SESSION['carrinho'], $_SESSION['csrf_carrinho'], $_SESSION['csrf_limite_pedidos']);
+    }
     registrarFormaLogin(db(), (int) $user['id_user'], $origem);
     session_regenerate_id(true);
     unset($_SESSION['email_autorizacao'], $_SESSION['csrf_email_conta'], $_SESSION['csrf_perfil_pessoal'], $_SESSION['aviso_cadastro_email'], $_SESSION['csrf_login']);
     unset($_SESSION['csrf_perfis'], $_SESSION['csrf_avisos'], $_SESSION['csrf_gerenciar_user'], $_SESSION['google_login'], $_SESSION['admin_visualizacao'], $_SESSION['csrf_visualizacao_admin'], $_SESSION['csrf_relatorios']);
+    unset($_SESSION['carrinho_demonstracao']);
     $_SESSION['auth_user'] = [
         'id' => (int) $user['id_user'], 'nome' => (string) $user['nome'],
         'login' => (string) $user['login'], 'perfil' => (string) $user['tipo_perfil'],

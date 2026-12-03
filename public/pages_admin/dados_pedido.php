@@ -794,20 +794,6 @@ try {
     <?php endif; ?>
 </main>
 
-<!-- ══ MODAL: Notificar Lab ══ -->
-<div class="overlay" id="modalNotif" onclick="if(event.target===this)fecharModalNotif()">
-    <div class="modal" role="dialog" aria-modal="true">
-        <h2 class="modal-title">Notificar Laboratorista</h2>
-        <p class="modal-sub">Sobre o Pedido #<span id="notifPedidoId"></span></p>
-        <textarea id="notifMsg" placeholder="Escreva a notificação para o laboratorista…" maxlength="2000"></textarea>
-        <p class="char-counter"><span id="notifCount">0</span>/2000</p>
-        <div class="modal-btns">
-            <button class="btn-cancel" onclick="fecharModalNotif()">Cancelar</button>
-            <button class="btn-primary" id="btnEnviarNotif" onclick="enviarNotif()">Enviar</button>
-        </div>
-    </div>
-</div>
-
 <!-- ══ MODAL: Confirmar Apagar ══ -->
 <div class="overlay" id="modalApagar" onclick="if(event.target===this)fecharModalApagar()">
     <div class="modal" role="dialog" aria-modal="true">
@@ -899,7 +885,6 @@ try {
             </section>
         </div>
         <div class="preview-close">
-            <button type="button" class="btn-primary" id="detalheNotificarBtn">Notificar Lab.</button>
             <button type="button" class="btn-cancel" id="detalheFecharBtn" onclick="fecharDetalhesPedido()">Fechar</button>
         </div>
     </div>
@@ -993,9 +978,10 @@ try {
             'enviado':'Enviado',
             'em-separacao':'Em separação',
             'pronto-para-retirada':'Pronto para retirada',
-            'em-andamento':'Em andamento',
+            'em-andamento':'Aguardando devolução',
             'em-atraso':'Em atraso',
-            'finalizado':'Finalizado',
+            'finalizado':'Devolvido',
+            'devolvido':'Devolvido',
             'negado':'Negado',
             'cancelado':'Cancelado',
             'renovacao-solicitada':'Renovação solicitada'
@@ -1066,14 +1052,6 @@ try {
                         </svg>
                     </button>
                     <div class="dot-dropdown" id="pedMenu-${pedidoId}">
-                        <button onclick="abrirModalNotif(${pedidoId})">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                            </svg>
-                            Notificar Lab.
-                        </button>
                         <button class="danger" onclick="abrirModalApagar(${pedidoId},${temRel})">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1264,11 +1242,6 @@ try {
         document.getElementById('detalheObsWrap').hidden = temEstruturado || obs === '';
         document.getElementById('detalheObs').textContent = obs;
 
-        document.getElementById('detalheNotificarBtn').onclick = function () {
-            fecharDetalhesPedido();
-            abrirModalNotif(Number(p.id_pedido));
-        };
-
         detalheTrigger = triggerEl || null;
         const modal = document.getElementById('modalDetalhesPedido');
         modal.classList.add('open');
@@ -1307,61 +1280,6 @@ try {
     function abrirMensagens(userId, nome) {
         document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
         alert('Consulta de mensagens de ' + nome + ' (em desenvolvimento).');
-    }
-
-    /* Modal Notificar Lab */
-    function abrirModalNotif(pedidoId) {
-        document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
-        pedidoAtual = pedidoId;
-        document.getElementById('notifPedidoId').textContent = pedidoId;
-        document.getElementById('notifMsg').value = '';
-        document.getElementById('notifCount').textContent = '0';
-        const btn = document.getElementById('btnEnviarNotif');
-        btn.disabled = false;
-        btn.textContent = 'Enviar';
-        document.getElementById('modalNotif').classList.add('open');
-        setTimeout(() => document.getElementById('notifMsg').focus(), 100);
-    }
-
-    document.getElementById('notifMsg').addEventListener('input', function() {
-        document.getElementById('notifCount').textContent = this.value.length;
-    });
-
-    function fecharModalNotif() {
-        document.getElementById('modalNotif').classList.remove('open');
-        pedidoAtual = null;
-    }
-
-    function enviarNotif() {
-        const msg = document.getElementById('notifMsg').value.trim();
-        if (!msg) { alert('Escreva uma mensagem antes de enviar.'); return; }
-        if (!pedidoAtual) return;
-
-        const btn = document.getElementById('btnEnviarNotif');
-        btn.disabled = true;
-        btn.textContent = 'Enviando…';
-
-        const fd = new FormData();
-        fd.append('id_pedido', pedidoAtual);
-        fd.append('mensagem', msg);
-
-        fetch('../api/admin_notificar_lab.php', { method:'POST', body:fd })
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) {
-                    fecharModalNotif();
-                    toast('Notificação enviada ao laboratorista!', 'ok');
-                } else {
-                    alert('Erro: ' + (data.erro || 'Erro desconhecido'));
-                    btn.disabled = false;
-                    btn.textContent = 'Enviar';
-                }
-            })
-            .catch(() => {
-                alert('Erro de comunicação.');
-                btn.disabled = false;
-                btn.textContent = 'Enviar';
-            });
     }
 
     /* Modal Apagar */
@@ -1428,7 +1346,7 @@ try {
 
     /* Esc fecha modais */
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { fecharModalNotif(); fecharModalApagar(); fecharDetalhesPedido(); }
+        if (e.key === 'Escape') { fecharModalApagar(); fecharDetalhesPedido(); }
     });
 </script>
 

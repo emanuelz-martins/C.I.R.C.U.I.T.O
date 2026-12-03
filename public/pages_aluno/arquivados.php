@@ -35,10 +35,12 @@ try {
             $numeroCol          = in_array('numero_pedido', $pedidoCols, true) ? 'numero_pedido' : null;
             $dataCriacaoCol     = in_array('data_criacao',     $pedidoCols, true) ? 'data_criacao'     : null;
             $dataAtualizacaoCol = in_array('data_atualizacao', $pedidoCols, true) ? 'data_atualizacao' : null;
+            $devolucaoPrevistaCol = in_array('data_devolucao_prevista', $pedidoCols, true) ? 'data_devolucao_prevista' : null;
 
             if ($statusCol !== null) {
                 $selectNumero = ($numeroCol !== null ? 'p.' . $numeroCol : 'p.id_pedido') . ' AS numero_pedido';
                 $selectStatus = 'p.' . $statusCol . ' AS status_pedido';
+                $selectDevPrev = ($devolucaoPrevistaCol !== null ? 'p.' . $devolucaoPrevistaCol : 'NULL') . ' AS data_devolucao_prevista';
 
                 if ($dataAtualizacaoCol !== null && $dataCriacaoCol !== null) {
                     $selectData = "DATE_FORMAT(COALESCE(p.{$dataAtualizacaoCol}, p.{$dataCriacaoCol}), '%d/%m/%Y') AS data_fmt";
@@ -59,7 +61,8 @@ try {
                         p.id_pedido,
                         {$selectNumero},
                         {$selectStatus},
-                        {$selectData}
+                        {$selectData},
+                        {$selectDevPrev}
                     FROM Pedido p
                     WHERE p.id_user   = :id_user
                       AND p.arquivado = 1
@@ -80,18 +83,6 @@ try {
     /* BD indisponível */
 }
 
-$status_map = [
-    'pendente'             => ['label' => 'Enviado',              'class' => 'enviado'],
-    'enviado'              => ['label' => 'Enviado',              'class' => 'enviado'],
-    'em-separacao'         => ['label' => 'Em separação',         'class' => 'em-separacao'],
-    'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-    'em-andamento'         => ['label' => 'Em andamento',         'class' => 'em-andamento'],
-    'em-atraso'            => ['label' => 'Em atraso',            'class' => 'cancelado'],
-    'negado'               => ['label' => 'Negado',               'class' => 'cancelado'],
-    'cancelado'            => ['label' => 'Cancelado',            'class' => 'cancelado'],
-    'finalizado'           => ['label' => 'Finalizado',           'class' => 'finalizado'],
-    'renovacao-solicitada' => ['label' => 'Renovação solicitada', 'class' => 'pronto-para-retirada'],
-];
 ?>
 
 <style>
@@ -412,7 +403,8 @@ $status_map = [
         <?php foreach ($pedidos as $p):
             $idPed          = (int) $p['id_pedido'];
             $status         = (string) ($p['status_pedido'] ?? 'pendente');
-            $statusInfo     = pedidoStatusInfo($status);
+            $statusInfo     = pedidoStatusInfo($status, 'estudante');
+            $emAtrasoAluno  = pedidoEstaEmAtraso($status, $p['data_devolucao_prevista'] ?? null);
             $numFmt         = sprintf('%03d', (int) ($p['numero_pedido'] ?? 0));
             $resumoItem     = $itensPorPedido[$idPed] ?? null;
             $tituloPedido   = ($resumoItem && $resumoItem['titulo'] !== '') ? $resumoItem['titulo'] : ('Pedido #' . $numFmt);
@@ -436,9 +428,14 @@ $status_map = [
                 </div>
 
                 <div class="pedido-actions">
+                    <?php if ($emAtrasoAluno): ?>
+                    <span class="status-badge em-andamento">Devolução pendente</span>
+                    <span class="status-badge cancelado">Em atraso</span>
+                    <?php else: ?>
                     <span class="status-badge <?= htmlspecialchars($statusInfo['class']) ?>">
                         <?= htmlspecialchars($statusInfo['label']) ?>
                     </span>
+                    <?php endif; ?>
                     <a href="./pedido.php?id=<?= $idPed ?>" class="btn-ver">Ver detalhes</a>
                     <button class="btn-restaurar"
                             title="Restaurar pedido"

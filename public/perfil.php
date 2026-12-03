@@ -6,6 +6,7 @@ $csrfPerfil = tokenPerfilPessoal();
 
 require_once __DIR__ . '/../src/config/database.php';
 require_once __DIR__ . '/../src/services/pedidos_historico.php';
+require_once __DIR__ . '/../src/services/pedidos_limites.php';
 require_once __DIR__ . '/includes/pre_bloqueio_aluno.php';
 
 $page_title = 'Perfil';
@@ -14,6 +15,8 @@ require_once __DIR__ . '/includes/header.php';
 /* ── Dados do usuário: carregados da sessão ── */
 $perfilAtual = $_SESSION['auth_user']['perfil'];
 $ehEstudante = $perfilAtual === 'estudante';
+$abaPedidos = ($_GET['aba'] ?? '') === 'vagas' ? 'vagas' : 'historico';
+$vagasPerfil = null;
 $usuario_role = match ($perfilAtual) {
     'admin' => 'Administrador',
     'laboratorista' => 'Laboratorista',
@@ -38,7 +41,6 @@ $db_ok = false;
 $foto_perfil      = null;
 $perfil_email     = '';
 $perfil_matricula = '';
-$perfil_descricao = '';
 $perfil_google = false;
 $perfil_email_verificado = false;
 
@@ -52,14 +54,13 @@ try {
             $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
         }
 
-        $stmt = $pdo->prepare('SELECT nome, foto_perfil, email, matricula, descricao, google_sub, email_verificado_em FROM Usuario WHERE id_user = :id');
+        $stmt = $pdo->prepare('SELECT nome, foto_perfil, email, matricula, google_sub, email_verificado_em FROM Usuario WHERE id_user = :id');
         $stmt->execute(['id' => $id_usuario]);
         $row_up           = $stmt->fetch();
         $foto_perfil      = $row_up ? ($row_up['foto_perfil'] ?: null) : null;
         $perfil_email     = $row_up ? (string)($row_up['email']     ?? '') : '';
         $usuario_nome = $row_up ? (string) $row_up['nome'] : $usuario_nome;
         $perfil_matricula = $row_up ? (string) ($row_up['matricula'] ?? '') : '';
-        $perfil_descricao = $row_up ? (string)($row_up['descricao'] ?? '') : '';
         $perfil_google = $row_up && $row_up['google_sub'] !== null;
         $perfil_email_verificado = $row_up && !empty($row_up['email_verificado_em']);
 
@@ -83,10 +84,20 @@ try {
             $numeroCol = in_array('numero_pedido', $pedidoCols, true) ? 'numero_pedido' : null;
             $dataCriacaoCol = in_array('data_criacao', $pedidoCols, true) ? 'data_criacao' : null;
             $dataAtualizacaoCol = in_array('data_atualizacao', $pedidoCols, true) ? 'data_atualizacao' : null;
+            $devolucaoPrevistaCol = in_array('data_devolucao_prevista', $pedidoCols, true) ? 'data_devolucao_prevista' : null;
 
             if ($statusCol !== null) {
+                try {
+                    $limite = pedidoLimiteAtivos($pdo);
+                    $ocupadas = pedidoContarAtivos($pdo, (int) $id_usuario, $statusCol);
+                    $vagasPerfil = ['limite' => $limite, 'ocupadas' => $ocupadas, 'livres' => max(0, $limite - $ocupadas)];
+                } catch (Throwable $erro) {
+                    error_log('Vagas do perfil: ' . $erro::class . ' (' . $erro->getCode() . ')');
+                }
+
                 $selectNumero = ($numeroCol !== null ? 'p.' . $numeroCol : 'p.id_pedido') . ' AS numero_pedido';
                 $selectStatus = 'p.' . $statusCol . ' AS status_pedido';
+                $selectDevPrev = ($devolucaoPrevistaCol !== null ? 'p.' . $devolucaoPrevistaCol : 'NULL') . ' AS data_devolucao_prevista';
 
                 if ($dataAtualizacaoCol !== null && $dataCriacaoCol !== null) {
                     $selectData = "DATE_FORMAT(COALESCE(p.{$dataAtualizacaoCol}, p.{$dataCriacaoCol}), '%d/%m/%Y') AS ultima_atualizacao";
@@ -105,7 +116,8 @@ try {
                         p.id_pedido,
                         {$selectNumero},
                         {$selectStatus},
-                        {$selectData}
+                        {$selectData},
+                        {$selectDevPrev}
                     FROM Pedido p
                     WHERE p.id_user = :id_user
                     ORDER BY {$orderBy}
@@ -120,7 +132,8 @@ try {
                 foreach ($pedidosDb as $row) {
                     $idPed = (int) $row['id_pedido'];
                     $status = (string) ($row['status_pedido'] ?? 'pendente');
-                    $statusInfo = pedidoStatusInfo($status);
+                    $statusInfo = pedidoStatusInfo($status, 'estudante');
+                    $emAtraso = pedidoEstaEmAtraso($status, $row['data_devolucao_prevista'] ?? null);
                     $resumoPed = $itensPorPedido[$idPed] ?? null;
 
                     $pedidos[] = [
@@ -134,6 +147,7 @@ try {
                         'status' => $statusInfo['class'],
                         'status_pedido' => $status,
                         'status_label' => $statusInfo['label'],
+                        'em_atraso' => $emAtraso,
                     ];
                 }
             }
@@ -326,6 +340,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
 
         .profile-info {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
             align-items: flex-end;
@@ -342,6 +357,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             font-weight: 800;
             color: var(--texto-principal);
             text-align: right;
+            overflow-wrap: anywhere;
         }
 
         /* Toggle tema */
@@ -373,6 +389,79 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         }
 
         /* ── Histórico de pedidos ─────────────── */
+        .perfil-pedidos-nav {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 15px;
+        }
+
+        .perfil-pedidos-tabs {
+            position: relative;
+            isolation: isolate;
+            display: inline-grid;
+            grid-template-columns: repeat(2, minmax(92px, 1fr));
+            padding: 4px;
+            border: 1px solid var(--borda-controle);
+            border-radius: 999px;
+            background: var(--bg-controle);
+        }
+
+        .perfil-pedidos-tabs::before {
+            content: '';
+            position: absolute;
+            z-index: -1;
+            inset: 4px auto 4px 4px;
+            width: calc((100% - 8px) / 2);
+            border-radius: 999px;
+            background: var(--bg-acao-primaria);
+            transition: transform 180ms ease;
+        }
+
+        .perfil-pedidos-tabs[data-aba="vagas"]::before { transform: translateX(100%); }
+        .perfil-pedidos-tabs a {
+            padding: 7px 14px;
+            text-align: center;
+            text-decoration: none;
+            border-radius: 999px;
+            color: var(--texto-secundario);
+            font-size: .86rem;
+            font-weight: 650;
+        }
+
+        .perfil-pedidos-tabs a[aria-selected="true"] { color: var(--texto-acao-primaria); }
+        .perfil-pedidos-tabs a:focus-visible, .perfil-vagas a:focus-visible { outline: 2px solid var(--texto-info-icone); outline-offset: 2px; }
+        #pedidosPerfil [hidden] { display: none; }
+
+        .perfil-vagas {
+            display: grid;
+            gap: 16px;
+            padding: clamp(16px, 3vw, 24px);
+            border: 1px solid var(--borda-padrao);
+            border-radius: 16px;
+            background: var(--bg-superficie);
+        }
+
+        .perfil-vagas-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 12px; margin: 0; }
+        .perfil-vagas-resumo div { display: grid; gap: 5px; padding: 12px 15px; border-radius: 12px; background: var(--bg-controle); }
+        .perfil-vagas-resumo dt, .perfil-vagas p { color: var(--texto-secundario); font-size: .88rem; }
+        .perfil-vagas-resumo dd { margin: 0; color: var(--texto-principal); font-weight: 750; font-size: 1.3rem; }
+        .perfil-vagas progress { width: 100%; height: 8px; border: 0; border-radius: 999px; accent-color: var(--texto-info-icone); background: var(--bg-controle); }
+        .perfil-vagas progress::-webkit-progress-bar { border-radius: 999px; background: var(--bg-controle); }
+        .perfil-vagas progress::-webkit-progress-value { border-radius: 999px; background: var(--texto-info-icone); }
+        .perfil-vagas progress::-moz-progress-bar { border-radius: 999px; background: var(--texto-info-icone); }
+        .perfil-vagas p { margin: 0; }
+        .perfil-vagas a { justify-self: start; color: var(--texto-principal); font-size: .9rem; font-weight: 650; text-underline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) { .perfil-pedidos-tabs::before { transition: none; } }
+
+        @media (max-width: 640px) {
+            .main { padding-inline: 18px; }
+            .profile-card { gap: 14px; padding: 18px; }
+            .profile-avatar-wrap, .profile-avatar { width: 64px; height: 64px; }
+            .profile-avatar svg { width: 36px; height: 36px; }
+            .profile-name { font-size: 1.4rem; }
+            .theme-toggle button { padding-inline: 12px; }
+        }
+
         .section-title {
             font-size: 1.8rem;
             font-weight: 800;
@@ -663,6 +752,14 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     </div>
 
     <?php if ($ehEstudante): ?>
+    <section id="pedidosPerfil" aria-label="Pedidos no perfil">
+        <div class="perfil-pedidos-nav">
+            <div class="perfil-pedidos-tabs" role="tablist" aria-label="Acompanhamento de pedidos" data-aba="<?= $abaPedidos ?>">
+                <a id="perfilTabHistorico" href="?aba=historico#pedidosPerfil" role="tab" aria-controls="perfilPainelHistorico" aria-selected="<?= $abaPedidos === 'historico' ? 'true' : 'false' ?>">Histórico</a>
+                <a id="perfilTabVagas" href="?aba=vagas#pedidosPerfil" role="tab" aria-controls="perfilPainelVagas" aria-selected="<?= $abaPedidos === 'vagas' ? 'true' : 'false' ?>">Vagas</a>
+            </div>
+        </div>
+    <div id="perfilPainelHistorico" role="tabpanel" aria-labelledby="perfilTabHistorico" tabindex="0"<?= $abaPedidos !== 'historico' ? ' hidden' : '' ?>>
     <!-- Histórico de pedidos -->
     <h2 class="section-title">Histórico de pedidos</h2>
 
@@ -699,9 +796,14 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 <p class="order-date">Data da última atualização: <?= htmlspecialchars($pedido['ultima_atualizacao'] ?? $pedido['data_ultima_atualizacao'] ?? '') ?></p>
             </div>
             <div class="order-actions">
+                <?php if (!empty($pedido['em_atraso'])): ?>
+                <span class="status-badge em-andamento">Devolução pendente</span>
+                <span class="status-badge em-atraso">Em atraso</span>
+                <?php else: ?>
                 <span class="status-badge <?= htmlspecialchars($pedido['status'] ?? $pedido['status_pedido'] ?? '') ?>">
                     <?= htmlspecialchars($pedido['status_label'] ?? '') ?>
                 </span>
+                <?php endif; ?>
                 <a href="<?= htmlspecialchars($basePath) ?>/pages_aluno/pedido.php?id=<?= (int) ($pedido['id_pedido'] ?? 0) ?>" class="btn-details" aria-label="Ver detalhes do pedido">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -718,6 +820,59 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         <?php endforeach; ?>
     </div>
     <?php endif; ?>
+    </div>
+
+    <div id="perfilPainelVagas" role="tabpanel" aria-labelledby="perfilTabVagas" tabindex="0"<?= $abaPedidos !== 'vagas' ? ' hidden' : '' ?>>
+        <h2 class="section-title">Vagas de pedidos</h2>
+        <div class="perfil-vagas">
+            <?php if ($vagasPerfil): ?>
+                <dl class="perfil-vagas-resumo">
+                    <div><dt>Vagas ocupadas</dt><dd><?= $vagasPerfil['ocupadas'] ?> de <?= $vagasPerfil['limite'] ?></dd></div>
+                    <div><dt>Vagas livres</dt><dd><?= $vagasPerfil['livres'] ?></dd></div>
+                </dl>
+                <progress max="<?= $vagasPerfil['limite'] ?>" value="<?= min($vagasPerfil['ocupadas'], $vagasPerfil['limite']) ?>" aria-label="Ocupação de vagas"></progress>
+                <p>Pedidos pendentes de aprovação também ocupam vaga.</p>
+            <?php else: ?>
+                <p>Não foi possível consultar suas vagas agora.</p>
+            <?php endif; ?>
+            <a href="<?= htmlspecialchars($basePath) ?>/pages_aluno/verpedidos.php?filtro=ativos">Ver pedidos ativos</a>
+        </div>
+    </div>
+    </section>
+    <script>
+        (() => {
+            const seletor = document.querySelector('#pedidosPerfil [role="tablist"]');
+            const abas = [...seletor.querySelectorAll('[role="tab"]')];
+
+            function selecionar(aba) {
+                for (const atual of abas) {
+                    const ativa = atual === aba;
+                    atual.setAttribute('aria-selected', String(ativa));
+                    atual.tabIndex = ativa ? 0 : -1;
+                    document.getElementById(atual.getAttribute('aria-controls')).hidden = !ativa;
+                }
+                seletor.dataset.aba = new URL(aba.href).searchParams.get('aba');
+            }
+
+            for (const [indice, aba] of abas.entries()) {
+                aba.addEventListener('click', evento => {
+                    if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
+                    evento.preventDefault();
+                    selecionar(aba);
+                    history.replaceState(null, '', aba.href);
+                });
+                aba.addEventListener('keydown', evento => {
+                    const destino = { ArrowLeft: 1 - indice, ArrowRight: 1 - indice, Home: 0, End: 1, ' ': indice }[evento.key];
+                    if (destino === undefined) return;
+                    evento.preventDefault();
+                    abas[destino].focus();
+                    abas[destino].click();
+                });
+            }
+
+            selecionar(abas.find(aba => aba.getAttribute('aria-selected') === 'true'));
+        })();
+    </script>
 
     <?php endif; ?>
 </main>
@@ -766,14 +921,6 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             <div>
                 <label for="perfilMatricula">Matrícula <span class="perfil-help">(opcional)</span></label>
                 <input type="text" id="perfilMatricula" name="matricula" value="<?= htmlspecialchars($perfil_matricula) ?>" maxlength="50" placeholder="Sua matrícula">
-            </div>
-            <div class="perfil-field-full">
-                <label for="perfilDescricao">Descrição <span class="perfil-help">(opcional)</span></label>
-                <textarea id="perfilDescricao" name="descricao" rows="3" data-limite="<?= PERFIL_DESCRICAO_LIMITE ?>" aria-describedby="perfilDescricaoContador" placeholder="Conte um pouco sobre você..."><?= htmlspecialchars($perfil_descricao) ?></textarea>
-                <div class="perfil-description-meta">
-                    <span class="perfil-help">Uma breve apresentação sobre você.</span>
-                    <span class="perfil-counter" id="perfilDescricaoContador" aria-live="polite"><?= mb_strlen($perfil_descricao, 'UTF-8') ?>/<?= PERFIL_DESCRICAO_LIMITE ?> caracteres</span>
-                </div>
             </div>
         </div>
 
@@ -861,22 +1008,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     let toastTimer;
     let focoAntesPerfil;
     let fotoSalva = <?= json_encode($foto_perfil, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    let perfilSalvo = <?= json_encode(['nome' => $usuario_nome, 'email' => $perfil_email, 'matricula' => $perfil_matricula, 'descricao' => $perfil_descricao], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    const descricaoLimite = <?= PERFIL_DESCRICAO_LIMITE ?>;
-    const descricaoInput = document.getElementById('perfilDescricao');
+    let perfilSalvo = <?= json_encode(['nome' => $usuario_nome, 'email' => $perfil_email, 'matricula' => $perfil_matricula], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const fotoPendente = recorteFotoPerfil.rascunho(mostrarFotoPreview);
-
-    function atualizarContadorDescricao(limitar = false) {
-        const caracteres = Array.from(descricaoInput.value);
-        if (limitar && caracteres.length > descricaoLimite) {
-            descricaoInput.value = caracteres.slice(0, descricaoLimite).join('');
-        }
-        const tamanho = Array.from(descricaoInput.value).length;
-        const contador = document.getElementById('perfilDescricaoContador');
-        contador.textContent = tamanho + '/' + descricaoLimite + ' caracteres';
-        contador.classList.toggle('over-limit', tamanho > descricaoLimite);
-    }
-    descricaoInput.addEventListener('input', () => atualizarContadorDescricao(true));
 
     function showToast(msg, tipo) {
         const t = document.getElementById('toast');
@@ -941,12 +1074,10 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         document.getElementById('perfilNome').value = perfilSalvo.nome || '';
         document.getElementById('perfilEmail').value = perfilSalvo.email || '';
         document.getElementById('perfilMatricula').value = perfilSalvo.matricula || '';
-        descricaoInput.value = perfilSalvo.descricao || '';
         mostrarFotoPreview(fotoSalva);
         // Descarta a prévia de um arquivo cancelado quando ainda não há foto salva.
         if (!fotoSalva) document.getElementById('perfilAvatarPreview').replaceChildren(document.querySelector('#avatarBox svg').cloneNode(true));
         document.getElementById('perfilNotice').className = 'perfil-notice';
-        atualizarContadorDescricao();
         document.getElementById('perfilModal').classList.add('open');
         document.querySelector('main').inert = true;
         document.querySelector('nav').inert = true;
@@ -991,11 +1122,6 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         const notice = document.getElementById('perfilNotice');
         if (btn.disabled) return;
         if (!document.getElementById('perfilForm').reportValidity()) return;
-        if (Array.from(descricaoInput.value).length > descricaoLimite) {
-            notice.className = 'perfil-notice erro';
-            notice.textContent = 'A descrição deve ter até ' + descricaoLimite + ' caracteres.';
-            return;
-        }
         btn.disabled = true;
         btn.textContent = 'Salvando…';
         notice.className = 'perfil-notice';

@@ -12,23 +12,31 @@ function pedidoNormalizarStatus(string $status): string
 }
 
 /**
- * Mapa único de rótulos e classes de cor (padrão do menu Meus pedidos).
+ * Mapa único de rótulos e classes de cor (padrão do menu Meus pedidos),
+ * respeitando os rótulos específicos de cada perfil sem alterar os códigos internos.
  * @return array{status:string,label:string,class:string}
  */
-function pedidoStatusInfo(string $status): array
+function pedidoStatusInfo(string $status, string $perfil = 'estudante'): array
 {
     $raw = strtolower(trim($status));
+    $labelAndamento = match ($perfil) {
+        'laboratorista' => 'Aguardando devolução',
+        'admin'         => 'Aguardando devolução',
+        default         => 'Devolução pendente',
+    };
+
     $mapa = [
         'pendente'             => ['status' => 'enviado',              'label' => 'Enviado',              'class' => 'enviado'],
         'enviado'              => ['status' => 'enviado',              'label' => 'Enviado',              'class' => 'enviado'],
         'em-separacao'         => ['status' => 'em-separacao',         'label' => 'Em separação',         'class' => 'em-separacao'],
         'pronto-para-retirada' => ['status' => 'pronto-para-retirada', 'label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-        'em-andamento'         => ['status' => 'em-andamento',         'label' => 'Em andamento',         'class' => 'em-andamento'],
+        'em-andamento'         => ['status' => 'em-andamento',         'label' => $labelAndamento,        'class' => 'em-andamento'],
         'renovacao-solicitada' => ['status' => 'renovacao-solicitada', 'label' => 'Renovação solicitada', 'class' => 'pronto-para-retirada'],
         'em-atraso'            => ['status' => 'em-atraso',            'label' => 'Em atraso',            'class' => 'cancelado'],
         'negado'               => ['status' => 'negado',               'label' => 'Negado',               'class' => 'cancelado'],
         'cancelado'            => ['status' => 'cancelado',            'label' => 'Cancelado',            'class' => 'cancelado'],
-        'finalizado'           => ['status' => 'finalizado',           'label' => 'Finalizado',           'class' => 'finalizado'],
+        'finalizado'           => ['status' => 'finalizado',           'label' => 'Devolvido',             'class' => 'finalizado'],
+        'devolvido'            => ['status' => 'finalizado',           'label' => 'Devolvido',             'class' => 'finalizado'],
     ];
 
     if (isset($mapa[$raw])) {
@@ -41,6 +49,26 @@ function pedidoStatusInfo(string $status): array
         'label'  => ucfirst(str_replace('-', ' ', $norm)),
         'class'  => 'enviado',
     ];
+}
+
+/**
+ * Indica se um pedido ativo do estudante já passou do prazo previsto de devolução.
+ */
+function pedidoEstaEmAtraso(string $status, ?string $dataDevolucaoPrevista, ?string $hojeIso = null): bool
+{
+    $raw = strtolower(trim($status));
+    if ($raw === 'em-atraso') {
+        return true;
+    }
+    if (!in_array($raw, ['em-andamento', 'renovacao-solicitada'], true)) {
+        return false;
+    }
+    $devPrev = substr(trim((string) ($dataDevolucaoPrevista ?? '')), 0, 10);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $devPrev)) {
+        return false;
+    }
+    $hoje = $hojeIso ?? (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+    return $hoje > $devPrev;
 }
 
 /**
@@ -234,7 +262,7 @@ function pedidoRotuloPapel(?string $papel): string
  *
  * @return list<array{data:string,status:string,status_class:string,status_label:string,descricao:string,ator_nome:string,ator_papel:string,ator_rotulo:string}>
  */
-function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicitante = null): array
+function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicitante = null, string $perfil = 'estudante'): array
 {
     $idPedido = (int) ($pedidoRow['id_pedido'] ?? 0);
     if ($idPedido <= 0) {
@@ -252,7 +280,7 @@ function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicita
         ');
         $stmt->execute(['id_pedido' => $idPedido]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $info = pedidoStatusInfo((string) ($row['status'] ?? 'enviado'));
+            $info = pedidoStatusInfo((string) ($row['status'] ?? 'enviado'), $perfil);
             $atorNome = trim((string) ($row['nome_ator'] ?? ''));
             if ($atorNome === '') {
                 $atorNome = trim((string) ($row['usuario_nome'] ?? ''));
@@ -352,7 +380,7 @@ function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicita
                     continue;
                 }
 
-                $infoEv = pedidoStatusInfo($stEvento);
+                $infoEv = pedidoStatusInfo($stEvento, $perfil);
                 $statusVistos[$infoEv['status']] = true;
                 $entradas[] = [
                     'data' => pedidoFormatarDataHistorico((string) ($n['criado_em'] ?? '')),
@@ -371,7 +399,7 @@ function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicita
     $statusAtual = pedidoNormalizarStatus((string) ($pedidoRow['status_pedido'] ?? 'enviado'));
     if (!empty($pedidoRow['retirada_registrada_em']) || !empty($pedidoRow['data_retirada_real'])) {
         if (!isset($statusVistos['em-andamento'])) {
-            $infoAnd = pedidoStatusInfo('em-andamento');
+            $infoAnd = pedidoStatusInfo('em-andamento', $perfil);
             $statusVistos['em-andamento'] = true;
             $entradas[] = [
                 'data' => pedidoFormatarDataHistorico((string) ($pedidoRow['retirada_registrada_em'] ?? $pedidoRow['data_retirada_real'] ?? '')),
@@ -387,7 +415,7 @@ function listarHistoricoPedido(PDO $pdo, array $pedidoRow, ?string $nomeSolicita
     }
 
     if (!isset($statusVistos[$statusAtual])) {
-        $infoAtual = pedidoStatusInfo($statusAtual);
+        $infoAtual = pedidoStatusInfo($statusAtual, $perfil);
         $descFallback = match ($statusAtual) {
             'em-separacao' => 'Pedido aprovado e em separação pelo laboratório.',
             'pronto-para-retirada' => 'Material separado e pronto para retirada no laboratório.',
