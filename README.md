@@ -1,304 +1,145 @@
-# C.I.R.C.U.I.T.O
+<p align="center">
+  <img src="assets/circuito.svg" alt="C.I.R.C.U.I.T.O." width="72">
+</p>
 
-**Controle Integrado de Registro e Catálogo Unificado de Itens Tecnológicos e Operacionais**
+<h1 align="center">C.I.R.C.U.I.T.O.</h1>
 
-Sistema web para gerenciamento de empréstimos de componentes do Laboratório de Hardware do Instituto Federal Farroupilha. Desenvolvido como projeto da Prática Profissional Integrada (PPI) — 2025.
+<p align="center">
+  <strong>Controle Integrado de Registro e Catálogo Unificado de Itens Tecnológicos e Operacionais</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/emanuelz-martins/C.I.R.C.U.I.T.O/actions/workflows/deploy.yml"><img src="https://github.com/emanuelz-martins/C.I.R.C.U.I.T.O/actions/workflows/deploy.yml/badge.svg" alt="Deploy Alwaysdata"></a>
+  <a href="https://circuito.alwaysdata.net"><img src="https://img.shields.io/badge/Alwaysdata-Online-22c55e?style=flat" alt="Alwaysdata Online"></a>
+  <a href="https://www.php.net/"><img src="https://img.shields.io/badge/PHP-8.0%2B-4f5b93?style=flat" alt="PHP 8.0+"></a>
+  <a href="src/database/seeds/schema.sql"><img src="https://img.shields.io/badge/MySQL-InnoDB-00758f?style=flat" alt="MySQL InnoDB"></a>
+  <a href="https://github.com/emanuelz-martins/C.I.R.C.U.I.T.O/tree/local"><img src="https://img.shields.io/badge/branch-local-16a34a?style=flat" alt="Branch local"></a>
+  <a href="https://github.com/emanuelz-martins/C.I.R.C.U.I.T.O/issues"><img src="https://img.shields.io/github/issues/emanuelz-martins/C.I.R.C.U.I.T.O?color=22c55e" alt="Issues"></a>
+</p>
+
+<p align="center">
+  <img src="assets/painel-estudante.png" alt="Painel inicial do estudante no C.I.R.C.U.I.T.O." width="100%">
+</p>
 
 ---
 
-## Perfis e permissões
+## Perfis de Usuário & Autenticação
 
-O administrador pode atribuir os perfis Aluno, Laboratorista e Administrador na
-tela **Gerenciar perfis de acesso**. Novas contas começam como alunos e o login
-preserva o perfil definido. Consulte [o guia de perfis](docs/PERFIS_ACESSO.md)
-para uso, migração do banco existente e validação no XAMPP.
+| Perfil | Acesso |
+|---|---|
+| **Estudante** | Catálogo, carrinho, agendamento e acompanhamento de pedidos, renovação, perfil, notificações |
+| **Laboratorista** | Atendimento e posse de pedidos, devoluções, estoque, cadastro de itens e categorias, relatórios, avisos |
+| **Administrador** | Gestão de perfis e contas, bloqueio/banimento, avisos fixados, relatórios recebidos e gerenciais, visualização de painéis |
 
----
-
-## Regras de Atendimento de Pedidos (Laboratorista)
-
-Para consultar somente as regras de posse/liberação de pedidos (fluxo Sim/Não, bloqueio entre laboratoristas e modo aberto após liberar), veja:
-
-- [`README_REGRAS_PEDIDOS_LAB.md`](README_REGRAS_PEDIDOS_LAB.md)
+| Método | Validação | Perfil aplicado |
+|---|---|---|
+| **Google** | ID token RS256 assinado pelo Google; domínio e formato do e-mail institucional IFFar validados no servidor | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
+| **SIGAA** | Serviço institucional do IFFar (`tipo=S`) com confirmação obrigatória de nome e e-mail no primeiro acesso | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
+| **Local** | Login e senha com hash (`password_verify`) armazenados no banco local | Mantém o perfil salvo no banco |
 
 ---
 
 ## Estrutura do Projeto
 
-```
+```text
 C.I.R.C.U.I.T.O/
-├── public/                             # Webroot — único diretório exposto ao servidor
-│   ├── index.php                       # Entry point / catálogo público
-│   ├── login.php                       # Página de login
-│   ├── logout.php                      # Encerramento de sessão
-│   └── assets/
-│       ├── css/
-│       │   ├── style.css               # Estilos gerais
-│       │   └── dark-mode.css           # Estilos do modo escuro
-│       ├── js/
-│       │   └── main.js                 # Scripts gerais
-│       └── img/
-│           └── componentes/            # Imagens dos componentes do catálogo
-│
+├── .github/
+│   └── workflows/
+│       └── deploy.yml                # Deploy automático para Alwaysdata (somente branch main)
+├── assets/                           # Imagens institucionais e capturas usadas no repositório/README
+│   ├── circuito.svg
+│   └── painel-estudante.png
+├── docs/                             # Documentações, guias de configuração e regras de negócio
+│   ├── ATUALIZACAO_PHPMYADMIN.md
+│   ├── EMAIL_CONTA.md
+│   ├── LOGIN_GOOGLE.md
+│   ├── PAINEL_LABORATORISTA.md
+│   ├── PERFIS_ACESSO.md
+│   ├── REGRAS_IMAGENS.md
+│   └── REGRAS_PEDIDOS_LAB.md
+├── public/                           # Webroot servido pelo Apache / PHP
+│   ├── index.php                     # Catálogo e painel principal do estudante
+│   ├── login.php                     # Login (Google institucional, SIGAA e Local)
+│   ├── google_login.php              # Endpoint de autenticação Google
+│   ├── conta_email.php               # Confirmação e troca de e-mail por código
+│   ├── perfil.php                    # Perfil pessoal, tema claro/escuro e recorte de avatar
+│   ├── logout.php                    # Encerramento de sessão
+│   ├── api/                          # Endpoints JSON (carrinho, notificações, perfil, pedidos, e-mail)
+│   ├── assets/
+│   │   ├── css/                      # Tema claro/escuro, calendário, recorte de foto e relatórios
+│   │   ├── img/
+│   │   │   ├── componentes/          # Uploads de fotos dos componentes (ignorado no Git)
+│   │   │   ├── perfil/               # Uploads recortados de fotos de perfil (ignorado no Git)
+│   │   │   └── sempre/               # Ícones, fundos e assets fixos da interface e dos e-mails
+│   │   └── js/                       # Scripts de tema, calendário, notificações, Google e recorte
+│   ├── includes/                     # Auth guard, cabeçalho, menus, pré-bloqueio e modais compartilhados
+│   ├── pages_aluno/                  # Carrinho, item, meus pedidos, arquivados, detalhe e notificações
+│   ├── pages_laboratorista/          # Dashboard, atendimento de pedidos, catálogo, usuários e relatórios
+│   └── pages_admin/                  # Dashboard, perfis, controle de contas, dados gerais e relatórios
 ├── src/
-│   ├── config/
-│   │   ├── app.php                     # Configurações gerais da aplicação
-│   │   ├── database.php                # Configurações do banco de dados
-│   │   └── sigaa.php                   # Autenticação pelo serviço institucional
-│   │
-│   ├── controllers/
-│   │   ├── AuthController.php          # Login, logout e autenticação
-│   │   ├── CatalogoController.php      # Catálogo público, busca, detalhe do item
-│   │   ├── CarrinhoController.php      # Adicionar, remover e enviar pedido
-│   │   ├── PedidoController.php        # Listagem, detalhe, renovação e cancelamento
-│   │   ├── ComponenteController.php    # CRUD de componentes (laboratorista)
-│   │   ├── CategoriaController.php     # CRUD de categorias (laboratorista)
-│   │   ├── UsuarioController.php       # Gerenciamento de usuários (admin)
-│   │   ├── NotificacaoController.php   # Listagem e leitura de notificações
-│   │   ├── RelatorioController.php     # Geração de relatórios (admin/laboratorista)
-│   │   └── OcorrenciaController.php    # Registro de danos e perdas
-│   │
-│   ├── models/                         # Espelho das tabelas do banco de dados
-│   │   ├── Usuario.php
-│   │   ├── Componente.php
-│   │   ├── Categoria.php
-│   │   ├── Pedido.php
-│   │   ├── BemPedido.php               # Itens de um pedido
-│   │   ├── Ocorrencia.php              # Danos, perdas e inutilizações
-│   │   ├── Renovacao.php               # Solicitações de renovação de empréstimo
-│   │   ├── Notificacao.php
-│   │   ├── LogAuditoria.php            # Registro de ações do sistema
-│   │   ├── MovimentacaoEstoque.php     # Histórico de entradas/saídas do estoque
-│   │   ├── TermoUso.php                # Versões dos termos de uso
-│   │   └── TermoAceito.php             # Aceites dos termos por usuário
-│   │
-│   ├── views/
-│   │   ├── layouts/                    # Componentes reutilizáveis de layout
-│   │   │   ├── header.php
-│   │   │   ├── footer.php
-│   │   │   ├── nav_estudante.php
-│   │   │   ├── nav_laboratorista.php
-│   │   │   └── nav_admin.php
-│   │   │
-│   │   ├── auth/
-│   │   │   └── login.php               # Tela de login
-│   │   │
-│   │   ├── catalogo/                   # Telas públicas (sem autenticação)
-│   │   │   ├── index.php               # Home / catálogo de componentes
-│   │   │   ├── busca.php               # Resultados de pesquisa
-│   │   │   └── item.php                # Detalhamento do item
-│   │   │
-│   │   ├── estudante/
-│   │   │   ├── home.php                # Home do estudante + termos de uso
-│   │   │   ├── carrinho.php            # Carrinho de reserva
-│   │   │   ├── pedidos.php             # Histórico de pedidos
-│   │   │   ├── pedido.php              # Detalhamento e acompanhamento do pedido
-│   │   │   ├── perfil.php              # Perfil do usuário
-│   │   │   └── notificacoes.php        # Central de notificações
-│   │   │
-│   │   ├── laboratorista/
-│   │   │   ├── home.php                # Dashboard do laboratorista
-│   │   │   ├── pedidos.php             # Gerenciamento de pedidos
-│   │   │   ├── pedido.php              # Aprovação, devolução e renovação
-│   │   │   ├── itens/
-│   │   │   │   ├── index.php           # Gerenciar itens do catálogo
-│   │   │   │   └── form.php            # Cadastrar / editar item
-│   │   │   └── categorias/
-│   │   │       ├── index.php           # Gerenciar categorias
-│   │   │       └── form.php            # Cadastrar / editar categoria
-│   │   │
-│   │   └── admin/
-│   │       ├── home.php                # Dashboard do administrador
-│   │       ├── usuarios/
-│   │       │   ├── index.php           # Listagem de usuários
-│   │       │   └── detalhe.php         # Detalhamento e bloqueio de usuário
-│   │       └── relatorios/
-│   │           ├── index.php           # Seleção de relatórios
-│   │           └── emprestimos.php     # Relatório de empréstimos
-│   │
-│   ├── middleware/
-│   │   ├── AuthMiddleware.php          # Verifica se o usuário está autenticado
-│   │   └── RoleMiddleware.php          # Verifica o perfil de acesso (estudante/laboratorista/admin)
-│   │
-│   └── helpers/
-│       ├── Session.php                 # Gerenciamento de sessão
-│       └── Email.php                   # Envio de notificações por e-mail
-│
-├── database/
-│   ├── migrations/
-│   │   └── create_tables.sql           # Script de criação das tabelas
-│   └── seeds/
-│       └── seed_data.sql               # Dados iniciais para desenvolvimento
-│
-├── storage/
-│   └── uploads/
-│       └── componentes/                # Imagens enviadas via upload
-│
-├── .env.example                        # Modelo de variáveis de ambiente
-├── .htaccess                           # Regras de reescrita de URL (Apache)
-└── composer.json                       # Dependências PHP
+│   ├── config/                       # Conexão PDO, carregamento de .env e autenticação SIGAA
+│   ├── controllers/                  # Controlador de geração, visualização e exportação de relatórios
+│   ├── database/
+│   │   ├── migrations/               # Migrações SQL incrementais e idempotentes
+│   │   ├── seeds/schema.sql          # Schema consolidado completo (21 tabelas)
+│   │   └── README.md
+│   ├── services/                     # Serviços de e-mail, Google, foto de perfil, histórico, notificações, relatórios e usuários
+│   ├── vendor/                       # Bibliotecas embutidas (PHPMailer, FPDF, firebase/php-jwt)
+│   └── views/                        # Views compartilhadas de relatórios e rodapé administrativo
+├── tests/                            # Testes automatizados de integração local (XAMPP)
+├── .env.example                      # Modelo de variáveis de ambiente
+└── README.md
 ```
 
 ---
 
-## Perfis de Usuário
-
-| Perfil | Acesso |
-|---|---|
-| **Estudante** | Catálogo, carrinho, pedidos, perfil, notificações |
-| **Laboratorista** | Pedidos, itens, categorias, devoluções, ocorrências |
-| **Administrador** | Usuários, relatórios, termos de uso, notificações |
-
-## Autenticação
-
-O login oferece Google institucional, SIGAA e modo de teste local. A senha institucional é enviada apenas ao serviço do IFFar para validação e não é salva no banco local.
-
-| Método | Validação | Perfil aplicado |
-|---|---|---|
-| **Google** | Identidade assinada pelo Google; domínio e formato do e-mail institucional verificados no servidor | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
-| **SIGAA** | Serviço institucional, com `tipo=S` | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
-| **Teste** | Login e senha com hash no banco local | Mantém o perfil salvo no banco |
-
-No acesso SIGAA, se o CPF ainda não existir no banco, o sistema cria a conta local como estudante. Apenas o administrador altera o perfil de acesso.
-
-No primeiro acesso SIGAA, o aluno confirma seu nome e um e-mail antes de acessar
-o painel. Matrícula, foto e descrição são opcionais. A troca posterior de e-mail
-exige nova autenticação e código. Veja [a configuração SMTP e o SQL separado](docs/EMAIL_CONTA.md).
-
-O CPF usado pelo SIGAA permanece no campo `login`, no formato `000.000.000-00`.
-Não há uma coluna `cpf`. Esse nome de campo não anonimiza o identificador.
-Contas Google não pedem CPF: usam a identidade estável da conta Google e salvam
-nome, e-mail e URL da foto. Consulte [a configuração e migração Google](docs/LOGIN_GOOGLE.md).
-
-Configure a URL do serviço no `.env` (o valor padrão já aponta para o serviço do IFFar):
-
-```dotenv
-IFFAR_AUTH_URL=https://www3.fw.iffarroupilha.edu.br/auth/index.php
-```
-
----
-
-## Tecnologias
-
-- **Backend:** PHP (MVC)
-- **Banco de dados:** MySQL
-- **Autenticação:** Google institucional, SIGAA e modo de teste local
-- **Frontend:** HTML, CSS, JavaScript
-
----
-
-## Como rodar local (XAMPP)
-
-### 1) Pré-requisitos
-
-- Git instalado
-- XAMPP instalado (Apache + MySQL)
-- PHP 8.0+ recomendado
-
-### 2) Clonar o projeto
+## Como rodar local
 
 ```bash
-git clone git@github.com:emanueca/C.I.R.C.U.I.T.O.git
+git clone -b local --single-branch https://github.com/emanuelz-martins/C.I.R.C.U.I.T.O.git
 cd C.I.R.C.U.I.T.O
+python scripts/requirements.py
 ```
-
-### 3) Colocar a pasta no diretório do XAMPP
-
-- Linux (XAMPP): copie para `htdocs` (ex.: `/opt/lampp/htdocs/C.I.R.C.U.I.T.O`)
-- Windows (XAMPP): copie para `C:\xampp\htdocs\C.I.R.C.U.I.T.O`
-
-### 4) Subir Apache e MySQL
-
-- Abra o XAMPP Control Panel
-- Inicie **Apache** e **MySQL**
-
-### 5) Criar banco e importar schema (phpMyAdmin)
-
-1. Abra o phpMyAdmin
-2. Crie o banco `circuito`
-3. Vá em **Importar**
-4. Selecione o arquivo `src/database/seeds/schema.sql`
-5. Execute a importação
-
-O `schema.sql` já reúne as alterações de perfis, bloqueios, fixações e Google.
-Também pode ser executado em uma instalação anterior: acrescenta as colunas
-faltantes sem recadastrar usuários ou substituir logins. Faça uma cópia do banco
-antes de atualizar o servidor e execute o SQL antes de publicar o código.
-
-### 6) Configurar variáveis locais
-
-No projeto, crie o arquivo local `.env` a partir do modelo `.env.example`:
-
-```bash
-cp .env.example .env
-```
-
-> Se você anotou `ssh.example`, no projeto atual o arquivo correto é `.env.example` e o arquivo final deve ser `.env`.
-
-Depois, edite o `.env` com dados locais (XAMPP):
-
-```dotenv
-APP_ENV=local
-APP_DEBUG=true
-APP_URL=http://localhost/C.I.R.C.U.I.T.O/public
-
-DB_CONNECTION=mysql
-DB_PROFILE=xampp
-DB_HOST=127.0.0.1
-DB_PORT=3307
-DB_DATABASE=circuito
-DB_USERNAME=root
-DB_PASSWORD=
-```
-
-Neste XAMPP a porta é `3307`; ajuste para a porta usada por cada desenvolvedor.
-O `.env.example` inclui o ID público Google deste projeto e orientações para o
-Alwaysdata. Senhas reais ficam somente no `.env` de cada ambiente, que não é
-versionado. Copiar o exemplo não substitui a configuração do `.env` do servidor.
-
-### 7) Acessar no navegador
-
-- URL: `http://localhost/C.I.R.C.U.I.T.O/public/login.php`
-
-Se aparecer erro de conexão, revise primeiro os campos `DB_HOST`, `DB_DATABASE`, `DB_USERNAME` e `DB_PASSWORD` no `.env`.
 
 ---
 
 ## Banco de Dados
 
-**Atualização de um site existente:** antes de publicar este código, importe no
-phpMyAdmin o arquivo único [`20261018_atualizacao_completa.sql`](src/database/migrations/20261018_atualizacao_completa.sql).
-Veja o [passo a passo](docs/ATUALIZACAO_PHPMYADMIN.md). O deploy não executa as migrações.
+| Tabela | Principais campos | Como funciona |
+|---|---|---|
+| `Usuario` | `id_user`, `nome`, `login`, `hash_senha`, `tipo_perfil`, `email`, `email_verificado_em`, `google_sub`, `forma_login`, `foto_perfil`, `bloqueado`, `bloqueio_pedidos` | Centraliza contas de estudantes, laboratoristas e administradores, credenciais locais, vínculo Google/SIGAA, perfil, avatar recortado e estados de bloqueio/banimento. |
+| `Email_Verificacao` | `id_user`, `desafio`, `sessao_hash`, `email_novo`, `codigo_hash`, `expira_em`, `tentativas` | Armazena o desafio ativo de confirmação/troca de e-mail com código de 6 dígitos em hash HMAC, validade de 10 minutos e limite de 5 tentativas. |
+| `Email_Limite` | `chave`, `janela`, `usos`, `atualizado_em` | Controla rate limiting persistente por usuário e por IP para envio e validação de códigos de e-mail, sobrevivendo a troca de sessão. |
+| `Categoria` | `id_cat`, `nome` | Agrupa os componentes do laboratório em seções exibidas no catálogo e nos filtros de relatórios. |
+| `Componente` | `id_comp`, `id_cat`, `nome`, `descricao`, `imagem_url`, `qtd_disponivel`, `qtd_max_user`, `qtd_minima`, `status_atual` | Cadastro dos itens emprestáveis, com controle de saldo em estoque, limite máximo por estudante, alerta de estoque mínimo e disponibilidade. |
+| `Movimentacao_Estoque` | `id_mov`, `id_comp`, `id_user`, `tipo`, `quantidade`, `data_hora`, `motivo` | Registra o histórico de entradas, saídas e ajustes manuais de quantidade dos componentes do laboratório. |
+| `Pedido` | `id_pedido`, `id_user`, `id_laboratorista_responsavel`, `nome_laboratorista_responsavel`, `fluxo_livre_laboratoristas`, `status`, `data_criacao`, `data_atualizacao`, `data_retirada_prevista`, `data_devolucao_prevista`, `data_retirada_real`, `data_devolucao_real` | Representa cada solicitação de empréstimo, datas previstas e efetivas, posse do atendimento pelo laboratorista e máquina de estados (`enviado` até `finalizado`/`negado`/`cancelado`). |
+| `Item_Pedido` | `id_item`, `id_pedido`, `id_comp`, `qtd_solicitada`, `qtd_aprovada`, `estado_devolucao` | Relaciona os componentes e quantidades solicitadas/aprovadas dentro de cada pedido e o estado na devolução. |
+| `Pedido_Historico` | `id_historico`, `id_pedido`, `status`, `descricao`, `id_ator`, `nome_ator`, `papel_ator`, `criado_em` | Mantém a linha do tempo cronológica de cada pedido, registrando data/hora, o que aconteceu e qual laboratorista/usuário executou cada etapa. |
+| `Renovacao` | `id_renovacao`, `id_pedido`, `nova_data`, `prazo_opcao`, `data_solicitada`, `justificativa`, `status`, `motivo` | Controla pedidos de prorrogação de prazo solicitados pelo estudante durante empréstimos em andamento e a aprovação ou negação pelo laboratorista. |
+| `Ocorrencia` | `id_ocorrencia`, `id_item`, `tipo`, `descricao`, `custo_reposicao` | Registra avarias, perdas ou inutilizações associadas a itens emprestados em um pedido. |
+| `Pedido_Atraso_Nota` | `id_nota`, `id_pedido`, `id_user`, `id_laboratorista`, `status`, `obrigatoria`, `created_at` | Vincula alertas e acompanhamento de atraso a pedidos vencidos, alimentando o pré-bloqueio automático do estudante. |
+| `Pedido_Atraso_Mensagem` | `id_msg`, `id_nota`, `autor_tipo`, `mensagem`, `created_at` | Guarda registros históricos de mensagens trocadas em notas de atraso de pedidos. |
+| `Notificacao` | `id_not`, `id_user`, `id_pedido`, `titulo`, `mensagem`, `tipo`, `humor`, `lida`, `data` | Armazena avisos manuais (`aviso`/`aviso_adm`) e alertas automáticos de pedidos, marcados como lidos automaticamente ao visualizar a aba correspondente. |
+| `Aviso_Usuario_Fixado` | `id_admin`, `posicao`, `id_user` | Permite a cada administrador fixar até 3 usuários no topo da tela de avisos de forma individual. |
+| `Relatorio` | `id_relatorio`, `id_autor`, `nome_autor`, `tipo`, `chave_geracao`, `filtros_json`, `conteudo_json`, `total_registros`, `criado_em`, `enviado_em`, `lido` | Salva snapshots imutáveis de relatórios (`estoque`, `emprestimos`, `gerencial`) para consulta no histórico, exportação em PDF/CSV, envio ao admin e controle de leitura. |
+| `Relatorio_Pedido` | `id_relatorio`, `id_pedido` | Tabela associativa que vincula os pedidos incluídos em cada relatório gerado ou enviado ao administrador. |
+| `Log_Auditoria` | `id_log`, `id_user`, `origem_ip`, `acao`, `tabela_afetada`, `detalhes_json`, `data_hora` | Registra trilha de auditoria de ações sensíveis (login, confirmação de e-mail, emissão/exportação de relatórios e operações administrativas). |
+| `Turma` | `id_turma`, `nome`, `descricao` | Mantém as categorias de turmas cadastradas pelo administrador para organização dos estudantes. |
+| `Termo_Uso` | `id_termo`, `versao`, `texto_completo`, `data_publicacao` | Versiona os termos de uso do sistema de empréstimos. |
+| `Termo_Aceito` | `id_aceite`, `id_user`, `id_termo`, `data_aceite`, `ip_usuario` | Registra a comprovação de aceite dos termos de uso por usuário, data e IP. |
 
-O modelo físico completo está em [`src/database/seeds/schema.sql`](src/database/seeds/schema.sql).
+---
 
-### Tabelas
+## Regras Básicas do Programa
 
-| Tabela | Descrição |
+| Documento | Assunto |
 |---|---|
-| `Categoria` | Categorias dos componentes do catálogo |
-| `Componente` | Itens disponíveis para empréstimo |
-| `Movimentacao_Estoque` | Histórico de entradas e saídas de estoque |
-| `Usuario` | Usuários do sistema (estudante, laboratorista, admin) |
-| `Termo_Uso` | Versões dos termos de uso do sistema |
-| `Termo_Aceito` | Registro de aceite dos termos por usuário |
-| `Log_Auditoria` | Log de ações realizadas no sistema |
-| `Notificacao` | Notificações enviadas aos usuários (`tipo`: `automatica` = sistema, `aviso` = laboratorista) |
-| `Pedido` | Pedidos de empréstimo realizados |
-| `Item_Pedido` | Itens individuais de cada pedido |
-| `Ocorrencia` | Registros de danos, perdas ou inutilizações |
-| `Renovacao` | Solicitações de renovação de prazo de devolução |
-
-### Como aplicar o schema
-
-```bash
-mysql -u root -p circuito < src/database/seeds/schema.sql
-```
-
-> Certifique-se de que o banco `circuito` existe antes de executar o comando, ou adicione `CREATE DATABASE IF NOT EXISTS circuito; USE circuito;` no início do arquivo.
-
-### Migrações aplicadas
-
-| Migração | Descrição |
-|---|---|
-| `ALTER TABLE Notificacao ADD COLUMN tipo` | Separa notificações automáticas do sistema (`automatica`) de avisos diretos do laboratorista (`aviso`) |
+| [`docs/REGRAS_PEDIDOS_LAB.md`](docs/REGRAS_PEDIDOS_LAB.md) | Posse de atendimento de pedidos pelo laboratorista (fluxo Sim/Não, bloqueio entre laboratoristas e liberação para modo aberto) |
+| [`docs/PAINEL_LABORATORISTA.md`](docs/PAINEL_LABORATORISTA.md) | Máquina de estados dos pedidos, gestão de catálogo, cadastro de itens, bloqueio de usuários e tipos de notificações |
+| [`docs/PERFIS_ACESSO.md`](docs/PERFIS_ACESSO.md) | Gestão de perfis (Aluno, Laboratorista, Administrador), filtros de bloqueados/banidos e fixação de usuários em avisos |
+| [`docs/LOGIN_GOOGLE.md`](docs/LOGIN_GOOGLE.md) | Regras de domínios institucionais do IFFar, validação RS256 no servidor e configuração do Google Identity Services |
+| [`docs/EMAIL_CONTA.md`](docs/EMAIL_CONTA.md) | Obrigatoriedade de nome e confirmação de e-mail no primeiro acesso SIGAA, troca de e-mail por código e configuração SMTP |
+| [`docs/REGRAS_IMAGENS.md`](docs/REGRAS_IMAGENS.md) | Diretórios, validação de formato/tamanho e substituição de fotos de perfil e imagens de componentes |
+| [`docs/ATUALIZACAO_PHPMYADMIN.md`](docs/ATUALIZACAO_PHPMYADMIN.md) | Procedimento seguro de backup e importação do `schema.sql` no phpMyAdmin antes de publicar alterações |
+| [`src/database/README.md`](src/database/README.md) | Referência rápida do modelo físico MySQL e importação do schema |
