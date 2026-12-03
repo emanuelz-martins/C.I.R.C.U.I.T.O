@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_historico.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 
 $hojeCalendario = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
@@ -220,6 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             }
         }
 
+        garantirTabelaPedidoHistorico($pdo);
         $pdo->beginTransaction();
 
         $nextNumero = null;
@@ -318,6 +320,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
                 'qtd' => (int) $item['quantidade'],
             ]);
         }
+
+        $descEnvio = 'Pedido enviado para análise do laboratório.';
+        if ($retiradaPrevista !== null && $dataDevolucaoPrevista !== null) {
+            $descEnvio .= ' Retirada solicitada em ' . date('d/m/Y', strtotime($retiradaPrevista))
+                . ' e devolução até ' . date('d/m/Y', strtotime($dataDevolucaoPrevista)) . '.';
+        } elseif ($dataDevolucaoPrevista !== null) {
+            $descEnvio .= ' Devolução prevista até ' . date('d/m/Y', strtotime($dataDevolucaoPrevista)) . '.';
+        }
+        registrarHistoricoPedido(
+            $pdo,
+            $id_pedido,
+            'enviado',
+            $descEnvio,
+            $id_usuario,
+            (string) ($_SESSION['auth_user']['nome'] ?? ''),
+            (string) ($_SESSION['auth_user']['perfil'] ?? 'estudante')
+        );
 
         $pdo->commit();
 

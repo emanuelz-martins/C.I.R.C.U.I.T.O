@@ -5,6 +5,7 @@ require_once __DIR__ . '/includes/perfil_pessoal.php';
 $csrfPerfil = tokenPerfilPessoal();
 
 require_once __DIR__ . '/../src/config/database.php';
+require_once __DIR__ . '/../src/services/pedidos_historico.php';
 require_once __DIR__ . '/includes/pre_bloqueio_aluno.php';
 
 $page_title = 'Perfil';
@@ -112,34 +113,27 @@ try {
                 ");
                 $stmt->execute(['id_user' => $id_usuario]);
                 $pedidosDb = $stmt->fetchAll();
-
-                $labelMap = [
-                    'pendente' => 'Enviado',
-                    'enviado' => 'Enviado',
-                    'em-separacao' => 'Em separação',
-                    'pronto-para-retirada' => 'Pronto para retirada',
-                    'em-andamento' => 'Em andamento',
-                    'em-atraso' => 'Em atraso',
-                    'renovacao-solicitada' => 'Renovação solicitada',
-                    'finalizado' => 'Finalizado',
-                    'negado' => 'Cancelado',
-                    'cancelado' => 'Cancelado',
-                ];
+                $itensPorPedido = !empty($pedidosDb)
+                    ? pedidoResumoItensLote($pdo, array_column($pedidosDb, 'id_pedido'))
+                    : [];
 
                 foreach ($pedidosDb as $row) {
+                    $idPed = (int) $row['id_pedido'];
                     $status = (string) ($row['status_pedido'] ?? 'pendente');
-                    $statusClass = in_array($status, ['em-andamento', 'finalizado', 'cancelado'], true)
-                        ? $status
-                        : ($status === 'negado' ? 'cancelado' : 'em-andamento');
+                    $statusInfo = pedidoStatusInfo($status);
+                    $resumoPed = $itensPorPedido[$idPed] ?? null;
 
                     $pedidos[] = [
-                        'id_pedido' => (int) $row['id_pedido'],
+                        'id_pedido' => $idPed,
                         'numero' => $row['numero_pedido'] ?? $row['id_pedido'],
                         'numero_pedido' => $row['numero_pedido'] ?? $row['id_pedido'],
+                        'titulo_item' => $resumoPed['titulo'] ?? '',
+                        'extras_item' => $resumoPed['extras'] ?? '',
+                        'resumo_itens' => $resumoPed['resumo_completo'] ?? '',
                         'ultima_atualizacao' => $row['ultima_atualizacao'] ?? '—',
-                        'status' => $statusClass,
+                        'status' => $statusInfo['class'],
                         'status_pedido' => $status,
-                        'status_label' => $labelMap[$status] ?? ucfirst(str_replace('-', ' ', $status)),
+                        'status_label' => $statusInfo['label'],
                     ];
                 }
             }
@@ -405,13 +399,33 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
 
         .order-info {
             flex: 1;
+            min-width: 0;
+        }
+
+        .order-title-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 5px;
         }
 
         .order-number {
-            font-size: 1rem;
+            font-size: 1.02rem;
             font-weight: 700;
             color: var(--texto-principal);
-            margin-bottom: 4px;
+            overflow-wrap: anywhere;
+        }
+
+        .order-code-tag {
+            padding: 2px 9px;
+            border-radius: 999px;
+            background-color: var(--bg-controle);
+            border: 1px solid var(--borda-controle);
+            color: var(--texto-secundario);
+            font-size: 0.74rem;
+            font-weight: 700;
+            white-space: nowrap;
         }
 
         .order-date {
@@ -423,15 +437,32 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             display: flex;
             align-items: center;
             gap: 12px;
+            flex-shrink: 0;
         }
 
         .status-badge {
-            padding: 8px 24px;
+            padding: 8px 18px;
             border-radius: 8px;
-            font-size: 0.9rem;
-            font-weight: 600;
+            font-size: 0.82rem;
+            font-weight: 700;
             cursor: default;
             white-space: nowrap;
+        }
+
+        .status-badge.enviado {
+            background-color: var(--status-enviado-bg);
+            color: var(--status-enviado-texto);
+        }
+
+        .status-badge.em-separacao {
+            background-color: var(--status-separacao-bg);
+            color: var(--status-separacao-texto);
+        }
+
+        .status-badge.pronto-para-retirada,
+        .status-badge.renovacao-solicitada {
+            background-color: var(--status-pronto-bg);
+            color: var(--status-pronto-texto);
         }
 
         .status-badge.em-andamento {
@@ -444,7 +475,9 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             color: var(--status-finalizado-texto);
         }
 
-        .status-badge.cancelado {
+        .status-badge.cancelado,
+        .status-badge.negado,
+        .status-badge.em-atraso {
             background-color: var(--status-cancelado-bg);
             color: var(--status-cancelado-texto);
         }
@@ -644,10 +677,25 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     </div>
     <?php else: ?>
     <div class="orders-list">
-        <?php foreach ($pedidos as $pedido): ?>
+        <?php foreach ($pedidos as $pedido):
+            $numPed = sprintf('%03d', (int) ($pedido['numero'] ?? $pedido['numero_pedido'] ?? 0));
+            $tituloPed = trim((string) ($pedido['titulo_item'] ?? '')) !== ''
+                ? (string) $pedido['titulo_item']
+                : ('Pedido #' . $numPed);
+            $extrasPed = trim((string) ($pedido['extras_item'] ?? ''));
+            $resumoPed = trim((string) ($pedido['resumo_itens'] ?? '')) !== ''
+                ? (string) $pedido['resumo_itens']
+                : $tituloPed;
+        ?>
         <div class="order-card">
             <div class="order-info">
-                <p class="order-number">Pedido #<?= htmlspecialchars($pedido['numero'] ?? $pedido['numero_pedido'] ?? '') ?></p>
+                <div class="order-title-row">
+                    <p class="order-number" title="<?= htmlspecialchars($resumoPed) ?>"><?= htmlspecialchars($tituloPed) ?></p>
+                    <?php if ($extrasPed !== ''): ?>
+                    <span class="order-code-tag"><?= htmlspecialchars($extrasPed) ?></span>
+                    <?php endif; ?>
+                    <span class="order-code-tag">Pedido #<?= htmlspecialchars($numPed) ?></span>
+                </div>
                 <p class="order-date">Data da última atualização: <?= htmlspecialchars($pedido['ultima_atualizacao'] ?? $pedido['data_ultima_atualizacao'] ?? '') ?></p>
             </div>
             <div class="order-actions">

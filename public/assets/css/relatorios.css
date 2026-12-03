@@ -186,13 +186,15 @@
     font-weight: 650;
     text-align: center;
 }
-.report-badge:is([data-status="pendente"], [data-status="renovacao-solicitada"]) {
-    background: var(--status-pendente-bg); color: var(--status-pendente-texto);
+.report-badge:is([data-status="pendente"], [data-status="enviado"]) {
+    background: var(--status-enviado-bg); color: var(--status-enviado-texto);
 }
 .report-badge:is([data-status="aprovado"], [data-status="em-separacao"]) {
     background: var(--status-separacao-bg); color: var(--status-separacao-texto);
 }
-.report-badge[data-status="pronto-para-retirada"] { background: var(--status-pronto-bg); color: var(--status-pronto-texto); }
+.report-badge:is([data-status="pronto-para-retirada"], [data-status="renovacao-solicitada"]) {
+    background: var(--status-pronto-bg); color: var(--status-pronto-texto);
+}
 .report-badge[data-status="em-andamento"] { background: var(--status-andamento-bg); color: var(--status-andamento-texto); }
 .report-badge:is([data-status="finalizado"], [data-status="devolvido"]) {
     background: var(--status-finalizado-bg); color: var(--status-finalizado-texto);

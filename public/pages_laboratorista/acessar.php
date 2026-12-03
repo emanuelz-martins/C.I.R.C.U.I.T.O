@@ -3,10 +3,12 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_historico.php';
 
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
 $laboratoristaNome = trim((string) ($authUser['nome'] ?? 'Laboratorista'));
+$laboratoristaPapel = trim((string) ($authUser['perfil'] ?? 'laboratorista'));
 $agoraEmprestimo = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
 $hojeEmprestimo = $agoraEmprestimo->format('Y-m-d');
 
@@ -22,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($id_pedido > 0) {
         try {
             $pdo = db();
+            garantirTabelaPedidoHistorico($pdo);
 
             /* Garante colunas de posse do pedido (idempotente) */
             $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS id_laboratorista_responsavel INT NULL');
@@ -259,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $pdo->beginTransaction();
 
-                    $selectLockAssumir = "SELECT {$responsavelIdCol} AS id_resp";
+                    $selectLockAssumir = "SELECT {$responsavelIdCol} AS id_resp, {$statusCol} AS status_atual";
                     if ($fluxoLivreCol !== null) {
                         $selectLockAssumir .= ", {$fluxoLivreCol} AS fluxo_livre";
                     }
@@ -310,6 +313,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $notCols,
                             'feliz'
                         );
+                        registrarHistoricoPedido(
+                            $pdo,
+                            $id_pedido,
+                            (string) ($pedidoLock['status_atual'] ?? 'enviado'),
+                            'Assumiu o atendimento do pedido para análise.',
+                            $laboratoristaId,
+                            $laboratoristaNome,
+                            $laboratoristaPapel
+                        );
                     }
 
                     if ($pdo->inTransaction()) {
@@ -324,7 +336,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $pdo->beginTransaction();
 
-                    $selectLockLiberar = "SELECT {$responsavelIdCol} AS id_resp";
+                    $selectLockLiberar = "SELECT {$responsavelIdCol} AS id_resp, {$statusCol} AS status_atual";
                     if ($fluxoLivreCol !== null) {
                         $selectLockLiberar .= ", {$fluxoLivreCol} AS fluxo_livre";
                     }
@@ -374,6 +386,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('falha_liberar');
                     }
 
+                    registrarHistoricoPedido(
+                        $pdo,
+                        $id_pedido,
+                        (string) ($pedidoLock['status_atual'] ?? 'enviado'),
+                        'Liberou o atendimento do pedido para outros laboratoristas.',
+                        $laboratoristaId,
+                        $laboratoristaNome,
+                        $laboratoristaPapel
+                    );
+
                     if ($pdo->inTransaction()) {
                         $pdo->commit();
                     }
@@ -421,12 +443,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 ->execute(['id_renovacao' => (int) ($ren['id_renovacao'] ?? 0)]);
                         }
 
+                        $msgAprovada = $novaData !== null
+                            ? ('Proposta de extensão aprovada. Nova devolução prevista para ' . date('d/m/Y', strtotime($novaData)) . '.')
+                            : 'Proposta de extensão aprovada.';
+                        registrarHistoricoPedido(
+                            $pdo,
+                            $id_pedido,
+                            'em-andamento',
+                            $msgAprovada,
+                            $laboratoristaId,
+                            $laboratoristaNome,
+                            $laboratoristaPapel
+                        );
+
                         $uid = $getUserId($pdo, $id_pedido);
                         if ($uid) {
-                            $msgAprovada = $novaData !== null
+                            $msgNotifAprovada = $novaData !== null
                                 ? ('Sua proposta de extensão foi aprovada. Nova data sugerida: ' . date('d/m/Y', strtotime($novaData)) . '.')
                                 : 'Sua proposta de extensão foi aprovada.';
-                            $notify($pdo, $id_pedido, $uid, $msgAprovada, 'aprovado', $notCols, 'feliz');
+                            $notify($pdo, $id_pedido, $uid, $msgNotifAprovada, 'aprovado', $notCols, 'feliz');
                         }
                     } else {
                         if (!in_array($statusAtualPedido, ['pendente', 'enviado'], true)) {
@@ -449,6 +484,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 . '. Devolução até ' . date('d/m/Y', strtotime($dataDevolucao))
                                 . '. Aguarde o aviso de que o material está pronto.';
                         }
+                        registrarHistoricoPedido(
+                            $pdo,
+                            $id_pedido,
+                            'em-separacao',
+                            $mensagem,
+                            $laboratoristaId,
+                            $laboratoristaNome,
+                            $laboratoristaPapel
+                        );
                         $notify($pdo, $id_pedido, $uid, $mensagem, 'aprovado', $notCols, 'feliz');
                     }
                     break;
@@ -468,6 +512,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $pdo->prepare('UPDATE Renovacao SET status = "negada", motivo = :motivo WHERE id_renovacao = :id_renovacao')
                                 ->execute(['motivo' => $justificativa, 'id_renovacao' => $idRen]);
                         }
+
+                        registrarHistoricoPedido(
+                            $pdo,
+                            $id_pedido,
+                            'em-andamento',
+                            'Proposta de extensão negada. Justificativa: ' . $justificativa,
+                            $laboratoristaId,
+                            $laboratoristaNome,
+                            $laboratoristaPapel
+                        );
 
                         $uid = $getUserId($pdo, $id_pedido);
                         if ($uid) {
@@ -491,6 +545,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $setStatus($pdo, $id_pedido, 'negado', $statusCol, $updatedCol, $motivoCol, $justificativa);
 
+                        registrarHistoricoPedido(
+                            $pdo,
+                            $id_pedido,
+                            'negado',
+                            'Pedido negado. Justificativa: ' . $justificativa,
+                            $laboratoristaId,
+                            $laboratoristaNome,
+                            $laboratoristaPapel
+                        );
+
                         $uid = $getUserId($pdo, $id_pedido);
                         if ($uid) {
                             $notify($pdo, $id_pedido, $uid,
@@ -513,6 +577,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $mensagem = 'Seu pedido está pronto. Retire a partir de ' . date('d/m/Y', strtotime($retiradaValida))
                             . ' e devolva até ' . date('d/m/Y', strtotime($dataDevolucao)) . '.';
                     }
+                    registrarHistoricoPedido(
+                        $pdo,
+                        $id_pedido,
+                        'pronto-para-retirada',
+                        $mensagem,
+                        $laboratoristaId,
+                        $laboratoristaNome,
+                        $laboratoristaPapel
+                    );
                     $notify($pdo, $id_pedido, $uid, $mensagem, 'pronto-para-retirada', $notCols, 'feliz');
                     break;
 
@@ -531,6 +604,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $datas['retirada_registrada_em'] = $agoraEmprestimo->format('Y-m-d H:i:s');
                     }
                     $setStatus($pdo, $id_pedido, 'em-andamento', $statusCol, $updatedCol, null, null, $datas);
+                    registrarHistoricoPedido(
+                        $pdo,
+                        $id_pedido,
+                        'em-andamento',
+                        'Retirada dos materiais confirmada no laboratório. Empréstimo em andamento.',
+                        $laboratoristaId,
+                        $laboratoristaNome,
+                        $laboratoristaPapel
+                    );
                     break;
 
                 case 'cancelar-expirado':
@@ -540,9 +622,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $ajustarEstoque(false);
                     $setStatus($pdo, $id_pedido, 'cancelado', $statusCol, $updatedCol);
-                    $notify($pdo, $id_pedido, $uid,
-                        'Pedido cancelado. O período terminou antes da retirada. Se ainda precisar dos materiais, envie um novo pedido com outras datas.',
-                        'cancelado', $notCols, 'triste');
+                    $msgCancelado = 'Pedido cancelado. O período terminou antes da retirada. Se ainda precisar dos materiais, envie um novo pedido com outras datas.';
+                    registrarHistoricoPedido(
+                        $pdo,
+                        $id_pedido,
+                        'cancelado',
+                        $msgCancelado,
+                        $laboratoristaId,
+                        $laboratoristaNome,
+                        $laboratoristaPapel
+                    );
+                    $notify($pdo, $id_pedido, $uid, $msgCancelado, 'cancelado', $notCols, 'triste');
                     break;
 
                 case 'finalizar':
@@ -555,9 +645,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $datas['devolucao_registrada_em'] = $agoraEmprestimo->format('Y-m-d H:i:s');
                     }
                     $setStatus($pdo, $id_pedido, 'finalizado', $statusCol, $updatedCol, null, null, $datas);
-                    $notify($pdo, $id_pedido, $uid,
-                        'Devolução registrada! Seu pedido foi finalizado.',
-                        'finalizado', $notCols, 'feliz');
+                    $msgFinalizado = 'Devolução registrada! Seu pedido foi finalizado.';
+                    registrarHistoricoPedido(
+                        $pdo,
+                        $id_pedido,
+                        'finalizado',
+                        $msgFinalizado,
+                        $laboratoristaId,
+                        $laboratoristaNome,
+                        $laboratoristaPapel
+                    );
+                    $notify($pdo, $id_pedido, $uid, $msgFinalizado, 'finalizado', $notCols, 'feliz');
                     break;
             }
             if ($pdo->inTransaction()) {
@@ -1058,14 +1156,16 @@ $status_map = [
         min-width: 110px;
     }
 
-    .status-badge.pendente             { background-color: var(--status-pendente-bg); color: var(--status-pendente-texto); }
+    .status-badge.pendente,
+    .status-badge.enviado              { background-color: var(--status-enviado-bg); color: var(--status-enviado-texto); }
     .status-badge.em-separacao         { background-color: var(--status-separacao-bg); color: var(--status-separacao-texto); }
-    .status-badge.pronto-para-retirada { background-color: var(--status-pronto-bg); color: var(--status-pronto-texto); }
+    .status-badge.pronto-para-retirada,
+    .status-badge.renovacao-solicitada { background-color: var(--status-pronto-bg); color: var(--status-pronto-texto); }
     .status-badge.em-andamento         { background-color: var(--status-andamento-bg); color: var(--status-andamento-texto); }
-    .status-badge.negado               { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
-    .status-badge.cancelado            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
+    .status-badge.negado,
+    .status-badge.cancelado,
+    .status-badge.em-atraso            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
     .status-badge.finalizado           { background-color: var(--status-finalizado-bg); color: var(--status-finalizado-texto); }
-    .status-badge.renovacao-solicitada { background-color: var(--status-pendente-bg); color: var(--status-pendente-texto); }
     .status-badge.em-atendimento-lab   { background-color: var(--status-atendimento-bg); color: var(--status-atendimento-texto); }
 
     /* ── Botão de menu (3 risquinhos) ──────── */

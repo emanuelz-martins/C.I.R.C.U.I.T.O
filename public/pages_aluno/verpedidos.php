@@ -3,11 +3,13 @@ require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_historico.php';
 
 $page_title = 'Meus pedidos';
 require_once '../includes/header.php';
 
 $pedidos = [];
+$itensPorPedido = [];
 $db_ok = false;
 
 try {
@@ -69,6 +71,9 @@ try {
 				");
 				$stmt->execute(['id_user' => $id_usuario]);
 				$pedidos = $stmt->fetchAll();
+				if (!empty($pedidos)) {
+					$itensPorPedido = pedidoResumoItensLote($pdo, array_column($pedidos, 'id_pedido'));
+				}
 			}
 		}
 	}
@@ -142,18 +147,64 @@ $status_map = [
 		background-color: var(--bg-superficie);
 		border: 1px solid var(--borda-padrao);
 		border-radius: 16px;
-		padding: 22px 24px;
+		padding: 20px 24px;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.pedido-card-topo {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.pedido-titulo-wrap {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.pedido-numero {
+		font-size: 1.12rem;
+		font-weight: 700;
+		color: var(--texto-principal);
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+	}
+
+	.pedido-extras {
+		padding: 2px 9px;
+		border-radius: 999px;
+		background-color: var(--bg-controle);
+		border: 1px solid var(--borda-controle);
+		color: var(--texto-secundario);
+		font-size: 0.74rem;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.pedido-codigo {
+		padding: 4px 10px;
+		border-radius: 999px;
+		background-color: var(--bg-controle);
+		border: 1px solid var(--borda-controle);
+		color: var(--texto-secundario);
+		font-size: 0.76rem;
+		font-weight: 700;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+
+	.pedido-card-base {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-	}
-
-	.pedido-numero {
-		font-size: 1.1rem;
-		font-weight: 700;
-		color: var(--texto-principal);
-		margin-bottom: 5px;
+		flex-wrap: wrap;
 	}
 
 	.pedido-meta {
@@ -412,9 +463,14 @@ $status_map = [
 	<?php else: ?>
 	<div class="pedidos-list">
 		<?php foreach ($pedidos as $p):
+			$idPed = (int) $p['id_pedido'];
 			$status = (string) ($p['status_pedido'] ?? 'pendente');
-			$statusInfo = $status_map[$status] ?? ['label' => ucfirst($status), 'class' => 'enviado'];
+			$statusInfo = pedidoStatusInfo($status);
 			$numFmt = sprintf('%03d', (int) ($p['numero_pedido'] ?? 0));
+			$resumoItem = $itensPorPedido[$idPed] ?? null;
+			$tituloPedido = ($resumoItem && $resumoItem['titulo'] !== '') ? $resumoItem['titulo'] : ('Pedido #' . $numFmt);
+			$extrasPedido = $resumoItem['extras'] ?? '';
+			$resumoCompleto = $resumoItem['resumo_completo'] ?? $tituloPedido;
 			$semanasRestantesTxt = 'Semanas restantes para entrega: —';
 			$dataPrevistaRaw = trim((string) ($p['data_devolucao_prevista'] ?? ''));
 			if ($dataPrevistaRaw !== '') {
@@ -434,29 +490,40 @@ $status_map = [
 				}
 			}
 		?>
-		<div class="pedido-card" id="pedido-<?= (int) $p['id_pedido'] ?>">
-			<div>
-				<p class="pedido-numero">Pedido #<?= htmlspecialchars($numFmt) ?></p>
-				<p class="pedido-prazo"><?= htmlspecialchars($semanasRestantesTxt) ?></p>
-				<p class="pedido-atualizacao">Última atualização do pacote: <?= htmlspecialchars($p['data_fmt'] ?? '—') ?></p>
+		<div class="pedido-card" id="pedido-<?= $idPed ?>">
+			<div class="pedido-card-topo">
+				<div class="pedido-titulo-wrap">
+					<p class="pedido-numero" title="<?= htmlspecialchars($resumoCompleto) ?>"><?= htmlspecialchars($tituloPedido) ?></p>
+					<?php if ($extrasPedido !== ''): ?>
+					<span class="pedido-extras"><?= htmlspecialchars($extrasPedido) ?></span>
+					<?php endif; ?>
+				</div>
+				<span class="pedido-codigo">Pedido #<?= htmlspecialchars($numFmt) ?></span>
 			</div>
 
-			<div class="pedido-actions">
-				<span class="status-badge <?= htmlspecialchars($statusInfo['class']) ?>">
-					<?= htmlspecialchars($statusInfo['label']) ?>
-				</span>
-				<a href="./pedido.php?id=<?= (int) $p['id_pedido'] ?>" class="btn-ver">Ver detalhes</a>
-				<button class="btn-arquivar"
-						title="Arquivar pedido"
-						onclick="arquivarPedido(this, <?= (int) $p['id_pedido'] ?>)">
-					<!-- Ícone fichário / caixa de arquivo -->
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-						 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<polyline points="21 8 21 21 3 21 3 8"/>
-						<rect x="1" y="3" width="22" height="5"/>
-						<line x1="10" y1="12" x2="14" y2="12"/>
-					</svg>
-				</button>
+			<div class="pedido-card-base">
+				<div>
+					<p class="pedido-prazo"><?= htmlspecialchars($semanasRestantesTxt) ?></p>
+					<p class="pedido-atualizacao">Última atualização do pacote: <?= htmlspecialchars($p['data_fmt'] ?? '—') ?></p>
+				</div>
+
+				<div class="pedido-actions">
+					<span class="status-badge <?= htmlspecialchars($statusInfo['class']) ?>">
+						<?= htmlspecialchars($statusInfo['label']) ?>
+					</span>
+					<a href="./pedido.php?id=<?= $idPed ?>" class="btn-ver">Ver detalhes</a>
+					<button class="btn-arquivar"
+							title="Arquivar pedido"
+							onclick="arquivarPedido(this, <?= $idPed ?>)">
+						<!-- Ícone fichário / caixa de arquivo -->
+						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+							 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="21 8 21 21 3 21 3 8"/>
+							<rect x="1" y="3" width="22" height="5"/>
+							<line x1="10" y1="12" x2="14" y2="12"/>
+						</svg>
+					</button>
+				</div>
 			</div>
 		</div>
 		<?php endforeach; ?>

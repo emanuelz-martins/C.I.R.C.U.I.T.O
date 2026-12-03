@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_historico.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solicitar-renovacao') {
     $id_usuario = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
@@ -120,6 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
             $motivoCompleto .= '. Justificativa: ' . $justificativa;
         }
 
+        garantirTabelaPedidoHistorico($pdo);
         $pdo->beginTransaction();
 
         $stmtPend = $pdo->prepare('SELECT id_renovacao FROM Renovacao WHERE id_pedido = :id_pedido AND status = "pendente" ORDER BY id_renovacao DESC LIMIT 1');
@@ -152,6 +154,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
         if ($updatedCol !== null) $sets[] = "{$updatedCol} = NOW()";
         $pdo->prepare('UPDATE Pedido SET ' . implode(', ', $sets) . ' WHERE id_pedido = :id_pedido')
             ->execute(['id_pedido' => $id_pedido_post]);
+
+        $descRenovacao = 'Solicitação de renovação enviada (' . $textoOpcao . ').';
+        if ($dataFinal !== null) {
+            $descRenovacao .= ' Nova data sugerida: ' . date('d/m/Y', strtotime($dataFinal)) . '.';
+        }
+        if ($justificativa !== '') {
+            $descRenovacao .= ' Justificativa: ' . $justificativa;
+        }
+        registrarHistoricoPedido(
+            $pdo,
+            $id_pedido_post,
+            'renovacao-solicitada',
+            $descRenovacao,
+            $id_usuario,
+            (string) ($_SESSION['auth_user']['nome'] ?? ''),
+            (string) ($_SESSION['auth_user']['perfil'] ?? 'estudante')
+        );
 
         $pdo->commit();
         header('Location: ' . $redirect . '&renovacao=ok');
@@ -251,6 +270,12 @@ try {
             }
             $temRetiradaPrevista = in_array('data_retirada_prevista', $pedidoCols, true);
             $temDevolucaoPrevista = in_array('data_devolucao_prevista', $pedidoCols, true);
+            $temRespId = in_array('id_laboratorista_responsavel', $pedidoCols, true);
+            $temRespNome = in_array('nome_laboratorista_responsavel', $pedidoCols, true);
+            $temRetReal = in_array('data_retirada_real', $pedidoCols, true);
+            $temRetReg = in_array('retirada_registrada_em', $pedidoCols, true);
+            $temDevReal = in_array('data_devolucao_real', $pedidoCols, true);
+            $temDevReg = in_array('devolucao_registrada_em', $pedidoCols, true);
 
             if ($statusCol !== null) {
                 $select = [
@@ -261,8 +286,16 @@ try {
                     ($temRetiradaPrevista ? "DATE_FORMAT(p.data_retirada_prevista, '%d/%m/%Y')" : 'NULL') . ' AS retirada_prevista',
                     ($temDevolucaoPrevista ? "DATE_FORMAT(p.data_devolucao_prevista, '%d/%m/%Y')" : 'NULL') . ' AS devolucao_prevista',
                     ($temDevolucaoPrevista ? 'p.data_devolucao_prevista' : 'NULL') . ' AS devolucao_prevista_iso',
+                    ($dataCriacaoCol !== null ? "p.{$dataCriacaoCol}" : 'NULL') . ' AS data_criacao_raw',
+                    ($dataAtualizacaoCol !== null ? "p.{$dataAtualizacaoCol}" : 'NULL') . ' AS data_atualizacao_raw',
                     ($dataCriacaoCol !== null ? "DATE_FORMAT(p.{$dataCriacaoCol}, '%d/%m/%Y')" : 'NULL') . ' AS data_criacao_fmt',
                     ($dataAtualizacaoCol !== null ? "DATE_FORMAT(p.{$dataAtualizacaoCol}, '%d/%m/%Y')" : 'NULL') . ' AS data_atualizacao_fmt',
+                    ($temRespId ? 'p.id_laboratorista_responsavel' : 'NULL') . ' AS id_laboratorista_responsavel',
+                    ($temRespNome ? 'p.nome_laboratorista_responsavel' : 'NULL') . ' AS nome_laboratorista_responsavel',
+                    ($temRetReal ? 'p.data_retirada_real' : 'NULL') . ' AS data_retirada_real',
+                    ($temRetReg ? 'p.retirada_registrada_em' : 'NULL') . ' AS retirada_registrada_em',
+                    ($temDevReal ? 'p.data_devolucao_real' : 'NULL') . ' AS data_devolucao_real',
+                    ($temDevReg ? 'p.devolucao_registrada_em' : 'NULL') . ' AS devolucao_registrada_em',
                 ];
 
                 $where = ['p.id_user = :id_user'];
@@ -341,19 +374,7 @@ try {
                         }
                     }
 
-                    $pedido['historico'][] = [
-                        'data' => $row['data_criacao_fmt'] ?? '—',
-                        'status' => 'enviado',
-                        'status_label' => $statusLabel('enviado'),
-                    ];
-
-                    if ($statusUi !== 'enviado') {
-                        $pedido['historico'][] = [
-                            'data' => $row['data_atualizacao_fmt'] ?? ($row['data_criacao_fmt'] ?? '—'),
-                            'status' => $statusUi,
-                            'status_label' => $statusLabel($statusUi),
-                        ];
-                    }
+                    $pedido['historico'] = listarHistoricoPedido($pdo, $row, $usuario_nome);
 
                     $stmtRen = $pdo->prepare('SELECT 1 FROM Renovacao WHERE id_pedido = :id_pedido AND status = "pendente" LIMIT 1');
                     $stmtRen->execute(['id_pedido' => $pedido['id_pedido']]);
@@ -863,40 +884,101 @@ $etapas = [
         flex-shrink: 0;
     }
 
-    /* ── Histórico de atualizações ────────── */
+    /* ── Histórico de atualizações (linha do tempo) ── */
     .historico-list {
+        position: relative;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 14px;
+        padding-left: 26px;
+    }
+
+    .historico-list::before {
+        content: '';
+        position: absolute;
+        left: 7px;
+        top: 18px;
+        bottom: 18px;
+        width: 2px;
+        background-color: var(--borda-controle);
+        border-radius: 2px;
     }
 
     .historico-card {
+        position: relative;
         background-color: var(--bg-superficie);
         border: 1px solid var(--borda-card);
         border-radius: 14px;
-        padding: 18px 24px;
+        padding: 18px 22px;
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-    }
-
-    .historico-data {
-        font-size: 0.95rem;
-        font-weight: 600;
-        color: var(--texto-principal);
-    }
-
-    .historico-actions {
-        display: flex;
-        align-items: center;
+        flex-direction: column;
         gap: 10px;
     }
 
+    .historico-card::before {
+        content: '';
+        position: absolute;
+        left: -24px;
+        top: 22px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background-color: var(--bg-controle);
+        border: 2px solid var(--borda-forte);
+    }
+
+    .historico-card:last-child::before {
+        background-color: var(--cor-primaria);
+        border-color: var(--cor-primaria);
+    }
+
+    .historico-topo {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .historico-data {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--texto-principal);
+    }
+
+    .historico-descricao {
+        font-size: 0.92rem;
+        line-height: 1.55;
+        color: var(--texto-medio);
+        overflow-wrap: anywhere;
+    }
+
+    .historico-autor {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8rem;
+        color: var(--texto-secundario);
+        padding-top: 8px;
+        border-top: 1px solid var(--borda-sutil);
+    }
+
+    .historico-autor svg {
+        width: 14px;
+        height: 14px;
+        flex-shrink: 0;
+        color: var(--texto-suave);
+    }
+
+    .historico-autor strong {
+        color: var(--texto-principal);
+        font-weight: 600;
+    }
+
     .status-badge {
-        padding: 8px 18px;
+        padding: 7px 14px;
         border-radius: 8px;
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         font-weight: 700;
         white-space: nowrap;
         text-align: center;
@@ -911,29 +993,6 @@ $etapas = [
     .status-badge.cancelado,
     .status-badge.negado,
     .status-badge.em-atraso            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
-
-    .btn-details {
-        width: 40px;
-        height: 40px;
-        border-radius: 10px;
-        background-color: var(--bg-controle);
-        border: 1px solid var(--borda-controle);
-        color: var(--texto-principal);
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-decoration: none;
-        transition: background-color 0.15s;
-        flex-shrink: 0;
-    }
-
-    .btn-details:hover { background-color: var(--bg-controle-hover); }
-
-    .btn-details svg {
-        width: 18px;
-        height: 18px;
-    }
 </style>
 </head>
 <body>
@@ -1113,25 +1172,27 @@ $etapas = [
     <?php if (isset($pedido['historico']) && !empty($pedido['historico'])): ?>
     <div class="historico-list">
         <?php foreach ($pedido['historico'] as $entrada): ?>
-        <div class="historico-card">
-            <span class="historico-data">Data: <?= htmlspecialchars($entrada['data']) ?></span>
-            <div class="historico-actions">
-                <span class="status-badge <?= htmlspecialchars($entrada['status']) ?>">
+        <article class="historico-card">
+            <div class="historico-topo">
+                <span class="historico-data"><?= htmlspecialchars($entrada['data']) ?></span>
+                <span class="status-badge <?= htmlspecialchars($entrada['status_class'] ?? $entrada['status']) ?>">
                     <?= htmlspecialchars($entrada['status_label']) ?>
                 </span>
-                <button class="btn-details" aria-label="Ver detalhes da atualização">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="8" y1="6" x2="21" y2="6"/>
-                        <line x1="8" y1="12" x2="21" y2="12"/>
-                        <line x1="8" y1="18" x2="21" y2="18"/>
-                        <line x1="3" y1="6" x2="3.01" y2="6"/>
-                        <line x1="3" y1="12" x2="3.01" y2="12"/>
-                        <line x1="3" y1="18" x2="3.01" y2="18"/>
-                    </svg>
-                </button>
             </div>
-        </div>
+            <?php if (!empty($entrada['descricao'])): ?>
+            <p class="historico-descricao"><?= htmlspecialchars($entrada['descricao']) ?></p>
+            <?php endif; ?>
+            <?php if (!empty($entrada['ator_nome'])): ?>
+            <div class="historico-autor">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span><?= htmlspecialchars($entrada['ator_rotulo'] ?? 'Responsável') ?>: <strong><?= htmlspecialchars($entrada['ator_nome']) ?></strong></span>
+            </div>
+            <?php endif; ?>
+        </article>
         <?php endforeach; ?>
     </div>
     <?php else: ?>

@@ -239,14 +239,17 @@ try {
         font-size: 0.75rem;
         font-weight: 600;
     }
-    .status-pendente     { background:var(--bg-alerta-badge); color:var(--cor-alerta); }
-    .status-separacao    { background:var(--bg-info-icone); color:var(--texto-info-icone); }
-    .status-pronto       { background:var(--bg-sucesso-badge); color:var(--cor-sucesso); }
-    .status-andamento    { background:var(--bg-sucesso-badge); color:var(--texto-sucesso); }
-    .status-finalizado   { background:var(--bg-cabecalho-tabela);    color:var(--texto-secundario); }
-    .status-negado       { background:var(--bg-erro-sutil); color:var(--cor-erro-claro); }
-    .status-cancelado    { background:var(--bg-erro-badge); color:var(--cor-erro-claro); }
-    .status-default      { background:var(--bg-cabecalho-tabela);    color:var(--texto-suave); }
+    .status-pendente,
+    .status-enviado      { background:var(--status-enviado-bg); color:var(--status-enviado-texto); }
+    .status-separacao    { background:var(--status-separacao-bg); color:var(--status-separacao-texto); }
+    .status-pronto,
+    .status-renovacao    { background:var(--status-pronto-bg); color:var(--status-pronto-texto); }
+    .status-andamento    { background:var(--status-andamento-bg); color:var(--status-andamento-texto); }
+    .status-finalizado   { background:var(--status-finalizado-bg); color:var(--status-finalizado-texto); }
+    .status-negado,
+    .status-cancelado,
+    .status-atraso       { background:var(--status-cancelado-bg); color:var(--status-cancelado-texto); }
+    .status-default      { background:var(--status-enviado-bg); color:var(--status-enviado-texto); }
 
     .pedido-data { font-size: 0.85rem; color: var(--texto-secundario); overflow-wrap: anywhere; }
 
@@ -650,22 +653,24 @@ try {
             'finalizado':'status-finalizado',
             'negado':'status-negado',
             'cancelado':'status-cancelado',
-            'renovacao-solicitada':'status-pendente'
+            'em-atraso':'status-atraso',
+            'renovacao-solicitada':'status-renovacao'
         };
         return m[s] || 'status-default';
     }
 
     function formatStatus(s) {
         const m = {
-            'pendente':'Pendente',
-            'enviado':'Pendente',
-            'em-separacao':'Em Separação',
-            'pronto-para-retirada':'Pronto p/ Retirada',
-            'em-andamento':'Em Andamento',
+            'pendente':'Enviado',
+            'enviado':'Enviado',
+            'em-separacao':'Em separação',
+            'pronto-para-retirada':'Pronto para retirada',
+            'em-andamento':'Em andamento',
+            'em-atraso':'Em atraso',
             'finalizado':'Finalizado',
             'negado':'Negado',
             'cancelado':'Cancelado',
-            'renovacao-solicitada':'Renovação Solicitada'
+            'renovacao-solicitada':'Renovação solicitada'
         };
         return m[s] || (s || '—');
     }
