@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS Componente (
     id_cat          INT            NOT NULL,
     nome            VARCHAR(150)   NOT NULL,
     qtd_disponivel  INT            NOT NULL DEFAULT 0,
+    qtd_manutencao  INT            NOT NULL DEFAULT 0,
+    qtd_indisponivel INT           NOT NULL DEFAULT 0,
     qtd_max_user    INT            NOT NULL DEFAULT 1,
     nivel_minimo    INT            NOT NULL DEFAULT 0,
     status_atual    VARCHAR(30)    NOT NULL DEFAULT 'disponivel',
@@ -534,6 +536,25 @@ DEALLOCATE PREPARE circuito_stmt;
 -- Alinha descrições longas dos itens com a estrutura utilizada no servidor.
 -- Amplia a capacidade do campo e preserva os valores existentes.
 ALTER TABLE Componente MODIFY COLUMN descricao TEXT NULL;
+
+-- Estoque por unidade: colunas de manutenção e indisponibilidade (20261202)
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Componente' AND COLUMN_NAME = 'qtd_manutencao'),
+    'SELECT 1',
+    'ALTER TABLE Componente ADD COLUMN qtd_manutencao INT NOT NULL DEFAULT 0 AFTER qtd_disponivel'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
+
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Componente' AND COLUMN_NAME = 'qtd_indisponivel'),
+    'SELECT 1',
+    'ALTER TABLE Componente ADD COLUMN qtd_indisponivel INT NOT NULL DEFAULT 0 AFTER qtd_manutencao'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
 
 -- Confirmação segura de e-mail (20261124)
 -- Execute no banco da aplicação ANTES de publicar o código de confirmação de e-mail.

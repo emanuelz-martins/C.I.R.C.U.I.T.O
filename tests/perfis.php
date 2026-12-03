@@ -519,10 +519,14 @@ try {
     verificar(requisicao($student, '/index.php')['status'] === 403, 'conta removida perde acesso');
 } finally {
     if ($pdo->inTransaction()) { $pdo->rollBack(); }
-    if ($previewComponente !== null) $pdo->prepare('DELETE FROM Componente WHERE id_comp = ?')->execute([$previewComponente]);
+    if ($previewComponente !== null) {
+        $pdo->prepare('DELETE FROM Movimentacao_Estoque WHERE id_comp = ?')->execute([$previewComponente]);
+        $pdo->prepare('DELETE FROM Componente WHERE id_comp = ?')->execute([$previewComponente]);
+    }
     if ($previewCategoria !== null) $pdo->prepare('DELETE FROM Categoria WHERE id_cat = ?')->execute([$previewCategoria]);
     if ($ids) {
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $pdo->prepare("DELETE FROM Movimentacao_Estoque WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Notificacao WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Pedido WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Log_Auditoria WHERE id_user IN ({$placeholders})")->execute($ids);

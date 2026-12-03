@@ -30,7 +30,29 @@ const RELATORIO_STATUS_ESTOQUE = [
 const RELATORIO_STATUS_COMPONENTE_SQL = "CASE
     WHEN c.status_atual IN ('manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção') THEN 'manutencao'
     WHEN c.status_atual = 'disponivel' AND c.qtd_disponivel > 0 THEN 'disponivel'
+    WHEN COALESCE(c.qtd_manutencao, 0) > 0 THEN 'manutencao'
     ELSE 'indisponivel' END";
+
+const RELATORIO_ESTADOS_DEVOLUCAO = [
+    'ok' => 'Sem problemas',
+    'sem-problemas' => 'Sem problemas',
+    'manutencao' => 'Em manutenção',
+    'parcial-manutencao' => 'Parcial · Em manutenção',
+    'danificado' => 'Danificado (indisponível)',
+    'indisponivel' => 'Danificado (indisponível)',
+    'parcial-danificado' => 'Parcial · Danificado',
+];
+
+const RELATORIO_TIPOS_MOVIMENTACAO = [
+    'devolucao' => 'Devolução sem problemas',
+    'manutencao' => 'Enviado para manutenção',
+    'conserto' => 'Consertado (retornou ao estoque)',
+    'baixa_dano' => 'Baixa por dano / indisponível',
+    'indisponivel' => 'Marcado como indisponível',
+    'recuperacao' => 'Recuperado para disponível',
+    'ajuste_entrada' => 'Entrada manual no estoque',
+    'ajuste_saida' => 'Saída manual do estoque',
+];
 
 const RELATORIO_DISPONIBILIDADE = ['com-saldo' => 'Com unidades disponíveis', 'sem-saldo' => 'Sem unidades disponíveis'];
 const RELATORIO_AGRUPAMENTOS = ['mes' => 'Mês', 'categoria' => 'Categoria', 'usuario' => 'Estudante'];
@@ -167,10 +189,19 @@ function relatorioLinhasEstoque(PDO $pdo, array $filtros): array
 {
     $where = [];
     $params = [];
-    foreach (['categoria' => 'c.id_cat', 'status' => 'c.situacao'] as $chave => $coluna) {
-        if (isset($filtros[$chave])) {
-            $where[] = "$coluna = ?";
-            $params[] = $filtros[$chave];
+    if (isset($filtros['categoria'])) {
+        $where[] = 'c.id_cat = ?';
+        $params[] = $filtros['categoria'];
+    }
+    if (isset($filtros['status'])) {
+        $statusFiltro = $filtros['status'];
+        if ($statusFiltro === 'manutencao') {
+            $where[] = "(c.situacao = 'manutencao' OR c.saldo_manut > 0)";
+        } elseif ($statusFiltro === 'indisponivel') {
+            $where[] = "(c.situacao = 'indisponivel' OR c.saldo_indisp > 0)";
+        } else {
+            $where[] = 'c.situacao = ?';
+            $params[] = $statusFiltro;
         }
     }
     if (isset($filtros['disponibilidade'])) {
@@ -178,26 +209,34 @@ function relatorioLinhasEstoque(PDO $pdo, array $filtros): array
     }
     $condicao = $where ? ' WHERE ' . implode(' AND ', $where) : '';
     $situacao = RELATORIO_STATUS_COMPONENTE_SQL;
-    // O saldo já é abatido na aprovação. As quantidades comprometidas são somadas de volta ao total.
+    // O saldo disponível já é abatido na aprovação; somamos reservas, empréstimos, manutenção e indisponíveis ao total.
     $stmt = $pdo->prepare("
         SELECT c.id_comp, c.nome, cat.nome AS categoria, c.situacao,
-               CASE WHEN c.situacao = 'disponivel' THEN c.saldo ELSE 0 END AS disponiveis,
-               CASE WHEN c.situacao = 'manutencao' THEN c.saldo ELSE 0 END AS manutencao,
-               CASE WHEN c.situacao = 'indisponivel' THEN c.saldo ELSE 0 END AS indisponiveis,
+               CASE WHEN c.status_atual = 'disponivel' THEN c.saldo_disp ELSE 0 END AS disponiveis,
+               c.saldo_manut + CASE
+                   WHEN c.status_atual IN ('manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção')
+                   THEN c.saldo_disp ELSE 0 END AS manutencao,
+               c.saldo_indisp + CASE
+                   WHEN c.status_atual NOT IN ('disponivel', 'manutencao', 'em-manutencao', 'em_manutencao', 'em manutenção')
+                   THEN c.saldo_disp ELSE 0 END AS indisponiveis,
                COALESCE(uso.reservados, 0) AS reservados, COALESCE(uso.emprestados, 0) AS emprestados,
-               c.saldo + COALESCE(uso.reservados, 0) + COALESCE(uso.emprestados, 0) AS total
+               c.saldo_disp + c.saldo_manut + c.saldo_indisp + COALESCE(uso.reservados, 0) + COALESCE(uso.emprestados, 0) AS total
         FROM (
-            SELECT c.id_comp, c.id_cat, c.nome, c.qtd_disponivel AS saldo, {$situacao} AS situacao
+            SELECT c.id_comp, c.id_cat, c.nome, c.status_atual,
+                   c.qtd_disponivel AS saldo_disp,
+                   COALESCE(c.qtd_manutencao, 0) AS saldo_manut,
+                   COALESCE(c.qtd_indisponivel, 0) AS saldo_indisp,
+                   {$situacao} AS situacao
             FROM Componente c
         ) c
         JOIN Categoria cat ON cat.id_cat = c.id_cat
         LEFT JOIN (
             SELECT ip.id_comp,
                    SUM(CASE WHEN p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada')
-                            THEN ip.qtd_solicitada ELSE 0 END) AS reservados,
+                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS reservados,
                    SUM(CASE WHEN p.status IN ('em-andamento', 'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
                                  AND p.data_devolucao_real IS NULL
-                            THEN ip.qtd_solicitada ELSE 0 END) AS emprestados
+                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS emprestados
             FROM Item_Pedido ip JOIN Pedido p ON p.id_pedido = ip.id_pedido
             WHERE p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada', 'em-andamento',
                                'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
@@ -274,7 +313,8 @@ function relatorioLinhasEmprestimos(array $pedidos): array
             'retirada' => relatorioData($retirada, true),
             'prevista' => relatorioData($linha['data_devolucao_prevista']),
             'devolucao' => relatorioData($devolucao, true),
-            'estado' => $linha['estado_devolucao'] ? relatorioRotulo($linha['estado_devolucao'])
+            'estado' => $linha['estado_devolucao']
+                ? (RELATORIO_ESTADOS_DEVOLUCAO[$linha['estado_devolucao']] ?? relatorioRotulo($linha['estado_devolucao']))
                 : ($devolucao ? 'Registrada' : ($retirada ? 'A devolver' : '—')),
             'atualizacao' => relatorioData($linha['atualizacao']),
             'situacao' => RELATORIO_STATUS_PEDIDO[$status] ?? relatorioRotulo($status),
@@ -353,6 +393,8 @@ function relatorioGerencial(PDO $pdo, array $pedidos, array $filtros): array
         $stmt->execute($params);
         $movimentos = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($movimentos as &$movimento) {
+            $tipoMov = (string) ($movimento['tipo'] ?? '');
+            $movimento['tipo'] = RELATORIO_TIPOS_MOVIMENTACAO[$tipoMov] ?? relatorioRotulo($tipoMov);
             $movimento['movimentos'] = (int) $movimento['movimentos'];
             $movimento['quantidade'] = (int) $movimento['quantidade'];
         }
