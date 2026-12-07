@@ -1,7 +1,7 @@
 <?php
 require_once '../includes/auth_check.php';
 checkAccess(['admin']);
-unset($_SESSION['admin_visualizacao']);
+unset($_SESSION['admin_visualizacao'], $_SESSION['carrinho_demonstracao']);
 $_SESSION['csrf_visualizacao_admin'] ??= bin2hex(random_bytes(32));
 
 require_once '../../src/config/database.php';
@@ -39,14 +39,28 @@ try {
     }
     $usuarios_ativos = (int) ($stmt->fetch()['total'] ?? 0);
 
-    /* Relatórios para serem vistos */
+    /* Relatórios para serem vistos (excluindo arquivados pelo próprio administrador) */
     $relCols = $getCols($pdo, 'Relatorio');
     if (!empty($relCols)) {
         $lidaCol  = in_array('lido',    $relCols, true) ? 'lido'
                   : (in_array('lida', $relCols, true)   ? 'lida' : null);
+        $arqCols = $getCols($pdo, 'Relatorio_Arquivado');
+        $adminId = (int) ($_SESSION['auth_user']['id'] ?? 0);
         if ($lidaCol !== null) {
             $somenteEnviados = in_array('enviado_em', $relCols, true) ? ' AND enviado_em IS NOT NULL' : '';
-            $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0{$somenteEnviados}");
+            if (!empty($arqCols) && $adminId > 0) {
+                $stmt = $pdo->prepare(
+                    "SELECT COUNT(*) AS total FROM Relatorio r
+                     WHERE r.{$lidaCol} = 0{$somenteEnviados}
+                       AND NOT EXISTS (
+                           SELECT 1 FROM Relatorio_Arquivado ra
+                           WHERE ra.id_relatorio = r.id_relatorio AND ra.id_user = :admin_id
+                       )"
+                );
+                $stmt->execute(['admin_id' => $adminId]);
+            } else {
+                $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Relatorio WHERE {$lidaCol} = 0{$somenteEnviados}");
+            }
             $relatorios_vistos = (int) ($stmt->fetch()['total'] ?? 0);
         } else {
             $stmt = $pdo->query('SELECT COUNT(*) AS total FROM Relatorio');
@@ -67,10 +81,61 @@ try {
 ?>
 
 <style>
+    html, body {
+        height: 100%;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+    }
+
+    .navbar {
+        flex-shrink: 0;
+    }
+
     .main {
-        padding: 60px 48px 80px;
+        flex: 1;
+        width: 100%;
+        padding: 24px 48px;
         max-width: 1300px;
         margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    .dropdown-form {
+        margin: 0;
+        border-bottom: 1px solid var(--borda-padrao);
+    }
+
+    .dropdown-item-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 20px;
+        background: none;
+        border: none;
+        color: var(--texto-principal);
+        font: 400 0.9rem/1.3 'Segoe UI', Arial, sans-serif;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.15s;
+    }
+
+    .dropdown-item-btn:hover { background-color: var(--bg-hover-menu); }
+
+    .dropdown-item-btn svg {
+        width: 18px;
+        height: 18px;
+        color: var(--texto-secundario);
+        flex-shrink: 0;
     }
 
     /* ── Seção de estatísticas ─────────────── */
@@ -85,7 +150,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: 64px;
+        margin-bottom: clamp(32px, 5vh, 56px);
     }
 
     /* Card esquerdo — usuários ativos */
@@ -105,12 +170,14 @@ try {
     .card-emprestimos-pattern {
         position: absolute;
         inset: 0;
+        background-image: url('../assets/img/sempre/circuito-padrao.svg?v=2');
+        background-repeat: repeat;
+        background-size: 52px 48px;
+        background-position: 50% calc(50% - 24px);
         filter: var(--filtro-padrao-circuito);
         opacity: var(--opacidade-padrao-circuito);
         pointer-events: none;
     }
-
-    .card-emprestimos-pattern img { position: absolute; height: auto; }
 
     .card-emprestimos-num {
         font-size: 3.2rem;
@@ -177,15 +244,15 @@ try {
 
     /* ── Seção: Acessar funcionalidades ───── */
     .section-title {
-        font-size: 2.8rem;
+        font-size: clamp(2.1rem, 3.6vw, 2.8rem);
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 32px;
+        margin-bottom: clamp(20px, 3vh, 32px);
     }
 
     .funcionalidades-grid {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         gap: 16px;
     }
 
@@ -313,12 +380,18 @@ try {
     .choice-cancel:hover { color: var(--texto-suave); }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 1100px) {
-        .funcionalidades-grid { grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 900px), (max-height: 560px) {
+        body {
+            height: auto;
+            overflow-y: auto;
+        }
+        .main {
+            justify-content: flex-start;
+            padding: 36px 20px 48px;
+        }
     }
 
     @media (max-width: 900px) {
-        .main { padding: 40px 20px 60px; }
         .ocorrencia-row { flex-direction: column; }
         .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
         .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
@@ -354,6 +427,20 @@ try {
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php foreach (['estudante' => 'Entrar como Estudante', 'laboratorista' => 'Entrar como Laboratorista'] as $modo => $rotulo): ?>
+                <form method="POST" action="./visualizar.php" class="dropdown-form">
+                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="visualizacao" value="<?= $modo ?>">
+                    <button type="submit" class="dropdown-item-btn" role="menuitem">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                        <?= $rotulo ?>
+                    </button>
+                </form>
+                <?php endforeach; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -388,14 +475,7 @@ try {
 
         <!-- Usuários ativos -->
         <div class="card-emprestimos">
-            <div class="card-emprestimos-pattern" aria-hidden="true">
-                <?php for ($linha = -1; $linha <= 2; $linha++): ?>
-                    <?php for ($coluna = -1; $coluna <= 5; $coluna++): ?>
-                        <img src="../assets/img/sempre/circuito-padrao.svg" alt=""
-                             style="left:calc(<?= $coluna * 20 ?>% + <?= random_int(-9, 9) ?>px);top:<?= $linha * 48 + 12 + random_int(-6, 6) ?>px;width:<?= random_int(34, 46) ?>px;transform:rotate(<?= random_int(-50, 50) ?>deg)">
-                    <?php endfor; ?>
-                <?php endfor; ?>
-            </div>
+            <div class="card-emprestimos-pattern" aria-hidden="true"></div>
             <span class="card-emprestimos-num"><?= (int) $usuarios_ativos ?></span>
             <span class="card-emprestimos-label">usuários<br>ativos</span>
         </div>
@@ -449,7 +529,7 @@ try {
                     <line x1="15.5" y1="15.5" x2="18.5" y2="18.5"/>
                 </svg>
             </div>
-            <span class="func-label">Relatórios <br>omitidos</br>
+            <span class="func-label">Relatórios<br>recebidos</span>
         </a>
 
         <!-- 3. Controle de Categorias -->
@@ -468,20 +548,8 @@ try {
             <span class="func-label">Controle de<br>Categorias</span>
         </button>
 
-        <!-- 4. Definição de perfis de acesso -->
-        <a href="./perfis.php" class="func-card">
-            <div class="func-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                </svg>
-            </div>
-            <span class="func-label">Gerenciar<br>perfis de acesso</span>
-        </a>
-
-        <!-- 5. Mandar avisos -->
-        <a class="func-card" href="./controlar_aluno.php">
+        <!-- 4. Gerenciar usuários -->
+        <a class="func-card" href="./gerenciar_usuarios.php">
             <div class="func-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -491,13 +559,11 @@ try {
                     <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
             </div>
-            <span class="func-label">Mandar<br>Avisos</span>
+            <span class="func-label">Gerenciar<br>usuários</span>
         </a>
 
     </div>
-
 </main>
-<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 
 <!-- ══════ MODAL: Controlar Dados ══════ -->

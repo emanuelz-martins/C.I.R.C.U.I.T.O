@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS Componente (
     id_cat          INT            NOT NULL,
     nome            VARCHAR(150)   NOT NULL,
     qtd_disponivel  INT            NOT NULL DEFAULT 0,
+    qtd_manutencao  INT            NOT NULL DEFAULT 0,
+    qtd_indisponivel INT           NOT NULL DEFAULT 0,
     qtd_max_user    INT            NOT NULL DEFAULT 1,
     nivel_minimo    INT            NOT NULL DEFAULT 0,
     status_atual    VARCHAR(30)    NOT NULL DEFAULT 'disponivel',
@@ -89,6 +91,25 @@ CREATE TABLE IF NOT EXISTS Componente (
     descricao       TEXT               NULL,
     PRIMARY KEY (id_comp),
     CONSTRAINT fk_comp_cat FOREIGN KEY (id_cat) REFERENCES Categoria (id_cat) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Carrinho do estudante e limite de pedidos ativos
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS Carrinho_Item (
+    id_user INT NOT NULL,
+    navegador CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    id_comp INT NOT NULL,
+    quantidade INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id_user, navegador, id_comp),
+    CONSTRAINT fk_carrinho_user FOREIGN KEY (id_user) REFERENCES Usuario (id_user) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_carrinho_comp FOREIGN KEY (id_comp) REFERENCES Componente (id_comp) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Configuracao_Pedidos (
+    id_configuracao TINYINT UNSIGNED NOT NULL,
+    limite_ativos INT UNSIGNED NOT NULL DEFAULT 5,
+    PRIMARY KEY (id_configuracao)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -228,6 +249,16 @@ CREATE TABLE IF NOT EXISTS Relatorio_Pedido (
     KEY idx_relatorio_pedido (id_pedido, id_relatorio),
     CONSTRAINT fk_rp_relatorio FOREIGN KEY (id_relatorio) REFERENCES Relatorio (id_relatorio) ON DELETE CASCADE,
     CONSTRAINT fk_rp_pedido FOREIGN KEY (id_pedido) REFERENCES Pedido (id_pedido) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Relatorio_Arquivado (
+    id_relatorio BIGINT   NOT NULL,
+    id_user      INT      NOT NULL,
+    arquivado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id_relatorio, id_user),
+    KEY idx_ra_user_data (id_user, arquivado_em),
+    CONSTRAINT fk_ra_relatorio FOREIGN KEY (id_relatorio) REFERENCES Relatorio (id_relatorio) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_ra_user      FOREIGN KEY (id_user)      REFERENCES Usuario   (id_user)      ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
@@ -534,6 +565,25 @@ DEALLOCATE PREPARE circuito_stmt;
 -- Alinha descrições longas dos itens com a estrutura utilizada no servidor.
 -- Amplia a capacidade do campo e preserva os valores existentes.
 ALTER TABLE Componente MODIFY COLUMN descricao TEXT NULL;
+
+-- Estoque por unidade: colunas de manutenção e indisponibilidade (20261202)
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Componente' AND COLUMN_NAME = 'qtd_manutencao'),
+    'SELECT 1',
+    'ALTER TABLE Componente ADD COLUMN qtd_manutencao INT NOT NULL DEFAULT 0 AFTER qtd_disponivel'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
+
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Componente' AND COLUMN_NAME = 'qtd_indisponivel'),
+    'SELECT 1',
+    'ALTER TABLE Componente ADD COLUMN qtd_indisponivel INT NOT NULL DEFAULT 0 AFTER qtd_manutencao'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
 
 -- Confirmação segura de e-mail (20261124)
 -- Execute no banco da aplicação ANTES de publicar o código de confirmação de e-mail.

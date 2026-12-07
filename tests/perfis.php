@@ -52,7 +52,7 @@ function cliente(): CurlHandle
     return $c;
 }
 
-function requisicao(CurlHandle $c, string $path, ?array $post = null, bool $json = false, bool $corpoJson = false, bool $multipart = false): array
+function requisicao(CurlHandle $c, string $path, ?array $post = null, bool $json = false, bool $corpoJson = false, bool $multipart = false, array $cabecalhos = []): array
 {
     global $base;
     if ($path === '/login.php' && $post !== null && !array_key_exists('csrf_login', $post)) {
@@ -64,7 +64,7 @@ function requisicao(CurlHandle $c, string $path, ?array $post = null, bool $json
     curl_setopt($c, CURLOPT_URL, $base . $path);
     $requestHeaders = $json ? ['Accept: application/json'] : [];
     if ($corpoJson) { $requestHeaders[] = 'Content-Type: application/json'; }
-    curl_setopt($c, CURLOPT_HTTPHEADER, $requestHeaders);
+    curl_setopt($c, CURLOPT_HTTPHEADER, array_merge($requestHeaders, $cabecalhos));
     curl_setopt($c, CURLOPT_HEADERFUNCTION, static function ($curl, string $line) use (&$headers): int {
         if (str_contains($line, ':')) {
             [$key, $value] = explode(':', $line, 2);
@@ -153,22 +153,22 @@ try {
         verificar(strlen($tokensPerfil[$role]) === 64, 'perfil fornece CSRF: ' . $role);
         verificar(requisicao($c, '/api/perfil_atualizar.php', ['descricao' => 'forjado'], true)['status'] === 403, 'edição sem CSRF é recusada: ' . $role);
         verificar(requisicao($c, '/api/perfil_foto.php', ['csrf_perfil' => 'errado'], true)['status'] === 403, 'upload sem CSRF válido é recusado: ' . $role);
-        $r = requisicao($c, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil[$role], 'descricao' => 'Descrição de teste ' . $role,
+        $pdo->prepare('UPDATE Usuario SET descricao = ? WHERE id_user = ?')->execute(['Descrição legada preservada ' . $role, $id]);
+        $r = requisicao($c, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil[$role], 'descricao' => 'Tentativa de sobrescrever ' . $role,
             'nome' => $prefix . ' perfil ' . $role, 'matricula' => '2026-' . $id, 'email' => $role . '@example.test', 'id_user' => $users['outro_admin']['id'], 'tipo_perfil' => 'admin', 'bloqueado' => 1], true);
         verificar($r['status'] === 200 && json_decode($r['body'], true)['ok'], 'salva dados pessoais: ' . $role);
         $stmt = $pdo->prepare('SELECT nome, matricula, descricao, email, tipo_perfil, bloqueado FROM Usuario WHERE id_user = ?');
         $stmt->execute([$id]);
         $atual = $stmt->fetch();
         verificar($atual['nome'] === $prefix . ' perfil ' . $role && $atual['matricula'] === '2026-' . $id
-            && $atual['descricao'] === 'Descrição de teste ' . $role && $atual['email'] === $role . '@example.test'
-            && $atual['tipo_perfil'] === $role && (int) $atual['bloqueado'] === 0, 'edita somente a própria conta e preserva privilégios: ' . $role);
+            && $atual['descricao'] === 'Descrição legada preservada ' . $role && $atual['email'] === $role . '@example.test'
+            && $atual['tipo_perfil'] === $role && (int) $atual['bloqueado'] === 0, 'edita somente a própria conta, preserva descrição legada e privilégios: ' . $role);
         verificar($pdo->query('SELECT descricao FROM Usuario WHERE id_user = ' . $users['outro_admin']['id'])->fetchColumn() === null, 'ID forjado não altera outra conta: ' . $role);
         $salvo = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['perfil'];
-        verificar($salvo['nome'] === $atual['nome'] && $salvo['matricula'] === $atual['matricula'] && $salvo['email'] === $atual['email'] && $salvo['descricao'] === $atual['descricao'], 'resposta permite atualizar o resumo sem recarregar: ' . $role);
+        verificar($salvo['nome'] === $atual['nome'] && $salvo['matricula'] === $atual['matricula'] && $salvo['email'] === $atual['email'] && !array_key_exists('descricao', $salvo), 'resposta permite atualizar o resumo sem expor nem enviar descrição: ' . $role);
         $paginaSalva = requisicao($c, '/perfil.php');
         verificar(str_contains($paginaSalva['body'], 'id="perfilMatricula"') && str_contains($paginaSalva['body'], '2026-' . $id)
-            && str_contains($paginaSalva['body'], 'Descrição de teste ' . $role), 'formulário recarregado mantém matrícula e descrição persistidas: ' . $role);
-        verificar(str_contains($paginaSalva['body'], 'id="perfilDescricaoContador"') && str_contains($paginaSalva['body'], '/500 caracteres'), 'edição oferece contador de descrição: ' . $role);
+            && !str_contains($paginaSalva['body'], 'id="perfilDescricao"') && !str_contains($paginaSalva['body'], 'id="perfilDescricaoContador"'), 'formulário recarregado mantém matrícula e remove campo e contador de descrição: ' . $role);
         $telaPrincipal = explode('<!-- ══════ MODAL: Editar perfil ══════ -->', $paginaSalva['body'])[0];
         verificar(str_contains($telaPrincipal, 'Página do usuário') && !str_contains($telaPrincipal, 'profile-details')
             && !str_contains($telaPrincipal, 'perfilMatricula') && !str_contains($telaPrincipal, '<span>Editar perfil</span>'), 'tela original preservada; novos campos ficam somente no botão mais: ' . $role);
@@ -185,7 +185,7 @@ try {
         verificar($r['status'] === 422 && $estadoFoto['nome'] === $atual['nome'] && $estadoFoto['foto_perfil'] === $upload['url'],
             'recorte inválido preserva a foto e os dados já salvos: ' . $role);
         $r = requisicao($c, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil[$role], 'nome' => $atual['nome'], 'email' => $atual['email'],
-            'matricula' => $atual['matricula'], 'descricao' => $atual['descricao'], 'foto' => new CURLFile($fotoTeste, 'image/png', 'avatar.png')], true, false, true);
+            'matricula' => $atual['matricula'], 'foto' => new CURLFile($fotoTeste, 'image/png', 'avatar.png')], true, false, true);
         $formSalvo = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR);
         verificar($r['status'] === 200 && $formSalvo['ok'] && str_contains($formSalvo['foto'], '/user_' . $id . '_')
             && $formSalvo['perfil']['nome'] === $atual['nome'] && $formSalvo['perfil']['matricula'] === $atual['matricula'], 'formulário salva foto e identificação juntos: ' . $role);
@@ -198,21 +198,21 @@ try {
     verificar(requisicao($student, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['estudante'], 'email' => 'email-invalido'], true)['status'] === 422, 'perfil rejeita e-mail inválido');
     $perfilAntes = $pdo->query('SELECT nome, email, matricula, descricao FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetch();
     foreach ([['nome' => '   '], ['nome' => str_repeat('á', 151)], ['matricula' => str_repeat('1', 51)],
-        ['nome' => 'Não deve salvar', 'descricao' => str_repeat('á', 501)], ['matricula' => ['valor inválido']]] as $invalido) {
+        ['matricula' => ['valor inválido']]] as $invalido) {
         $r = requisicao($student, '/api/perfil_atualizar.php', array_merge(['csrf_perfil' => $tokensPerfil['estudante']], $invalido), true);
         verificar($r['status'] === 422, 'campos pessoais inválidos são recusados no servidor');
         verificar($pdo->query('SELECT nome, email, matricula, descricao FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetch() === $perfilAntes, 'validação impede alteração parcial dos dados');
     }
-    $descricaoLimite = str_repeat('á', 498) . "\nç";
-    $r = requisicao($student, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['estudante'], 'descricao' => $descricaoLimite], true);
-    verificar($r['status'] === 200 && json_decode($r['body'], true)['perfil']['descricao'] === $descricaoLimite, 'limite aceita 500 caracteres acentuados e quebra de linha');
-    $parcial = $pdo->query('SELECT nome, email, matricula FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetch();
-    verificar($parcial === array_intersect_key($perfilAntes, $parcial), 'edição parcial não apaga nome, e-mail ou matrícula');
+    $r = requisicao($student, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['estudante'], 'descricao' => 'Ignorar envio externo'], true);
+    verificar($r['status'] === 200 && !array_key_exists('descricao', json_decode($r['body'], true)['perfil']), 'servidor ignora descrição enviada externamente');
+    $parcial = $pdo->query('SELECT nome, email, matricula, descricao FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetch();
+    verificar($parcial === $perfilAntes, 'edição parcial preserva nome, e-mail, matrícula e descrição legada');
     $r = requisicao($student, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['estudante'], 'descricao' => '', 'matricula' => ''], true);
     $limpo = json_decode($r['body'], true)['perfil'];
-    verificar($r['status'] === 200 && $limpo['descricao'] === null && $limpo['matricula'] === null, 'campos opcionais podem ser limpos');
+    $descPreservada = $pdo->query('SELECT descricao FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetchColumn();
+    verificar($r['status'] === 200 && !array_key_exists('descricao', $limpo) && $limpo['matricula'] === null && $descPreservada === $perfilAntes['descricao'], 'matrícula opcional pode ser limpa sem apagar descrição legada no banco');
     $pdo->prepare('UPDATE Usuario SET google_sub = ? WHERE id_user = ?')->execute(['perfil-teste-' . bin2hex(random_bytes(6)), $users['laboratorista']['id']]);
-    $r = requisicao($lab, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['laboratorista'], 'email' => 'alterado@example.test', 'descricao' => 'Descrição Google'], true);
+    $r = requisicao($lab, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['laboratorista'], 'email' => 'alterado@example.test'], true);
     verificar($r['status'] === 422 && $pdo->query('SELECT email FROM Usuario WHERE id_user = ' . $users['laboratorista']['id'])->fetchColumn() === 'laboratorista@example.test', 'e-mail verificado pelo Google não pode ser substituído');
     $pdo->prepare('UPDATE Usuario SET google_sub = NULL WHERE id_user = ?')->execute([$users['laboratorista']['id']]);
 
@@ -223,10 +223,10 @@ try {
     registrarFormaLogin($pdo, $users['laboratorista']['id'], 'sigaa');
     $r = requisicao(cliente(), '/login.php', ['tipo_acesso' => 'teste', 'cpf' => $users['laboratorista']['login'], 'senha' => $password . '-invalida']);
     verificar($r['status'] === 200 && !isset($r['headers']['location']) && formaLogin($pdo, $users['laboratorista']['id']) === 'sigaa', 'senha incorreta não altera a forma do último login');
-    foreach (['/pages_admin/index.php', '/pages_admin/perfis.php', '/pages_laboratorista/index.php', '/api/admin_pedidos_usuario.php', '/api/pedido_arquivar_lab.php'] as $path) {
+    foreach (['/pages_admin/index.php', '/pages_admin/gerenciar_usuarios.php', '/pages_admin/perfis.php', '/pages_laboratorista/index.php', '/api/admin_pedidos_usuario.php', '/api/pedido_arquivar_lab.php'] as $path) {
         verificar(requisicao($student, $path)['status'] === 403, 'aluno não acessa: ' . $path);
     }
-    foreach (['/pages_admin/index.php', '/pages_admin/perfis.php', '/api/carrinho_add.php'] as $path) {
+    foreach (['/pages_admin/index.php', '/pages_admin/gerenciar_usuarios.php', '/pages_admin/perfis.php', '/api/carrinho_add.php'] as $path) {
         verificar(requisicao($lab, $path)['status'] === 403, 'laboratorista não acessa: ' . $path);
     }
     verificar(requisicao($lab, '/pages_laboratorista/index.php')['status'] === 200, 'laboratorista acessa seu painel');
@@ -234,35 +234,43 @@ try {
     verificar(requisicao($admin, '/pages_admin/index.php')['status'] === 200, 'administrador acessa seu painel');
     verificar(requisicao($users['invalido']['client'], '/index.php')['status'] === 403, 'perfil desconhecido não obtém acesso');
 
-    $list = requisicao($admin, '/pages_admin/perfis.php?q=' . rawurlencode($prefix));
-    verificar($list['status'] === 200 && str_contains($list['body'], $prefix), 'busca por nome funciona com parâmetros preparados');
-    preg_match('/name="csrf_token" value="([a-f0-9]+)"/', $list['body'], $m);
+    $redirPerfis = requisicao($admin, '/pages_admin/perfis.php?q=' . rawurlencode($prefix) . '&perfil=laboratorista');
+    verificar($redirPerfis['status'] === 302 && str_contains($redirPerfis['headers']['location'] ?? '', 'gerenciar_usuarios.php'), 'endereço antigo perfis.php encaminha para gerenciar_usuarios.php');
+    $redirAvisos = requisicao($admin, '/pages_admin/controlar_aluno.php?q=' . rawurlencode($prefix));
+    verificar($redirAvisos['status'] === 302 && str_contains($redirAvisos['headers']['location'] ?? '', 'gerenciar_usuarios.php'), 'endereço antigo controlar_aluno.php encaminha para gerenciar_usuarios.php');
+    $redirLab = requisicao($admin, '/pages_admin/controlar_laboratorista.php');
+    verificar($redirLab['status'] === 302 && str_contains($redirLab['headers']['location'] ?? '', 'gerenciar_usuarios.php'), 'endereço antigo controlar_laboratorista.php encaminha para gerenciar_usuarios.php');
+
+    $list = requisicao($admin, '/pages_admin/gerenciar_usuarios.php?q=' . rawurlencode($prefix));
+    verificar($list['status'] === 200 && str_contains($list['body'], $prefix) && !str_contains($list['body'], 'id="editDescricao"'), 'página unificada Gerenciar usuários busca por nome e remove descrição');
+    preg_match('/name="csrf_avisos" value="([a-f0-9]+)"/', $list['body'], $m);
     $token = $m[1] ?? '';
-    verificar(strlen($token) === 64, 'formulário fornece token CSRF');
+    verificar(strlen($token) === 64, 'formulário unificado fornece token CSRF');
     $cpfSemMascara = preg_replace('/\D/', '', $users['estudante']['login']);
-    $r = requisicao($admin, '/pages_admin/perfis.php?q=' . $cpfSemMascara);
-    verificar($r['status'] === 200 && str_contains($r['body'], $users['estudante']['login']) && str_contains($r['body'], '1 usuário(s)'), 'busca CPF sem pontuação');
-    $r = requisicao($admin, '/pages_admin/perfis.php?q=' . rawurlencode($prefix) . '&perfil=laboratorista');
-    verificar($r['status'] === 200 && str_contains($r['body'], '1 usuário(s)') && str_contains($r['body'], $users['laboratorista']['login']), 'combina busca com filtro de perfil');
-    $post = ['csrf_token' => $token, 'id_user' => $users['estudante']['id'], 'tipo_perfil' => 'laboratorista'];
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php?q=' . $cpfSemMascara);
+    verificar($r['status'] === 200 && str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"'), 'busca CPF sem pontuação');
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php?q=' . rawurlencode($prefix) . '&perfis[]=laboratorista');
+    verificar($r['status'] === 200 && str_contains($r['body'], 'id="card-' . $users['laboratorista']['id'] . '"')
+        && !str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"'), 'combina busca com filtro de perfil');
+    $post = ['csrf_avisos' => $token, 'action' => 'change_role', 'id_user' => $users['estudante']['id'], 'tipo_perfil' => 'laboratorista'];
     foreach (['', 'invalido'] as $bad) {
-        verificar(requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['csrf_token' => $bad]))['status'] === 403, 'rejeita CSRF ausente ou inválido');
+        verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['csrf_avisos' => $bad]), true)['status'] === 403, 'rejeita CSRF ausente ou inválido');
         verificar(perfil($pdo, $users['estudante']['id']) === 'estudante', 'CSRF não altera perfil');
     }
-    verificar(requisicao($lab, '/pages_admin/perfis.php', $post)['status'] === 403, 'laboratorista não altera perfis com POST forjado');
-    verificar(requisicao($student, '/pages_admin/perfis.php', $post)['status'] === 403, 'aluno não altera perfis com POST forjado');
-    verificar(requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['tipo_perfil' => 'superadmin']))['status'] === 422, 'rejeita perfil inválido');
-    verificar(requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['id_user' => 0]))['status'] === 422, 'rejeita usuário inexistente');
-    verificar(requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['id_user' => $users['admin']['id']]))['status'] === 422, 'impede alteração do próprio perfil');
+    verificar(requisicao($lab, '/pages_admin/gerenciar_usuarios.php', $post, true)['status'] === 403, 'laboratorista não altera perfis com POST forjado');
+    verificar(requisicao($student, '/pages_admin/gerenciar_usuarios.php', $post, true)['status'] === 403, 'aluno não altera perfis com POST forjado');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['tipo_perfil' => 'superadmin']), true)['status'] === 422, 'rejeita perfil inválido');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['id_user' => 0]), true)['status'] === 422, 'rejeita usuário inexistente');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['id_user' => $users['admin']['id']]), true)['status'] === 422, 'impede alteração do próprio perfil');
 
-    verificar(requisicao($admin, '/pages_admin/perfis.php', $post)['status'] === 303, 'administrador promove aluno a laboratorista');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $post, true)['status'] === 200, 'administrador promove aluno a laboratorista');
     verificar(requisicao($student, '/pages_laboratorista/index.php')['status'] === 200, 'sessão já aberta recebe novo acesso');
     verificar(requisicao($student, '/pages_aluno/carrinho.php')['status'] === 403, 'perfil promovido perde recursos exclusivos de aluno');
     verificar(requisicao($student, '/perfil.php')['status'] === 200, 'perfil pessoal continua acessível após promoção');
 
     foreach (['laboratorista', 'admin', 'estudante'] as $role) {
-        $r = requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['tipo_perfil' => $role]));
-        verificar($r['status'] === 303 && perfil($pdo, $users['estudante']['id']) === $role, 'salva perfil ' . $role);
+        $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['tipo_perfil' => $role]), true);
+        verificar($r['status'] === 200 && perfil($pdo, $users['estudante']['id']) === $role, 'salva perfil ' . $role);
         $stmt = $pdo->prepare('SELECT * FROM Usuario WHERE id_user = ?');
         $stmt->execute([$users['estudante']['id']]);
         $synced = sincronizarUsuario($pdo, $stmt->fetch(), $users['estudante']['login'], $prefix . ' sincronizado');
@@ -273,11 +281,11 @@ try {
 
     $pdo->prepare('UPDATE Usuario SET matricula = ?, email = ? WHERE id_user = ?')
         ->execute(['20260001', 'aluno@example.invalid', $users['estudante']['id']]);
-    $r = requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['tipo_perfil' => 'estudante']), true);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['tipo_perfil' => 'estudante']), true);
     $json = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR);
     verificar($r['status'] === 200 && $json['ok'] && !isset($r['headers']['location']), 'salva via AJAX sem redirecionar a página');
     verificar((int) $json['usuario']['id_user'] === $users['estudante']['id'] && $json['usuario']['matricula'] === '20260001' && $json['usuario']['email'] === 'aluno@example.invalid' && $json['usuario']['forma_login'] === 'teste' && $json['usuario']['tipo_perfil'] === 'estudante', 'retorna dados, forma de login e perfil do usuário selecionado');
-    $r = requisicao($admin, '/pages_admin/perfis.php', array_replace($post, ['csrf_token' => 'invalido']), true);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($post, ['csrf_avisos' => 'invalido']), true);
     verificar($r['status'] === 403 && json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === false, 'AJAX também exige CSRF válido');
 
     $audit = $pdo->prepare("SELECT detalhes_json FROM Log_Auditoria WHERE id_user = ? AND acao = 'alterar_perfil' ORDER BY id_log");
@@ -322,16 +330,17 @@ try {
     $r = requisicao(cliente(), '/login.php', ['tipo_acesso' => 'ldap', 'cpf' => '00000000000', 'senha' => 'nao-enviar']);
     verificar($r['status'] === 400 && !isset($r['headers']['location']), 'método removido é rejeitado sem autenticação nem redirecionamento');
 
-    // Gerenciar Avisos: acesso, avisos e progressão pré-bloqueio -> banimento.
+    // Gerenciar usuários: acesso, avisos, edição sem descrição e progressão pré-bloqueio -> banimento.
     foreach ([$student, $lab] as $semPermissao) {
-        verificar(requisicao($semPermissao, '/pages_admin/controlar_aluno.php')['status'] === 403, 'somente administrador gerencia avisos');
+        verificar(requisicao($semPermissao, '/pages_admin/gerenciar_usuarios.php')['status'] === 403, 'somente administrador gerencia usuários');
+        verificar(requisicao($semPermissao, '/pages_admin/controlar_aluno.php')['status'] === 403, 'endereço antigo também exige administrador');
     }
-    $listaAvisos = requisicao($admin, '/pages_admin/controlar_aluno.php?q=' . rawurlencode($prefix));
-    verificar($listaAvisos['status'] === 200 && !str_contains($listaAvisos['body'], 'Banco de dados indisponível'), 'lista de avisos carrega usuários dos três perfis com busca');
+    $listaAvisos = requisicao($admin, '/pages_admin/gerenciar_usuarios.php?q=' . rawurlencode($prefix));
+    verificar($listaAvisos['status'] === 200 && !str_contains($listaAvisos['body'], 'Banco de dados indisponível'), 'lista de usuários carrega os três perfis com busca');
     foreach (['outro_admin', 'laboratorista', 'estudante'] as $grupo) {
-        verificar(str_contains($listaAvisos['body'], 'id="card-' . $users[$grupo]['id'] . '"'), 'avisos inclui perfil ' . $grupo);
+        verificar(str_contains($listaAvisos['body'], 'id="card-' . $users[$grupo]['id'] . '"'), 'listagem inclui perfil ' . $grupo);
     }
-    $buscaAvisos = '/pages_admin/controlar_aluno.php?q=' . rawurlencode($prefix);
+    $buscaAvisos = '/pages_admin/gerenciar_usuarios.php?q=' . rawurlencode($prefix);
     $r = requisicao($admin, $buscaAvisos . '&perfis[]=estudante');
     verificar(str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"')
         && !str_contains($r['body'], 'id="card-' . $users['laboratorista']['id'] . '"')
@@ -342,20 +351,24 @@ try {
         && !str_contains($r['body'], 'id="card-' . $users['outro_admin']['id'] . '"'), 'filtro permite selecionar vários perfis');
     preg_match('/name="csrf_avisos" value="([a-f0-9]+)"/', $listaAvisos['body'], $m);
     $avisosToken = $m[1] ?? '';
-    verificar(strlen($avisosToken) === 64, 'gestão de avisos fornece proteção CSRF');
+    verificar(strlen($avisosToken) === 64, 'gestão de usuários fornece proteção CSRF');
+    $editAdminPost = ['csrf_avisos' => $avisosToken, 'action' => 'edit_user', 'id_user' => $users['estudante']['id'], 'nome' => $prefix . ' editado adm', 'matricula' => '20269999', 'descricao' => 'Ignorar no admin'];
+    $rEditAdm = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $editAdminPost, true);
+    verificar($rEditAdm['status'] === 200 && json_decode($rEditAdm['body'], true)['ok'] === true, 'administrador edita perfil na página unificada');
+    verificar($pdo->query('SELECT descricao FROM Usuario WHERE id_user = ' . $users['estudante']['id'])->fetchColumn() === $perfilAntes['descricao'], 'edição pelo admin preserva descrição já salva no banco');
     $pinPost = ['csrf_avisos' => $avisosToken, 'action' => 'set_pin', 'fixado' => '1', 'id_user' => $users['estudante']['id']];
-    verificar(requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['csrf_avisos' => '']))['status'] === 403, 'fixação exige CSRF');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['csrf_avisos' => '']))['status'] === 403, 'fixação exige CSRF');
     foreach ([$student, $lab] as $semPermissao) {
-        verificar(requisicao($semPermissao, '/pages_admin/controlar_aluno.php', $pinPost)['status'] === 403, 'outros perfis não fixam usuários');
+        verificar(requisicao($semPermissao, '/pages_admin/gerenciar_usuarios.php', $pinPost)['status'] === 403, 'outros perfis não fixam usuários');
     }
-    verificar(requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['fixado' => 'invalido']))['status'] === 422, 'fixação rejeita estado inválido');
-    verificar(requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['id_user' => 2147483647]))['status'] === 422, 'fixação rejeita usuário inexistente');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['fixado' => 'invalido']))['status'] === 422, 'fixação rejeita estado inválido');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['id_user' => 2147483647]))['status'] === 422, 'fixação rejeita usuário inexistente');
     foreach (['estudante', 'laboratorista', 'outro_admin'] as $indice => $alvo) {
-        $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['id_user' => $users[$alvo]['id']]));
+        $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['id_user' => $users[$alvo]['id']]));
         $dadosPin = json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR);
         verificar($r['status'] === 200 && $dadosPin['ok'] && count($dadosPin['fixados']) === $indice + 1, 'fixa usuário do perfil ' . $alvo);
     }
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $pinPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $pinPost);
     verificar(count(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['fixados']) === 3, 'repetir fixação não duplica nem ocupa vaga');
     $r = requisicao($admin, $buscaAvisos, array_replace($pinPost, ['id_user' => $users['admin']['id']]));
     verificar($r['status'] === 422 && count(usuariosFixadosAvisos($pdo, $users['admin']['id'])) === 3, 'servidor rejeita quarto fixado mesmo com busca ativa');
@@ -364,24 +377,24 @@ try {
     verificar(strpos($r['body'], 'id="card-' . $users['estudante']['id'] . '"') < strpos($r['body'], 'id="card-' . $users['bloqueado']['id'] . '"'), 'fixado persiste no topo ao recarregar');
     $r = requisicao($admin, $buscaAvisos . '&perfis[]=laboratorista');
     verificar(str_contains($r['body'], 'id="card-' . $users['laboratorista']['id'] . '"') && !str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"'), 'fixações respeitam filtros sem remover fixados ocultos');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['fixado' => '0']));
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['fixado' => '0']));
     verificar(count(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['fixados']) === 2, 'desafixar libera vaga');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($pinPost, ['id_user' => $users['admin']['id']]));
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($pinPost, ['id_user' => $users['admin']['id']]));
     verificar(count(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['fixados']) === 3, 'nova fixação ocupa vaga liberada');
     foreach (usuariosFixadosAvisos($pdo, $users['admin']['id']) as $fixadoId) {
         definirUsuarioFixadoAvisos($pdo, $users['admin']['id'], $fixadoId, false);
     }
     verificar(usuariosFixadosAvisos($pdo, $users['admin']['id']) === [], 'remove fixações temporárias');
     $avisosPost = ['csrf_avisos' => $avisosToken, 'id_user' => $users['estudante']['id'], 'action' => 'toggle_block'];
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($avisosPost, ['csrf_avisos' => '']));
-    verificar($r['status'] === 403, 'rejeita alteração de avisos sem CSRF');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['csrf_avisos' => '']));
+    verificar($r['status'] === 403, 'rejeita alteração sem CSRF');
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar($r['status'] === 422 && !json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'], 'servidor impede banir quem ainda não está pré-bloqueado');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($avisosPost, ['id_user' => $users['admin']['id']]));
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['id_user' => $users['admin']['id']]));
     verificar($r['status'] === 422, 'administrador não pode banir a própria conta');
 
     $prePost = array_replace($avisosPost, ['action' => 'toggle_preblock', 'motivo' => 'Pré-bloqueio temporário da suíte local']);
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $prePost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $prePost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'administrador pré-bloqueia aluno');
     $r = requisicao($admin, $buscaAvisos . '&situacoes[]=bloqueados');
     verificar(str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"')
@@ -402,14 +415,14 @@ try {
     verificar($r['status'] === 403, 'pré-bloqueado não contorna a restrição enviando pedido diretamente');
 
     foreach (['estudante', 'laboratorista', 'outro_admin'] as $destinatario) {
-        $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($avisosPost, ['action' => 'send_notice', 'id_user' => $users[$destinatario]['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso temporário de validação', 'humor' => 'neutro']));
+        $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['action' => 'send_notice', 'id_user' => $users[$destinatario]['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso temporário de validação', 'humor' => 'neutro']));
         verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'envia aviso para ' . $destinatario);
     }
     $notificacoes = $pdo->prepare('SELECT COUNT(*) FROM Notificacao WHERE titulo = ?');
     $notificacoes->execute([$prefix]);
     verificar((int) $notificacoes->fetchColumn() === 3, 'avisos persistem para os três destinatários');
 
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['bloqueado'] === 1, 'banimento é permitido após pré-bloqueio');
     $r = requisicao($admin, $buscaAvisos . '&perfis[]=estudante&situacoes[]=banidos');
     verificar(str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"')
@@ -419,34 +432,35 @@ try {
     verificar(requisicao($preClient, '/index.php')['status'] === 403, 'banido perde acesso na sessão já aberta');
     $r = requisicao(cliente(), '/login.php', ['tipo_acesso' => 'teste', 'cpf' => $users['estudante']['login'], 'senha' => $password]);
     verificar($r['status'] === 200 && !isset($r['headers']['location']), 'banido não consegue entrar novamente');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['bloqueado'] === 0, 'administrador pode remover banimento');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $prePost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $prePost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['pre_bloqueado'] === 0, 'pré-bloqueio pode ser removido separadamente');
-    verificar(requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost)['status'] === 422, 'Banir volta a ser indisponível após remover o pré-bloqueio');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost)['status'] === 422, 'Banir volta a ser indisponível após remover o pré-bloqueio');
 
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($prePost, ['id_user' => $users['laboratorista']['id']]));
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($prePost, ['id_user' => $users['laboratorista']['id']]));
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'pré-bloqueio também funciona para laboratorista');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($avisosPost, ['id_user' => $users['laboratorista']['id']]));
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['id_user' => $users['laboratorista']['id']]));
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['bloqueado'] === 1, 'banimento também funciona para laboratorista');
     verificar(requisicao($lab, '/pages_laboratorista/index.php')['status'] === 403, 'laboratorista banido perde acesso');
-    requisicao($admin, '/pages_admin/controlar_aluno.php', array_replace($avisosPost, ['id_user' => $users['laboratorista']['id']]));
+    requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['id_user' => $users['laboratorista']['id']]));
     requisicao($lab, '/login.php', ['tipo_acesso' => 'teste', 'cpf' => $users['laboratorista']['login'], 'senha' => $password]);
 
     $pdo->prepare('INSERT INTO Pedido (id_user, status, data_criacao) VALUES (?, ?, CURDATE())')->execute([$users['estudante']['id'], 'em-atraso']);
     $pedidoTemporario = (int) $pdo->lastInsertId();
     $r = requisicao($admin, $buscaAvisos . '&situacoes[]=bloqueados');
     verificar(str_contains($r['body'], 'id="card-' . $users['estudante']['id'] . '"'), 'filtro Bloqueados inclui bloqueio automático por atraso');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['bloqueado'] === 1, 'pré-bloqueio automático também permite banimento');
-    $r = requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar(!json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'], 'mantém a regra de devolução pendente para remover banimento');
     $pdo->prepare('UPDATE Pedido SET status = ? WHERE id_pedido = ?')->execute(['finalizado', $pedidoTemporario]);
-    requisicao($admin, '/pages_admin/controlar_aluno.php', $avisosPost);
+    requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     $pdo->prepare('DELETE FROM Pedido WHERE id_pedido = ?')->execute([$pedidoTemporario]);
 
     $homeAdmin = requisicao($admin, '/pages_admin/index.php');
     verificar(str_contains($homeAdmin['body'], 'Entrar como Estudante') && str_contains($homeAdmin['body'], 'Entrar como Laboratorista'), 'rodapé administrativo oferece as duas visualizações');
+    verificar(str_contains($homeAdmin['body'], 'gerenciar_usuarios.php') && !str_contains($homeAdmin['body'], 'perfis.php') && !str_contains($homeAdmin['body'], 'controlar_aluno.php'), 'painel admin exibe atalho único Gerenciar usuários');
     foreach (['Davi Cadoná Marion;', 'Emanuel Ziegler Martins;', 'Luiz Fernando Schwanz;', 'Pedro Henrique Toazza;', 'Victor Borba de Moura e Silva.'] as $autor) {
         verificar(str_contains($homeAdmin['body'], $autor), 'rodapé preserva o crédito: ' . $autor);
     }
@@ -468,17 +482,23 @@ try {
     $r = requisicao($admin, '/perfil.php');
     preg_match('/id="adminPreviewConfig" type="application\/json">(.*?)<\/script>/s', $r['body'], $configPerfil);
     verificar($r['status'] === 200 && !json_decode($configPerfil[1] ?? '{}', true)['ativo'], 'perfil do administrador não é confundido com visualização de aluno');
-    $r = requisicao($admin, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['admin'], 'descricao' => 'Perfil pessoal durante visualização', 'email' => 'admin@example.test'], true);
+    $r = requisicao($admin, '/api/perfil_atualizar.php', ['csrf_perfil' => $tokensPerfil['admin'], 'email' => 'admin@example.test'], true);
     verificar($r['status'] === 200 && json_decode($r['body'], true)['ok'], 'administrador edita seu perfil mesmo após visualizar outro painel');
 
     $pdo->prepare('INSERT INTO Categoria (nome) VALUES (?)')->execute([$prefix . ' catálogo temporário']);
     $previewCategoria = (int) $pdo->lastInsertId();
     $pdo->prepare('INSERT INTO Componente (id_cat, nome, qtd_disponivel) VALUES (?, ?, 3)')->execute([$previewCategoria, $prefix . ' componente temporário']);
     $previewComponente = (int) $pdo->lastInsertId();
-    $r = requisicao($admin, '/api/carrinho_add.php', ['id_comp' => $previewComponente, 'quantidade' => 1], true, true);
+    $r = requisicao($admin, '/pages_aluno/item.php?id=' . $previewComponente);
+    preg_match('/X-CSRF-Token.{0,12}([a-f0-9]{64})/', $r['body'], $tokenCarrinho);
+    verificar(!empty($tokenCarrinho[1]), 'visualização de aluno fornece token do carrinho');
+    $r = requisicao($admin, '/api/carrinho_add.php', ['id_comp' => $previewComponente, 'quantidade' => 1], true, true,
+        cabecalhos: ['X-CSRF-Token: ' . $tokenCarrinho[1]]);
     verificar($r['status'] === 200 && json_decode($r['body'], true)['ok'], 'administrador pode adicionar item ao carrinho de demonstração');
     $r = requisicao($admin, '/pages_aluno/carrinho.php');
     verificar($r['status'] === 200 && str_contains($r['body'], $prefix . ' componente temporário'), 'carrinho mostra o item adicionado');
+    verificar((int) $pdo->query('SELECT COUNT(*) FROM Carrinho_Item WHERE id_comp = ' . $previewComponente)->fetchColumn() === 0,
+        'carrinho de demonstração fica na sessão');
     $totalPedidosAntes = (int) $pdo->query('SELECT COUNT(*) FROM Pedido')->fetchColumn();
     $r = requisicao($admin, '/pages_aluno/carrinho.php', ['action' => 'finalizar-pedido', 'cart_payload' => json_encode([['id' => $previewComponente, 'quantidade' => 1]]), 'prazo_devolucao_opcao' => '1-3'], true);
     verificar($r['status'] === 403 && str_contains(json_decode($r['body'], true)['mensagem'], 'Consulte diretamente um laboratorista'), 'envio de pedido do administrador é recusado no servidor');
@@ -495,16 +515,22 @@ try {
     }
     verificar(requisicao($admin, '/api/pedido_atraso_nota.php?acao=buscar&id_pedido=1', null, true)['status'] === 403, 'GET que cria nota de pedido também é recusado');
     verificar(requisicao($admin, '/pages_laboratorista/relatório_geral.php?action=emitir', null, true)['status'] === 403, 'emissão por parâmetro GET não contorna a regra');
-    $r = requisicao($admin, '/pages_laboratorista/catalogo.php', ['action' => 'editar', 'id_comp' => $previewComponente, 'nome' => $prefix . ' catálogo editado', 'descricao' => 'Teste temporário', 'qtd_disponivel' => 5]);
+    $r = requisicao($admin, '/pages_laboratorista/catalogo.php?id=' . $previewComponente);
+    preg_match('/data-item="([^"]+)"/', $r['body'], $registroCatalogo);
+    $itemCatalogo = json_decode(html_entity_decode($registroCatalogo[1] ?? '', ENT_QUOTES), true);
+    verificar(($itemCatalogo['id_comp'] ?? null) === $previewComponente && !empty($itemCatalogo['versao_estoque']),
+        'item do catálogo fornece a versão do estoque');
+    $r = requisicao($admin, '/pages_laboratorista/catalogo.php', ['action' => 'editar', 'id_comp' => $previewComponente, 'nome' => $prefix . ' catálogo editado', 'descricao' => 'Teste temporário', 'qtd_disponivel' => 5, 'versao_estoque' => $itemCatalogo['versao_estoque']]);
     verificar($r['status'] === 302 && $pdo->query('SELECT nome FROM Componente WHERE id_comp = ' . $previewComponente)->fetchColumn() === $prefix . ' catálogo editado', 'administrador mantém permissão de editar o catálogo');
     requisicao($admin, '/pages_admin/index.php');
     $r = requisicao($admin, '/index.php');
     verificar($r['status'] === 302 && $r['headers']['location'] === 'pages_admin/index.php', 'voltar ao administrador encerra a visualização');
 
+    $post['csrf_avisos'] = $avisosToken;
     $post['id_user'] = $users['outro_admin']['id'];
     $post['tipo_perfil'] = 'estudante';
-    verificar(requisicao($admin, '/pages_admin/perfis.php', $post)['status'] === 303, 'administrador pode rebaixar outro administrador');
-    verificar(requisicao($users['outro_admin']['client'], '/pages_admin/perfis.php')['status'] === 403, 'administrador rebaixado perde permissão na sessão existente');
+    verificar(requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $post, true)['status'] === 200, 'administrador pode rebaixar outro administrador');
+    verificar(requisicao($users['outro_admin']['client'], '/pages_admin/gerenciar_usuarios.php')['status'] === 403, 'administrador rebaixado perde permissão na sessão existente');
     $autorRejeitado = false;
     try {
         alterarPerfilUsuario($pdo, $users['outro_admin']['id'], $users['estudante']['id'], 'admin', '127.0.0.1');
@@ -519,10 +545,14 @@ try {
     verificar(requisicao($student, '/index.php')['status'] === 403, 'conta removida perde acesso');
 } finally {
     if ($pdo->inTransaction()) { $pdo->rollBack(); }
-    if ($previewComponente !== null) $pdo->prepare('DELETE FROM Componente WHERE id_comp = ?')->execute([$previewComponente]);
+    if ($previewComponente !== null) {
+        $pdo->prepare('DELETE FROM Movimentacao_Estoque WHERE id_comp = ?')->execute([$previewComponente]);
+        $pdo->prepare('DELETE FROM Componente WHERE id_comp = ?')->execute([$previewComponente]);
+    }
     if ($previewCategoria !== null) $pdo->prepare('DELETE FROM Categoria WHERE id_cat = ?')->execute([$previewCategoria]);
     if ($ids) {
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $pdo->prepare("DELETE FROM Movimentacao_Estoque WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Notificacao WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Pedido WHERE id_user IN ({$placeholders})")->execute($ids);
         $pdo->prepare("DELETE FROM Log_Auditoria WHERE id_user IN ({$placeholders})")->execute($ids);

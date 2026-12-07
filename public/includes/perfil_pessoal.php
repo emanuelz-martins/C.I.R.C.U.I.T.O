@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-const PERFIL_DESCRICAO_LIMITE = 500;
-
 function tokenPerfilPessoal(): string
 {
     if (empty($_SESSION['csrf_perfil_pessoal'])) {

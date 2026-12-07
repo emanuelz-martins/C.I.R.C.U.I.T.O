@@ -14,6 +14,7 @@ if ($user_perfil === 'admin' && ($_SESSION['admin_visualizacao'] ?? '') !== 'est
 
 require_once '../src/config/database.php';
 require_once 'includes/pre_bloqueio_aluno.php';
+require_once __DIR__ . '/../src/services/estoque.php';
 
 /* ── Dados do usuário autenticado (via sessão) ── */
 $authUser = $_SESSION['auth_user'] ?? [];
@@ -22,7 +23,9 @@ $usuario_tipo_conta = is_array($authUser) ? (string) ($authUser['perfil'] ?? '')
 $alunoPreBloqueado = false;
 
 /* ── Categorias e componentes: serão carregados do BD ── */
+$busca = trim((string) ($_GET['q'] ?? ''));
 $categorias = [];
+$total_itens = 0;
 $db_ok = false;
 
 try {
@@ -30,27 +33,54 @@ try {
     $idUsuario = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
     $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, $idUsuario);
     $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
-    
-    /* Busca todas as categorias com seus componentes */
-    $stmt = $pdo->prepare('
-        SELECT
-            cat.id_cat,
-            cat.nome,
-            c.id_comp,
-            c.nome AS comp_nome,
-            c.descricao,
-            c.qtd_disponivel,
-            c.qtd_max_user,
-            c.imagem_url,
-            c.status_atual
-        FROM Categoria cat
-        LEFT JOIN Componente c ON c.id_cat = cat.id_cat
-        ORDER BY cat.nome, c.nome
-    ');
-    $stmt->execute();
+
+    /* Busca categorias e componentes (quando há termo, filtra apenas por nome do componente ou da categoria) */
+    if ($busca !== '') {
+        $termoLike = '%' . strtr($busca, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']) . '%';
+        $stmt = $pdo->prepare("
+            SELECT
+                cat.id_cat,
+                cat.nome,
+                c.id_comp,
+                c.nome AS comp_nome,
+                c.descricao,
+                c.qtd_disponivel,
+                c.qtd_max_user,
+                c.nivel_minimo,
+                c.imagem_url,
+                c.status_atual
+            FROM Categoria cat
+            INNER JOIN Componente c ON c.id_cat = cat.id_cat
+            WHERE c.nome LIKE :q_comp ESCAPE '\\\\'
+               OR cat.nome LIKE :q_cat ESCAPE '\\\\'
+            ORDER BY cat.nome, c.nome
+        ");
+        $stmt->execute([
+            'q_comp' => $termoLike,
+            'q_cat'  => $termoLike,
+        ]);
+    } else {
+        $stmt = $pdo->prepare('
+            SELECT
+                cat.id_cat,
+                cat.nome,
+                c.id_comp,
+                c.nome AS comp_nome,
+                c.descricao,
+                c.qtd_disponivel,
+                c.qtd_max_user,
+                c.nivel_minimo,
+                c.imagem_url,
+                c.status_atual
+            FROM Categoria cat
+            LEFT JOIN Componente c ON c.id_cat = cat.id_cat
+            ORDER BY cat.nome, c.nome
+        ');
+        $stmt->execute();
+    }
     $resultados = $stmt->fetchAll();
     $db_ok = true;
-    
+
     /* Agrupa componentes por categoria */
     foreach ($resultados as $row) {
         $cat_id = $row['id_cat'];
@@ -62,19 +92,23 @@ try {
             ];
         }
         if (!empty($row['id_comp'])) {
-            $disponivel = (($row['status_atual'] ?? 'indisponivel') === 'disponivel') && ((int)$row['qtd_disponivel'] > 0);
+            $estoqueEmprestavel = estoqueEmprestavel($row);
             $categorias[$cat_id]['itens'][] = [
                 'id'           => $row['id_comp'],
                 'nome'         => $row['comp_nome'],
                 'descricao'    => $row['descricao'],
-                'estoque'      => $row['qtd_disponivel'],
+                'estoque'      => $estoqueEmprestavel,
                 'qtd_max_user' => $row['qtd_max_user'],
                 'img'          => $row['imagem_url'],
-                'disponivel'   => $disponivel,
+                'disponivel'   => $estoqueEmprestavel > 0,
             ];
+            $total_itens++;
         }
     }
-    $categorias = array_values($categorias);
+    $categorias = array_values(array_filter(
+        $categorias,
+        static fn (array $cat): bool => !empty($cat['itens'])
+    ));
 } catch (Throwable) {
     /* BD indisponível – será exibido aviso na página */
 }
@@ -312,38 +346,6 @@ require_once 'includes/header.php';
 
             .how-to-title { font-size: 1.9rem; }
         }
-
-        .site-footer {
-            border-top: 1px solid var(--borda-sutil);
-            padding: 18px 40px 22px;
-            color: var(--texto-auxiliar);
-            font-size: 0.85rem;
-            letter-spacing: 0.04em;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .site-footer .github-link {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--texto-auxiliar);
-            transition: color 0.15s;
-        }
-
-        .site-footer .github-link:hover {
-            color: var(--texto-principal);
-        }
-
-        .site-footer .github-link svg {
-            width: 17px;
-            height: 17px;
-        }
-
-        @media (max-width: 860px) {
-            .site-footer { padding: 16px 20px 20px; }
-        }
     </style>
 </head>
 <body>
@@ -441,6 +443,7 @@ require_once 'includes/header.php';
     </div>
     <?php endif; ?>
 
+    <?php if ($busca === ''): ?>
     <!-- Card "Como usar a plataforma?" -->
     <section class="how-to-card">
         <h2 class="how-to-title">Como usar<br>a plataforma?</h2>
@@ -468,6 +471,17 @@ require_once 'includes/header.php';
             </div>
         </div>
     </section>
+    <?php else: ?>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:28px;">
+        <p style="color:var(--texto-secundario);font-size:0.95rem;">
+            Resultados da busca por <strong style="color:var(--texto-principal);">"<?= htmlspecialchars($busca) ?>"</strong>
+            (<?= $total_itens ?> <?= $total_itens === 1 ? 'item encontrado' : 'itens encontrados' ?>)
+        </p>
+        <a href="index.php" style="color:var(--texto-principal);font-size:0.88rem;font-weight:600;text-decoration:none;padding:8px 14px;border-radius:10px;background:var(--bg-controle);border:1px solid var(--borda-controle);">
+            Limpar busca
+        </a>
+    </div>
+    <?php endif; ?>
 
     <!-- Seções de categorias -->
     <?php if (!$db_ok): ?>
@@ -477,7 +491,12 @@ require_once 'includes/header.php';
     </div>
     <?php elseif (empty($categorias)): ?>
     <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave); margin-bottom: 40px;">
-        <p>Nenhuma categoria ou componente disponível no momento.</p>
+        <?php if ($busca !== ''): ?>
+            <p style="margin-bottom:14px;">Nenhum componente ou categoria encontrado para <strong>"<?= htmlspecialchars($busca) ?>"</strong>.</p>
+            <a href="index.php" style="display:inline-block;padding:10px 18px;border-radius:10px;background:var(--bg-controle);border:1px solid var(--borda-controle);color:var(--texto-principal);text-decoration:none;font-size:0.88rem;font-weight:600;">Ver catálogo completo</a>
+        <?php else: ?>
+            <p>Nenhuma categoria ou componente disponível no momento.</p>
+        <?php endif; ?>
     </div>
     <?php else: ?>
     <?php foreach ($categorias as $categoria): ?>
@@ -496,7 +515,7 @@ require_once 'includes/header.php';
                     class="component-card <?= !($item['disponivel'] ?? true) ? 'out-of-stock' : '' ?>"
                     href="pages_aluno/item.php?id=<?= (int) $item['id'] ?>"
                     data-disabled="<?= !($item['disponivel'] ?? true) ? '1' : '0' ?>"
-                    onclick="if (this.dataset.disabled === '1') { event.preventDefault(); alert('Produto fora de estoque.'); }"
+                    onclick="if (this.dataset.disabled === '1') { event.preventDefault(); alert('Este item está indisponível para empréstimo.'); }"
                 >
 
                     <?php if (!empty($item['img'])): ?>
@@ -517,9 +536,9 @@ require_once 'includes/header.php';
                     <div class="card-body">
                         <div class="card-name"><?= htmlspecialchars($item['nome']) ?></div>
                         <?php if (($item['disponivel'] ?? true)): ?>
-                        <div class="card-stock"><?= (int)$item['estoque'] ?> unidades em estoque</div>
+                        <div class="card-stock"><?= (int)$item['estoque'] ?> <?= $item['estoque'] === 1 ? 'unidade para empréstimo' : 'unidades para empréstimo' ?></div>
                         <?php else: ?>
-                        <div class="card-stock out">Produto fora de estoque</div>
+                        <div class="card-stock out">Indisponível</div>
                         <?php endif; ?>
                         <?php if (!empty($item['qtd_max_user']) && (int)$item['qtd_max_user'] > 0): ?>
                         <div class="card-stock" style="color:var(--texto-placeholder)">Máx. por usuário: <?= (int)$item['qtd_max_user'] ?> unid.</div>
@@ -547,16 +566,6 @@ require_once 'includes/header.php';
     <?php endif; ?>
 
 </main>
-
-<footer class="site-footer">
-    <span>C.I.R.C.U.I.T.O.</span>
-    <span style="color: var(--texto-auxiliar); font-size: 0.8rem;">• <?= htmlspecialchars($usuario_tipo_conta) ?></span>
-    <a class="github-link" href="https://github.com/" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.71.5.1.68-.22.68-.5 0-.24-.01-1.03-.01-1.87-2.78.62-3.37-1.2-3.37-1.2-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.58 2.36 1.12 2.94.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.09 0-1.13.39-2.06 1.03-2.79-.1-.26-.45-1.31.1-2.74 0 0 .84-.28 2.75 1.07A9.3 9.3 0 0 1 12 6.98c.85 0 1.71.12 2.51.35 1.9-1.35 2.74-1.07 2.74-1.07.55 1.43.2 2.48.1 2.74.64.73 1.03 1.66 1.03 2.79 0 3.96-2.34 4.82-4.57 5.08.36.32.69.95.69 1.93 0 1.39-.01 2.5-.01 2.85 0 .27.18.6.69.5A10.24 10.24 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"/>
-        </svg>
-    </a>
-</footer>
 
 <script>
     function scrollCarousel(id, direction) {

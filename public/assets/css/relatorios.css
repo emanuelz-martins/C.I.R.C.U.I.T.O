@@ -151,6 +151,81 @@
 .report-list-item strong { overflow-wrap: anywhere; }
 .report-list-item small { display: block; margin-top: 4px; color: var(--texto-secundario); overflow-wrap: anywhere; }
 .report-list-item:hover { background: var(--bg-controle-alt); }
+
+.report-list-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+.report-list-row:hover { background: var(--bg-controle-alt); }
+.report-list-link {
+    flex: 1;
+    min-width: 0;
+    padding: 15px 0 15px 20px;
+    color: var(--texto-principal);
+    text-decoration: none;
+    display: block;
+}
+.report-list-link strong { display: block; overflow-wrap: anywhere; }
+.report-list-link small { display: block; margin-top: 4px; color: var(--texto-secundario); overflow-wrap: anywhere; }
+.report-list-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 18px;
+    flex-shrink: 0;
+}
+.report-list-meta form { margin: 0; }
+.report-btn-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--borda-controle);
+    background: var(--bg-controle);
+    color: var(--texto-principal);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+.report-btn-action:hover {
+    background: var(--bg-controle-hover);
+    border-color: var(--borda-foco);
+}
+.report-btn-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--borda-erro);
+    background: var(--bg-erro-card);
+    color: var(--texto-erro);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+.report-btn-delete:hover {
+    background: var(--bg-erro-hover);
+    border-color: var(--cor-erro);
+}
+.report-btn.report-danger {
+    border-color: var(--borda-erro);
+    background: var(--bg-erro-card);
+    color: var(--texto-erro);
+}
+.report-btn.report-danger:hover {
+    background: var(--bg-erro-hover);
+    border-color: var(--cor-erro);
+}
 .report-order > summary { grid-template-columns: minmax(0, 1fr) auto 24px; border-radius: 14px; }
 .report-caret {
     width: 8px;
@@ -196,10 +271,10 @@
     background: var(--status-pronto-bg); color: var(--status-pronto-texto);
 }
 .report-badge[data-status="em-andamento"] { background: var(--status-andamento-bg); color: var(--status-andamento-texto); }
-.report-badge:is([data-status="finalizado"], [data-status="devolvido"]) {
+.report-badge:is([data-status="finalizado"], [data-status="devolvido"], [data-status="enviado-verde"]) {
     background: var(--status-finalizado-bg); color: var(--status-finalizado-texto);
 }
-.report-badge:is([data-status="em-atraso"], [data-status="negado"], [data-status="cancelado"]) {
+.report-badge:is([data-status="em-atraso"], [data-status="negado"], [data-status="cancelado"], [data-status="nao-enviado"]) {
     background: var(--status-cancelado-bg); color: var(--status-cancelado-texto);
 }
 

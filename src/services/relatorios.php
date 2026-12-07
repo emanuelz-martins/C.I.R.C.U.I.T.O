@@ -70,12 +70,24 @@ function relatorioGerar(PDO $pdo, int $autor, string $nome, string $tipo, string
 
 function relatorioConsultar(PDO $pdo, int $id, int $usuario, bool $admin): ?array
 {
-    $acesso = $admin ? '(id_autor = ? OR enviado_em IS NOT NULL)' : 'id_autor = ?';
-    $stmt = $pdo->prepare(
-        "SELECT id_relatorio, id_autor, nome_autor, tipo, filtros_json, conteudo_json, total_registros, criado_em, enviado_em, lido
-         FROM Relatorio WHERE id_relatorio = ? AND $acesso"
-    );
-    $stmt->execute([$id, $usuario]);
+    if ($admin) {
+        $stmt = $pdo->prepare(
+            "SELECT r.id_relatorio, r.id_autor, r.nome_autor, r.tipo, r.filtros_json, r.conteudo_json,
+                    r.total_registros, r.criado_em, r.enviado_em, r.lido, ra.arquivado_em
+             FROM Relatorio r
+             LEFT JOIN Relatorio_Arquivado ra ON ra.id_relatorio = r.id_relatorio AND ra.id_user = ?
+             WHERE r.id_relatorio = ? AND (r.enviado_em IS NOT NULL OR r.tipo = 'gerencial')"
+        );
+        $stmt->execute([$usuario, $id]);
+    } else {
+        $stmt = $pdo->prepare(
+            "SELECT r.id_relatorio, r.id_autor, r.nome_autor, r.tipo, r.filtros_json, r.conteudo_json,
+                    r.total_registros, r.criado_em, r.enviado_em, r.lido, NULL AS arquivado_em
+             FROM Relatorio r
+             WHERE r.id_relatorio = ? AND r.id_autor = ?"
+        );
+        $stmt->execute([$id, $usuario]);
+    }
     $registro = $stmt->fetch(PDO::FETCH_ASSOC);
     return $registro === false ? null : $registro;
 }
@@ -110,20 +122,150 @@ function relatorioDefinirEnvio(PDO $pdo, int $id, int $usuario, bool $marcarLido
     }
 }
 
-function relatorioHistorico(PDO $pdo, int $usuario, bool $recebidos, string $tipo, int $pagina): array
+/**
+ * Exclui apenas relatório próprio ainda não enviado.
+ * @return 'ok'|'ja_enviado'|'nao_encontrado'
+ */
+function relatorioExcluirStatus(PDO $pdo, int $id, int $usuario): string
 {
-    $params = $recebidos ? [] : [$usuario];
-    $where = $recebidos ? 'enviado_em IS NOT NULL' : 'id_autor = ?';
-    if ($tipo !== '') {
-        $where .= ' AND tipo = ?';
-        $params[] = $tipo;
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT tipo, enviado_em FROM Relatorio
+             WHERE id_relatorio = ? AND id_autor = ? AND tipo IN ('estoque', 'emprestimos')
+             FOR UPDATE"
+        );
+        $stmt->execute([$id, $usuario]);
+        $registro = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$registro) {
+            $pdo->rollBack();
+            return 'nao_encontrado';
+        }
+        if ($registro['enviado_em'] !== null) {
+            $pdo->rollBack();
+            return 'ja_enviado';
+        }
+        $pdo->prepare('DELETE FROM Relatorio_Pedido WHERE id_relatorio = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM Relatorio WHERE id_relatorio = ?')->execute([$id]);
+        relatorioAuditar($pdo, $usuario, 'relatorio_excluido', ['id' => $id, 'tipo' => $registro['tipo']]);
+        $pdo->commit();
+        return 'ok';
+    } catch (Throwable $erro) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $erro;
     }
-    $ordem = $recebidos ? 'enviado_em DESC, id_relatorio DESC' : 'id_relatorio DESC';
+}
+
+function relatorioExcluir(PDO $pdo, int $id, int $usuario): bool
+{
+    return relatorioExcluirStatus($pdo, $id, $usuario) === 'ok';
+}
+
+function relatorioArquivar(PDO $pdo, int $id, int $adminId, bool $arquivar): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT id_relatorio FROM Relatorio WHERE id_relatorio = ? AND enviado_em IS NOT NULL FOR UPDATE');
+        $stmt->execute([$id]);
+        if (!$stmt->fetchColumn()) {
+            $pdo->rollBack();
+            return false;
+        }
+        if ($arquivar) {
+            $ins = $pdo->prepare(
+                'INSERT INTO Relatorio_Arquivado (id_relatorio, id_user, arquivado_em)
+                 VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE arquivado_em = arquivado_em'
+            );
+            $ins->execute([$id, $adminId, relatorioAgora()->format('Y-m-d H:i:s')]);
+            if ($ins->rowCount() > 0) {
+                relatorioAuditar($pdo, $adminId, 'relatorio_arquivado', ['id' => $id]);
+            }
+        } else {
+            $del = $pdo->prepare('DELETE FROM Relatorio_Arquivado WHERE id_relatorio = ? AND id_user = ?');
+            $del->execute([$id, $adminId]);
+            if ($del->rowCount() > 0) {
+                relatorioAuditar($pdo, $adminId, 'relatorio_desarquivado', ['id' => $id]);
+            }
+        }
+        $pdo->commit();
+        return true;
+    } catch (Throwable $erro) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $erro;
+    }
+}
+
+function relatorioHistorico(PDO $pdo, int $usuario, string $lista, string $tipo, int $pagina, bool $admin = false): array
+{
     $limite = RELATORIOS_POR_PAGINA + 1;
     $inicio = ($pagina - 1) * RELATORIOS_POR_PAGINA;
+
+    if ($lista === 'recebidos') {
+        $params = [$usuario];
+        $where = 'r.enviado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM Relatorio_Arquivado ra WHERE ra.id_relatorio = r.id_relatorio AND ra.id_user = ?)';
+        if ($tipo !== '') {
+            $where .= ' AND r.tipo = ?';
+            $params[] = $tipo;
+        }
+        $stmt = $pdo->prepare(
+            "SELECT r.id_relatorio, r.nome_autor, r.tipo, r.total_registros, r.criado_em, r.enviado_em, r.lido, NULL AS arquivado_em
+             FROM Relatorio r
+             WHERE $where
+             ORDER BY r.enviado_em DESC, r.id_relatorio DESC
+             LIMIT $limite OFFSET $inicio"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    if ($lista === 'arquivados') {
+        $params = [$usuario];
+        $where = 'r.enviado_em IS NOT NULL';
+        if ($tipo !== '') {
+            $where .= ' AND r.tipo = ?';
+            $params[] = $tipo;
+        }
+        $stmt = $pdo->prepare(
+            "SELECT r.id_relatorio, r.nome_autor, r.tipo, r.total_registros, r.criado_em, r.enviado_em, r.lido, ra.arquivado_em
+             FROM Relatorio r
+             INNER JOIN Relatorio_Arquivado ra ON ra.id_relatorio = r.id_relatorio AND ra.id_user = ?
+             WHERE $where
+             ORDER BY ra.arquivado_em DESC, r.id_relatorio DESC
+             LIMIT $limite OFFSET $inicio"
+        );
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    if ($admin) {
+        $stmt = $pdo->prepare(
+            "SELECT r.id_relatorio, r.nome_autor, r.tipo, r.total_registros, r.criado_em, r.enviado_em, r.lido, NULL AS arquivado_em
+             FROM Relatorio r
+             WHERE r.tipo = 'gerencial'
+             ORDER BY r.criado_em DESC, r.id_relatorio DESC
+             LIMIT $limite OFFSET $inicio"
+        );
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $params = [$usuario];
+    $where = 'r.id_autor = ?';
+    if ($tipo !== '') {
+        $where .= ' AND r.tipo = ?';
+        $params[] = $tipo;
+    }
     $stmt = $pdo->prepare(
-        "SELECT id_relatorio, nome_autor, tipo, total_registros, criado_em, enviado_em, lido FROM Relatorio
-         WHERE $where ORDER BY $ordem LIMIT $limite OFFSET $inicio"
+        "SELECT r.id_relatorio, r.nome_autor, r.tipo, r.total_registros, r.criado_em, r.enviado_em, r.lido, NULL AS arquivado_em
+         FROM Relatorio r
+         WHERE $where
+         ORDER BY r.id_relatorio DESC
+         LIMIT $limite OFFSET $inicio"
     );
     $stmt->execute($params);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);

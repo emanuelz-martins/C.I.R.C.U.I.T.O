@@ -4,6 +4,13 @@ checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../includes/pre_bloqueio_aluno.php';
+require_once '../../src/services/carrinho.php';
+require_once '../../src/services/estoque.php';
+
+$csrfCarrinho = $_SESSION['csrf_carrinho'] ??= bin2hex(random_bytes(32));
+if ($_SESSION['auth_user']['perfil'] === 'estudante') {
+    carrinhoNavegador();
+}
 
 /* ══════════════════════════════════════════════════════════
    Busca o componente pelo id_comp passado via GET (?id=X)
@@ -33,6 +40,7 @@ try {
             c.descricao,
             c.qtd_disponivel,
             c.qtd_max_user,
+            c.nivel_minimo,
             c.status_atual,
             c.imagem_url,
             cat.nome AS categoria_nome
@@ -528,12 +536,10 @@ require_once '../includes/header.php';
             <?php endif; ?>
 
             <?php
-            $est_disponivel = (int) $item['qtd_disponivel'] > 0;
-            $status_ok = !isset($item['status_atual']) || $item['status_atual'] === 'disponivel';
-            $disponivel = $est_disponivel && $status_ok;
+            $qtd_estoque = estoqueEmprestavel($item);
+            $disponivel = $qtd_estoque > 0;
             
             $qtd_max_user = (int) ($item['qtd_max_user'] ?? 0);
-            $qtd_estoque = (int) $item['qtd_disponivel'];
             $qtd_max = $qtd_max_user > 0 ? min($qtd_max_user, $qtd_estoque) : $qtd_estoque;
             $qtd_max = max(1, $qtd_max);
             ?>
@@ -543,7 +549,7 @@ require_once '../includes/header.php';
             <?php endif; ?>
 
             <p class="item-estoque">
-                Quantidade em estoque: <strong><?= (int) $item['qtd_disponivel'] ?></strong>
+                Disponíveis para empréstimo <strong><?= $qtd_estoque ?></strong>
             </p>
 
             <!-- Seletor de quantidade -->
@@ -618,7 +624,7 @@ require_once '../includes/header.php';
 
         fetch('../api/carrinho_add.php', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': <?= json_encode($csrfCarrinho) ?> },
             body: JSON.stringify({ id_comp: idComp, quantidade: qty }),
         })
         .then(r => r.json())

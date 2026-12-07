@@ -20,18 +20,21 @@ $select = static function (string $nome, string $rotulo, array $opcoes, string $
 $dashboard = './index.php';
 $voltar = $admin ? $dashboard : './relat%C3%B3rio_geral.php';
 if ($view === 'detalhe') {
-    $voltar = $url($origem, $origem === 'historico' && $tipo !== '' ? ['tipo' => $tipo] : []);
+    $voltar = $url($origem, !$admin && $origem === 'historico' && $tipo !== '' ? ['tipo' => $tipo] : []);
 }
 $atalhos = [];
 if ($admin) {
     $atalhos[] = ['Recebidos', 'recebidos', []];
+    $atalhos[] = ['Arquivados', 'arquivados', []];
+    $atalhos[] = ['Histórico gerencial', 'historico', []];
+} else {
+    foreach ($tipos as $chaveTipo => $nomeTipo) {
+        $atalhos[] = [match ($chaveTipo) {
+            'estoque' => 'Estoque', 'emprestimos' => 'Empréstimos', default => 'Gerencial',
+        }, 'gerar', ['tipo' => $chaveTipo]];
+    }
+    $atalhos[] = ['Gerados', 'historico', []];
 }
-foreach ($tipos as $chaveTipo => $nomeTipo) {
-    $atalhos[] = [match ($chaveTipo) {
-        'estoque' => 'Estoque', 'emprestimos' => 'Empréstimos', default => 'Gerencial',
-    }, 'gerar', ['tipo' => $chaveTipo]];
-}
-$atalhos[] = ['Gerados', 'historico', []];
 $quantidade = static function (array $relatorio): string {
     $total = (int) $relatorio['total_registros'];
     return $total . ($relatorio['tipo'] === 'estoque'
@@ -73,7 +76,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
     <?php
 };
 ?>
-    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css') ?>">
+    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=3') ?>">
 </head>
 <body>
 <nav class="navbar report-navbar" aria-label="Menu principal">
@@ -105,7 +108,13 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
     <header class="report-heading">
         <div>
             <h1><?= $h($page_title) ?><?= $registro ? ' #' . (int) $registro['id_relatorio'] : '' ?></h1>
-            <?php if ($view === 'gerar'): ?><p><?= $h(RELATORIO_CAMPUS) ?></p><?php endif; ?>
+            <?php if ($view === 'gerar'): ?>
+                <p><?= $h(RELATORIO_CAMPUS) ?></p>
+            <?php elseif ($admin && $view === 'historico'): ?>
+                <p>Consulta somente leitura dos relatórios gerenciais emitidos anteriormente.</p>
+            <?php elseif ($admin && $view === 'arquivados'): ?>
+                <p>Relatórios arquivados apenas na sua conta de administrador.</p>
+            <?php endif; ?>
         </div>
         <a class="report-back" href="<?= $h($voltar) ?>" aria-label="Voltar" title="Voltar">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
@@ -114,7 +123,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
 
     <?php if ($erro !== ''): ?><p class="report-error" role="alert"><?= $h($erro) ?></p><?php endif; ?>
 
-    <?php if ($view === 'gerar'): ?>
+    <?php if ($view === 'gerar' && !$admin): ?>
         <form class="report-panel report-filters" method="post" action="<?= $h($url('gerar', ['tipo' => $tipo])) ?>">
             <input type="hidden" name="acao" value="gerar">
             <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
@@ -131,19 +140,12 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                     <?php $select('status', 'Status do item', RELATORIO_STATUS_ESTOQUE, $campo('status'), 'Todos os status'); ?>
                 <?php else: ?>
                     <?php $select('usuario', 'Estudante', $opcoes['usuario'] ?? [], $campo('usuario'), 'Todos os estudantes'); ?>
-                    <?php if ($tipo === 'emprestimos'): ?>
-                        <?php $select('item', 'Componente', $opcoes['item'] ?? [], $campo('item'), 'Todos os componentes'); ?>
-                        <?php $select('status', 'Status do pedido', RELATORIO_STATUS_PEDIDO, $campo('status'), 'Todos os status'); ?>
-                        <?php $select('status_item', 'Status atual do componente', RELATORIO_STATUS_ESTOQUE, $campo('status_item'), 'Todos os status'); ?>
-                    <?php else: ?>
-                        <?php $select('agrupar', 'Agrupar por', RELATORIO_AGRUPAMENTOS, $campo('agrupar', 'mes')); ?>
-                    <?php endif; ?>
+                    <?php $select('item', 'Componente', $opcoes['item'] ?? [], $campo('item'), 'Todos os componentes'); ?>
+                    <?php $select('status', 'Status do pedido', RELATORIO_STATUS_PEDIDO, $campo('status'), 'Todos os status'); ?>
+                    <?php $select('status_item', 'Status atual do componente', RELATORIO_STATUS_ESTOQUE, $campo('status_item'), 'Todos os status'); ?>
                 <?php endif; ?>
             </div>
             <div class="report-actions">
-                <?php if ($tipo === 'gerencial'): ?>
-                    <label class="report-check"><input type="checkbox" name="anonimo" value="1" <?= $campo('anonimo') === '1' ? 'checked' : '' ?>> Anonimizar dados</label>
-                <?php endif; ?>
                 <a class="report-btn" href="<?= $h($url('gerar', ['tipo' => $tipo])) ?>">Limpar filtros</a>
                 <button class="report-btn report-primary" type="submit">Gerar relatório</button>
             </div>
@@ -170,49 +172,123 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                 };
                 filtrosRelatorio.periodo.addEventListener('change', atualizarDatasRelatorio);
                 atualizarDatasRelatorio();
-                if (filtrosRelatorio.anonimo) {
-                    const atualizarAnonimato = () => {
-                        const anonimo = filtrosRelatorio.anonimo.checked;
-                        filtrosRelatorio.usuario.disabled = anonimo;
-                        filtrosRelatorio.agrupar.querySelector('option[value="usuario"]').disabled = anonimo;
-                        if (anonimo && filtrosRelatorio.agrupar.value === 'usuario') filtrosRelatorio.agrupar.value = 'mes';
-                    };
-                    filtrosRelatorio.anonimo.addEventListener('change', atualizarAnonimato);
-                    atualizarAnonimato();
-                }
             </script>
         <?php endif; ?>
-    <?php elseif ($view === 'recebidos' || $view === 'historico'): ?>
-        <form class="report-list-filter" method="get">
-            <input type="hidden" name="view" value="<?= $h($view) ?>">
-            <?php $select('tipo', 'Tipo de relatório', $tipos, $tipo, 'Todos os tipos'); ?>
-            <button class="report-btn" type="submit">Filtrar</button>
-        </form>
+    <?php elseif (in_array($view, ['recebidos', 'arquivados', 'historico'], true)): ?>
+        <?php if (!($admin && $view === 'historico')): ?>
+            <form class="report-list-filter" method="get">
+                <input type="hidden" name="view" value="<?= $h($view) ?>">
+                <?php $select('tipo', 'Tipo de relatório', $tipos, $tipo, 'Todos os tipos'); ?>
+                <button class="report-btn" type="submit">Filtrar</button>
+            </form>
+        <?php endif; ?>
         <?php if (!$historico && $erro === ''): ?>
-            <p class="report-panel report-empty"><?= $view === 'recebidos' && $tipo === ''
-                ? 'Nenhum relatório recebido.' : 'Nenhum relatório encontrado.' ?></p>
+            <p class="report-panel report-empty"><?= match ($view) {
+                'recebidos' => $tipo === '' ? 'Nenhum relatório recebido.' : 'Nenhum relatório encontrado.',
+                'arquivados' => 'Nenhum relatório arquivado.',
+                default => $admin ? 'Nenhum relatório gerencial no histórico.' : 'Nenhum relatório encontrado.',
+            } ?></p>
         <?php endif; ?>
         <div class="report-list">
-            <?php foreach (array_slice($historico, 0, RELATORIOS_POR_PAGINA) as $item): ?>
-                <a class="report-list-item report-panel" href="<?= $h($url('detalhe', ['id' => $item['id_relatorio'], 'origem' => $view])) ?>">
-                    <span>
-                        <strong><?= $h(RELATORIO_TIPOS[$item['tipo']] . ' #' . $item['id_relatorio']) ?></strong>
-                        <small><?= $h($view === 'recebidos' ? $item['nome_autor'] . ' · ' : '') ?><?= $h($quantidade($item)) ?>
-                            · <?= $h(relatorioData($view === 'recebidos' ? $item['enviado_em'] : $item['criado_em'], true)) ?></small>
-                    </span>
-                    <?php if ($item['enviado_em'] !== null): ?>
-                        <span class="report-badge" data-status="<?= (int) $item['lido'] ? 'finalizado' : 'em-andamento' ?>">
-                            <?= (int) $item['lido'] ? 'Visto' : ($view === 'recebidos' ? 'Novo' : 'Enviado') ?>
-                        </span>
-                    <?php endif; ?>
-                </a>
+            <?php foreach (array_slice($historico, 0, RELATORIOS_POR_PAGINA) as $item):
+                $itemId = (int) $item['id_relatorio'];
+                $itemEnviado = $item['enviado_em'] !== null;
+                $itemLido = (int) $item['lido'] !== 0;
+                $itemEhGerencial = $item['tipo'] === 'gerencial';
+                $tituloItem = (RELATORIO_TIPOS[$item['tipo']] ?? 'Relatório') . ' #' . $itemId;
+            ?>
+                <?php if ($view === 'recebidos'): ?>
+                    <div class="report-list-row report-panel">
+                        <a class="report-list-link" href="<?= $h($url('detalhe', ['id' => $itemId, 'origem' => 'recebidos'])) ?>">
+                            <strong><?= $h($tituloItem) ?></strong>
+                            <small><?= $h($item['nome_autor'] . ' · ' . $quantidade($item) . ' · ' . relatorioData($item['enviado_em'], true)) ?></small>
+                        </a>
+                        <div class="report-list-meta">
+                            <span class="report-badge" data-status="<?= $itemLido ? 'finalizado' : 'em-andamento' ?>">
+                                <?= $itemLido ? 'Visto' : 'Novo' ?>
+                            </span>
+                            <form method="post" action="<?= $h($url('recebidos', $tipo !== '' ? ['tipo' => $tipo] : [])) ?>">
+                                <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                                <input type="hidden" name="acao" value="arquivar">
+                                <input type="hidden" name="id" value="<?= $itemId ?>">
+                                <button class="report-btn-action" type="submit" title="Arquivar relatório" aria-label="Arquivar relatório #<?= $itemId ?>">
+                                    Arquivar
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                <?php elseif ($view === 'arquivados'): ?>
+                    <div class="report-list-row report-panel">
+                        <a class="report-list-link" href="<?= $h($url('detalhe', ['id' => $itemId, 'origem' => 'arquivados'])) ?>">
+                            <strong><?= $h($tituloItem) ?></strong>
+                            <small><?= $h($item['nome_autor'] . ' · ' . $quantidade($item) . ' · Arquivado em ' . relatorioData($item['arquivado_em'] ?? $item['enviado_em'], true)) ?></small>
+                        </a>
+                        <div class="report-list-meta">
+                            <a class="report-btn-action" href="<?= $h($url('exportar', ['id' => $itemId, 'formato' => 'pdf'])) ?>">PDF</a>
+                            <a class="report-btn-action" href="<?= $h($url('exportar', ['id' => $itemId, 'formato' => 'csv'])) ?>">CSV</a>
+                            <form method="post" action="<?= $h($url('arquivados', $tipo !== '' ? ['tipo' => $tipo] : [])) ?>">
+                                <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                                <input type="hidden" name="acao" value="desarquivar">
+                                <input type="hidden" name="id" value="<?= $itemId ?>">
+                                <button class="report-btn-action" type="submit" title="Desarquivar relatório" aria-label="Desarquivar relatório #<?= $itemId ?>">
+                                    Desarquivar
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                <?php elseif ($admin): ?>
+                    <div class="report-list-row report-panel">
+                        <a class="report-list-link" href="<?= $h($url('detalhe', ['id' => $itemId, 'origem' => 'historico'])) ?>">
+                            <strong><?= $h($tituloItem) ?></strong>
+                            <small><?= $h($item['nome_autor'] . ' · ' . $quantidade($item) . ' · ' . relatorioData($item['criado_em'], true)) ?></small>
+                        </a>
+                        <div class="report-list-meta">
+                            <a class="report-btn-action" href="<?= $h($url('exportar', ['id' => $itemId, 'formato' => 'pdf'])) ?>">PDF</a>
+                            <a class="report-btn-action" href="<?= $h($url('exportar', ['id' => $itemId, 'formato' => 'csv'])) ?>">CSV</a>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="report-list-row report-panel">
+                        <a class="report-list-link" href="<?= $h($url('detalhe', ['id' => $itemId, 'origem' => 'historico'])) ?>">
+                            <strong><?= $h($tituloItem) ?></strong>
+                            <small><?= $h($quantidade($item)) ?> · <?= $h(relatorioData($item['criado_em'], true)) ?></small>
+                        </a>
+                        <div class="report-list-meta">
+                            <?php if ($itemEnviado): ?>
+                                <span class="report-badge" data-status="<?= $itemLido ? 'finalizado' : 'enviado-verde' ?>">
+                                    <?= $itemLido ? 'Visto' : 'Enviado' ?>
+                                </span>
+                            <?php else: ?>
+                                <?php if (!$itemEhGerencial): ?>
+                                    <span class="report-badge" data-status="nao-enviado">Não enviado</span>
+                                <?php endif; ?>
+                                <form method="post" action="<?= $h($url('historico', $tipo !== '' ? ['tipo' => $tipo] : [])) ?>" onsubmit="return confirm('Tem certeza que deseja excluir este relatório não enviado?');">
+                                    <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                                    <input type="hidden" name="acao" value="excluir">
+                                    <input type="hidden" name="id" value="<?= $itemId ?>">
+                                    <button class="report-btn-delete" type="submit" title="Excluir relatório não enviado" aria-label="Excluir relatório #<?= $itemId ?>">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="3 6 5 6 21 6"/>
+                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                                            <path d="M10 11v6"/><path d="M14 11v6"/>
+                                            <path d="M9 6V4h6v2"/>
+                                        </svg>
+                                        <span>Excluir</span>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             <?php endforeach; ?>
         </div>
-        <?php $paginacao($view, ['tipo' => $tipo], count($historico) > RELATORIOS_POR_PAGINA); ?>
+        <?php $paginacao($view, $tipo !== '' ? ['tipo' => $tipo] : [], count($historico) > RELATORIOS_POR_PAGINA); ?>
     <?php elseif ($registro && $conteudo): ?>
         <?php
         $enviado = $registro['enviado_em'] !== null;
         $visto = (int) $registro['lido'] !== 0;
+        $arquivadoPorMim = !empty($registro['arquivado_em']);
+        $podeExcluirDetalhe = !$admin && !$enviado && (int) ($registro['id_autor'] ?? 0) === $autor;
         $filtrosSalvos = json_decode($registro['filtros_json'], true, 512, JSON_THROW_ON_ERROR);
         ?>
         <section class="report-panel report-toolbar" aria-label="Ações do relatório">
@@ -220,13 +296,36 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                 <p><strong><?= $h($registro['nome_autor']) ?></strong> · <?= $h(relatorioData($registro['criado_em'], true)) ?> · <?= $h($quantidade($registro)) ?></p>
                 <?php if ($enviado): ?>
                     <p class="report-sent">Enviado em <?= $h(relatorioData($registro['enviado_em'], true)) ?>
-                        <span class="report-badge" data-status="<?= $visto ? 'finalizado' : 'em-andamento' ?>"><?= $visto ? 'Visto' : 'Enviado' ?></span>
+                        <span class="report-badge" data-status="<?= $visto ? 'finalizado' : 'enviado-verde' ?>"><?= $visto ? 'Visto' : 'Enviado' ?></span>
+                        <?php if ($admin && $arquivadoPorMim): ?>
+                            <span class="report-badge" data-status="pendente">Arquivado</span>
+                        <?php endif; ?>
+                    </p>
+                <?php elseif ($registro['tipo'] !== 'gerencial'): ?>
+                    <p class="report-sent">
+                        <span class="report-badge" data-status="nao-enviado">Não enviado</span>
                     </p>
                 <?php endif; ?>
             </div>
             <div class="report-actions">
                 <a class="report-btn" href="<?= $h($url('exportar', ['id' => $id, 'formato' => 'pdf'])) ?>">Baixar PDF</a>
                 <a class="report-btn" href="<?= $h($url('exportar', ['id' => $id, 'formato' => 'csv'])) ?>">Baixar CSV</a>
+                <?php if ($admin && $enviado): ?>
+                    <form method="post" action="<?= $h($url('detalhe', ['id' => $id, 'origem' => $origem])) ?>">
+                        <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                        <input type="hidden" name="acao" value="<?= $arquivadoPorMim ? 'desarquivar' : 'arquivar' ?>">
+                        <input type="hidden" name="id" value="<?= (int) $id ?>">
+                        <button class="report-btn" type="submit"><?= $arquivadoPorMim ? 'Desarquivar' : 'Arquivar' ?></button>
+                    </form>
+                <?php endif; ?>
+                <?php if ($podeExcluirDetalhe): ?>
+                    <form method="post" action="<?= $h($url('detalhe', ['id' => $id, 'origem' => $origem])) ?>" onsubmit="return confirm('Tem certeza que deseja excluir este relatório não enviado?');">
+                        <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+                        <input type="hidden" name="acao" value="excluir">
+                        <input type="hidden" name="id" value="<?= (int) $id ?>">
+                        <button class="report-btn report-danger" type="submit">Excluir</button>
+                    </form>
+                <?php endif; ?>
                 <?php if ((!$admin && !$enviado && (int) $registro['total_registros'] > 0) || ($admin && $enviado && !$visto)): ?>
                     <form method="post" action="<?= $h($url('detalhe', ['id' => $id, 'origem' => $origem])) ?>">
                         <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
@@ -244,7 +343,9 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
                 <?php endforeach; ?>
                 <?php if ($conteudo['anonimo']): ?><span>Dados anonimizados</span><?php endif; ?>
             </div>
-            <a href="<?= $h($url('gerar', ['tipo' => $tipo] + $filtrosSalvos)) ?>">Alterar filtros</a>
+            <?php if (!$admin): ?>
+                <a href="<?= $h($url('gerar', ['tipo' => $tipo] + $filtrosSalvos)) ?>">Alterar filtros</a>
+            <?php endif; ?>
         </div>
 
         <?php foreach ($conteudo['secoes'] as $indice => $secao): ?>

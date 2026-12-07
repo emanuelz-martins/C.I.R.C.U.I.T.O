@@ -4,13 +4,23 @@ checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
+require_once '../../src/services/pedidos_limites.php';
+require_once '../../src/services/carrinho.php';
+require_once '../../src/services/estoque.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 
+header('Cache-Control: no-store');
+$csrfCarrinho = $_SESSION['csrf_carrinho'] ??= bin2hex(random_bytes(32));
+$usuarioEstudante = $_SESSION['auth_user']['perfil'] === 'estudante';
+$navegadorCarrinho = $usuarioEstudante ? carrinhoNavegador() : null;
 $hojeCalendario = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
 $permitirTestePrazo = env('APP_ENV') === 'local';
 
 /* ── Finalizar pedido (POST) ─────────────────────────────── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'finalizar-pedido') {
+    if (!is_string($_POST['csrf_carrinho'] ?? null) || !hash_equals($csrfCarrinho, $_POST['csrf_carrinho'])) {
+        negarAcesso(403, 'Atualize a página antes de enviar o pedido.');
+    }
     $id_usuario = (int) ($_SESSION['auth_user']['id'] ?? 0);
     try {
         $preBloqueio = aluno_pre_bloqueio_status(db(), $id_usuario);
@@ -119,10 +129,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
         exit;
     }
 
-    $itensPayload = array_values($itensPayload);
+    ksort($itensPayload);
+    $quantidadesEnviadas = array_column($itensPayload, 'quantidade', 'id');
 
     try {
         $pdo = db();
+        carrinhoMigrarSessao($pdo, $id_usuario, $navegadorCarrinho);
 
         $getCols = static function (PDO $pdo, string $table): array {
             $stmt = $pdo->prepare('
@@ -187,8 +199,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             exit;
         }
 
+        garantirTabelaPedidoHistorico($pdo);
+        $pdo->beginTransaction();
+        carrinhoBloquearConta($pdo, $id_usuario);
+        if ($quantidadesEnviadas !== carrinhoQuantidades($pdo, $id_usuario, $navegadorCarrinho)) {
+            throw new DomainException('carrinho_atualizado');
+        }
+        if (pedidoContarAtivos($pdo, $id_usuario, $statusCol) >= pedidoLimiteAtivos($pdo)) {
+            throw new DomainException('pedidos_ativos');
+        }
+
         $ph = implode(',', array_fill(0, count($ids), '?'));
-        $stmtLimites = $pdo->prepare("SELECT id_comp, qtd_disponivel, qtd_max_user, status_atual FROM Componente WHERE id_comp IN ({$ph})");
+        $stmtLimites = $pdo->prepare("SELECT id_comp, qtd_disponivel, qtd_max_user, status_atual, nivel_minimo
+            FROM Componente WHERE id_comp IN ({$ph}) ORDER BY id_comp FOR UPDATE");
         $stmtLimites->execute($ids);
         $rows = $stmtLimites->fetchAll();
         $componentes = [];
@@ -201,28 +224,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             $qtd = (int) $item['quantidade'];
             $comp = $componentes[$idComp] ?? null;
 
-            if (!$comp) {
-                header('Location: ./carrinho.php?erro=itens');
-                exit;
+            $estoque = $comp ? estoqueEmprestavel($comp) : 0;
+            if ($estoque === 0) {
+                throw new DomainException('indisponivel');
             }
 
-            if (($comp['status_atual'] ?? 'indisponivel') !== 'disponivel') {
-                header('Location: ./carrinho.php?erro=indisponivel');
-                exit;
-            }
-
-            $estoque = (int) ($comp['qtd_disponivel'] ?? 0);
             $maxUser = (int) ($comp['qtd_max_user'] ?? 0);
             $qtdMaxPermitida = $maxUser > 0 ? min($maxUser, $estoque) : $estoque;
 
-            if ($qtd <= 0 || $estoque <= 0 || $qtd > $qtdMaxPermitida) {
-                header('Location: ./carrinho.php?erro=limite');
-                exit;
+            if ($qtd <= 0 || $qtd > $qtdMaxPermitida) {
+                throw new DomainException('limite');
             }
         }
-
-        garantirTabelaPedidoHistorico($pdo);
-        $pdo->beginTransaction();
 
         $nextNumero = null;
         if ($numeroCol !== null) {
@@ -338,17 +351,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             (string) ($_SESSION['auth_user']['perfil'] ?? 'estudante')
         );
 
+        $pdo->prepare('DELETE FROM Carrinho_Item WHERE id_user = ? AND navegador = ?')->execute([$id_usuario, $navegadorCarrinho]);
         $pdo->commit();
-
-        $_SESSION['carrinho'] = [];
         header('Location: ./carrinho.php?sucesso=1');
         exit;
 
-    } catch (Throwable) {
+    } catch (Throwable $falha) {
         if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        header('Location: ./carrinho.php?erro=finalizar');
+        $erroEnvio = $falha instanceof DomainException && in_array($falha->getMessage(), ['indisponivel', 'limite', 'carrinho_atualizado', 'pedidos_ativos'], true)
+            ? $falha->getMessage() : 'finalizar';
+        header('Location: ./carrinho.php?erro=' . $erroEnvio);
         exit;
     }
 }
@@ -356,57 +370,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
 $page_title = 'Carrinho';
 require_once '../includes/header.php';
 
-/* ── Itens do carrinho: carregados da sessão ── */
+/* ── Itens do carrinho da conta neste navegador ── */
 $itens = [];
 $db_ok = false;
 $erro = (string) ($_GET['erro'] ?? '');
 $sucesso = (string) ($_GET['sucesso'] ?? '');
+$alunoPreBloqueado = false;
+$motivoPreBloqueio = '';
+$limiteAtivos = PEDIDOS_ATIVOS_PADRAO;
 
 try {
     $pdo = db();
+    $idUsuarioGet = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
+    if ($idUsuarioGet > 0) {
+        $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, $idUsuarioGet);
+        $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
+        $motivoPreBloqueio = (string) ($statusPreBloqueio['motivo'] ?? '');
+    }
     
-    /* Obtém itens da sessão (carrinho armazenado localmente) */
-    $carrinho_sessao = $_SESSION['carrinho'] ?? [];
-    
-    if (!empty($carrinho_sessao)) {
-        /* Busca dados completos dos componentes no BD */
-        foreach ($carrinho_sessao as $item_carrinho) {
-            $id_comp = (int) $item_carrinho['id'];
-            $quantidade = (int) ($item_carrinho['quantidade'] ?? 1);
-            
-            $stmt = $pdo->prepare('
-                SELECT
-                    c.id_comp,
-                    c.nome,
-                    c.descricao,
-                    c.imagem_url,
-                    c.qtd_disponivel,
-                    c.qtd_max_user,
-                    cat.nome AS categoria_nome
-                FROM Componente c
-                JOIN Categoria cat ON cat.id_cat = c.id_cat
-                WHERE c.id_comp = :id
-                LIMIT 1
-            ');
-            $stmt->execute(['id' => $id_comp]);
-            $comp = $stmt->fetch();
-            
-            if ($comp) {
-                $qtd_estoque = (int) ($comp['qtd_disponivel'] ?? 0);
-                $qtd_max_user = (int) ($comp['qtd_max_user'] ?? 0);
-                $qtd_max = $qtd_max_user > 0 ? min($qtd_max_user, $qtd_estoque) : $qtd_estoque;
-
-                $itens[] = [
-                    'id'         => $comp['id_comp'],
-                    'nome'       => $comp['nome'],
-                    'descricao'  => substr($comp['descricao'] ?? '', 0, 80),
-                    'imagem'     => $comp['imagem_url'],
-                    'categoria'  => $comp['categoria_nome'],
-                    'quantidade' => max(1, min($quantidade, max(1, $qtd_max))),
-                    'qtd_max'    => max(1, $qtd_max),
-                ];
-            }
-        }
+    $quantidades = [];
+    if ($usuarioEstudante) {
+        $limiteAtivos = pedidoLimiteAtivos($pdo);
+        carrinhoMigrarSessao($pdo, $idUsuarioGet, $navegadorCarrinho);
+        $quantidades = carrinhoQuantidades($pdo, $idUsuarioGet, $navegadorCarrinho);
+    } elseif (carrinhoDemonstracaoAtiva()) {
+        $quantidades = $_SESSION['carrinho_demonstracao'] ?? [];
+    }
+    $componentes = [];
+    if ($quantidades) {
+        $ph = implode(',', array_fill(0, count($quantidades), '?'));
+        $stmt = $pdo->prepare("SELECT c.id_comp, c.nome, c.descricao, c.imagem_url, c.qtd_disponivel, c.qtd_max_user,
+            c.status_atual, c.nivel_minimo, cat.nome AS categoria
+            FROM Componente c JOIN Categoria cat ON cat.id_cat = c.id_cat
+            WHERE c.id_comp IN ({$ph}) ORDER BY c.id_comp");
+        $stmt->execute(array_keys($quantidades));
+        $componentes = $stmt->fetchAll();
+    }
+    foreach ($componentes as $comp) {
+        $estoque = estoqueEmprestavel($comp);
+        $maximo = (int) $comp['qtd_max_user'];
+        $itens[] = [
+            'id' => (int) $comp['id_comp'], 'nome' => $comp['nome'], 'descricao' => mb_substr((string) $comp['descricao'], 0, 80),
+            'imagem' => $comp['imagem_url'], 'categoria' => $comp['categoria'], 'quantidade' => $quantidades[(int) $comp['id_comp']],
+            'qtd_max' => $maximo > 0 ? min($maximo, $estoque) : $estoque,
+            'disponivel' => $estoque > 0,
+        ];
     }
     $db_ok = true;
 } catch (Throwable) {
@@ -447,6 +455,12 @@ if ($db_ok) {
 
 <link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=5">
 <style>
+    .cart-item-alerta {
+        color: var(--texto-erro);
+        font-size: .85rem;
+        font-weight: 700;
+        margin: 4px 0;
+    }
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
     ══════════════════════════════════════════ */
@@ -865,6 +879,10 @@ if ($db_ok) {
                 echo 'Um ou mais itens ultrapassam o limite permitido por usuário ou o estoque disponível.';
             } elseif ($erro === 'indisponivel') {
                 echo 'Um ou mais itens ficaram indisponíveis para empréstimo.';
+            } elseif ($erro === 'pedidos_ativos') {
+                echo 'Você atingiu o limite de ' . $limiteAtivos . ' pedidos ativos. O carrinho foi salvo. Envie quando liberar uma vaga.';
+            } elseif ($erro === 'carrinho_atualizado') {
+                echo 'Seu carrinho mudou. Confira os itens e envie novamente.';
             } elseif ($erro === 'prazo') {
                 echo 'Selecione um prazo de devolução válido antes de enviar o pedido.';
             } elseif ($erro === 'motivo' || $erro === 'prazo_detalhe') {
@@ -877,6 +895,12 @@ if ($db_ok) {
                 echo 'Não foi possível finalizar o pedido agora. Tente novamente em instantes.';
             }
         ?>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($alunoPreBloqueado): ?>
+    <div style="background-color:var(--bg-erro-card);border:1px solid var(--borda-erro);border-radius:14px;padding:14px 18px;color:var(--texto-erro);font-size:0.9rem;margin-bottom:20px;">
+        <?= htmlspecialchars($motivoPreBloqueio !== '' ? $motivoPreBloqueio : 'Você está pré-bloqueado e não pode enviar novos pedidos.') ?>
     </div>
     <?php endif; ?>
 
@@ -911,9 +935,10 @@ if ($db_ok) {
         <p>Seu carrinho está vazio.</p>
     </div>
     <?php else: ?>
+    <p id="cartFeedback" class="cart-item-alerta" role="status" hidden></p>
     <div class="cart-list" id="cartList">
         <?php foreach ($itens as $item): ?>
-        <div class="cart-item" id="item-<?= (int)$item['id'] ?>">
+        <div class="cart-item" id="item-<?= (int)$item['id'] ?>" data-disponivel="<?= $item['disponivel'] ? '1' : '0' ?>">
 
             <?php if (!empty($item['imagem'])): ?>
                 <img src="<?= htmlspecialchars($item['imagem']) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img">
@@ -931,10 +956,16 @@ if ($db_ok) {
             <div class="item-info">
                 <p class="item-categoria"><?= htmlspecialchars($item['categoria']) ?></p>
                 <p class="item-nome"><?= htmlspecialchars($item['nome']) ?></p>
+                <?php if (!$item['disponivel']): ?>
+                    <p class="cart-item-alerta">Indisponível</p>
+                <?php elseif ($item['quantidade'] > $item['qtd_max']): ?>
+                    <p class="cart-item-alerta" id="cart-qtd-alerta-<?= (int)$item['id'] ?>">Reduza para até <?= (int)$item['qtd_max'] ?> un.</p>
+                <?php endif; ?>
                 <p class="item-descricao"><?= htmlspecialchars($item['descricao']) ?></p>
             </div>
 
             <div class="item-controls">
+                <?php if ($item['disponivel']): ?>
                 <div class="qty-control">
                     <button class="qty-btn" onclick="alterarQtd(<?= (int)$item['id'] ?>, -1)" aria-label="Diminuir">-</button>
                     <input
@@ -942,6 +973,7 @@ if ($db_ok) {
                         class="qty-value"
                         id="qty-<?= (int)$item['id'] ?>"
                         value="<?= (int)$item['quantidade'] ?>"
+                        data-salva="<?= (int)$item['quantidade'] ?>"
                         min="1"
                         max="<?= (int)$item['qtd_max'] ?>"
                         onchange="validarQtd(<?= (int)$item['id'] ?>)"
@@ -949,6 +981,10 @@ if ($db_ok) {
                     >
                     <button class="qty-btn" onclick="alterarQtd(<?= (int)$item['id'] ?>, +1)" aria-label="Aumentar">+</button>
                 </div>
+                <?php else: ?>
+                    <input type="hidden" id="qty-<?= (int)$item['id'] ?>" value="<?= (int)$item['quantidade'] ?>">
+                    <span><?= (int)$item['quantidade'] ?> un.</span>
+                <?php endif; ?>
 
                 <button class="btn-delete" onclick="removerItem(<?= (int)$item['id'] ?>)" aria-label="Remover item">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -966,12 +1002,18 @@ if ($db_ok) {
     </div>
 
     <!-- Botão enviar -->
-    <button type="button" class="btn-enviar" id="btnEnviar">
-        Escolher datas do pedido
+    <?php $temIndisponivel = in_array(false, array_column($itens, 'disponivel'), true); ?>
+    <button type="button" class="btn-enviar" id="btnEnviar" data-bloqueado="<?= $alunoPreBloqueado ? '1' : '0' ?>"
+        <?= $alunoPreBloqueado || $temIndisponivel ? 'disabled' : '' ?>>
+        <?= $alunoPreBloqueado ? 'Bloqueado para novos pedidos' : 'Escolher datas do pedido' ?>
     </button>
+    <?php if ($temIndisponivel): ?>
+        <p id="cartAvisoIndisponivel" class="cart-item-alerta">Remova os itens indisponíveis para continuar.</p>
+    <?php endif; ?>
 
     <form method="POST" action="./carrinho.php" id="formEnviarPedido" style="display:none;">
         <input type="hidden" name="action" value="finalizar-pedido">
+        <input type="hidden" name="csrf_carrinho" value="<?= htmlspecialchars($csrfCarrinho) ?>">
         <input type="hidden" name="cart_payload" id="cartPayloadInput" value="">
         <input type="hidden" name="prazo_devolucao_opcao" id="prazoDevolucaoInput" value="">
         <input type="hidden" name="prazo_retirada_data" id="prazoRetiradaInput" value="">
@@ -986,51 +1028,90 @@ if ($db_ok) {
 </main>
 
 <script>
-    function alterarQtd(id, delta) {
-        const input = document.getElementById('qty-' + id);
-        const max = Math.max(1, parseInt(input.max || '1', 10) || 1);
-        const novoValor = Math.min(max, Math.max(1, (parseInt(input.value) || 1) + delta));
-        input.value = novoValor;
+    const csrfCarrinho = <?= json_encode($csrfCarrinho) ?>;
+    const operacoesCarrinho = new Set();
+
+    async function salvarCarrinho(id, acao, quantidade) {
+        const linha = document.getElementById('item-' + id);
+        const botaoEnviar = document.getElementById('btnEnviar');
+        const feedback = document.getElementById('cartFeedback');
+        if (!linha || operacoesCarrinho.has(id)) return;
+
+        operacoesCarrinho.add(id);
+        const controles = [...linha.querySelectorAll('button, input:not([type=hidden])')];
+        controles.forEach(el => { el.disabled = true; });
+        botaoEnviar.disabled = true;
+        feedback.hidden = true;
+        try {
+            const resposta = await fetch('../api/carrinho_add.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfCarrinho },
+                body: JSON.stringify({ id_comp: id, acao, quantidade }),
+            });
+            const dados = await resposta.json();
+            if (!resposta.ok || !dados.ok) {
+                throw new Error(dados.mensagem || 'Não foi possível salvar o carrinho.');
+            }
+            if (acao === 'remover') {
+                linha.remove();
+                if (!document.querySelector('#cartList .cart-item')) {
+                    window.location.reload();
+                    return;
+                }
+            } else {
+                const input = document.getElementById('qty-' + id);
+                input.value = dados.quantidade;
+                input.dataset.salva = dados.quantidade;
+                document.getElementById('cart-qtd-alerta-' + id)?.remove();
+            }
+        } catch (erro) {
+            const input = document.getElementById('qty-' + id);
+            if (input?.dataset.salva) input.value = input.dataset.salva;
+            feedback.textContent = erro.message === 'Failed to fetch' ? 'Não foi possível salvar o carrinho.' : erro.message;
+            feedback.hidden = false;
+        } finally {
+            operacoesCarrinho.delete(id);
+            controles.forEach(el => { el.disabled = false; });
+            atualizarEnvioCarrinho();
+        }
     }
 
-    function validarQtd(id) {
+    function atualizarEnvioCarrinho() {
+        const botao = document.getElementById('btnEnviar');
+        const existeIndisponivel = !!document.querySelector('#cartList [data-disponivel="0"]');
+        const aviso = document.getElementById('cartAvisoIndisponivel');
+        if (aviso) aviso.hidden = !existeIndisponivel;
+        botao.disabled = operacoesCarrinho.size > 0 || botao.dataset.bloqueado === '1'
+            || !document.querySelector('#cartList .cart-item') || existeIndisponivel;
+    }
+
+    function alterarQtd(id, delta) {
         const input = document.getElementById('qty-' + id);
-        const max = Math.max(1, parseInt(input.max || '1', 10) || 1);
-        const valor = parseInt(input.value || '1', 10) || 1;
-        input.value = Math.min(max, Math.max(1, valor));
+        validarQtd(id, (parseInt(input.value, 10) || 1) + delta);
+    }
+
+    function validarQtd(id, valor) {
+        const input = document.getElementById('qty-' + id);
+        const maximo = Math.max(1, parseInt(input.max, 10) || 1);
+        const quantidade = Math.min(maximo, Math.max(1, valor ?? (parseInt(input.value, 10) || 1)));
+        input.value = quantidade;
+        if (quantidade !== Number(input.dataset.salva)) salvarCarrinho(id, 'atualizar', quantidade);
     }
 
     function removerItem(id) {
-        const el = document.getElementById('item-' + id);
-        if (el) {
-            el.style.transition = 'opacity 0.2s';
-            el.style.opacity = '0';
-            setTimeout(() => {
-                el.remove();
-                verificarCarrinhoVazio();
-            }, 200);
-        }
-    }
-
-    function verificarCarrinhoVazio() {
-        const lista = document.getElementById('cartList');
-        const btnEnviar = document.getElementById('btnEnviar');
-        if (lista && lista.children.length === 0 && btnEnviar) {
-            btnEnviar.disabled = true;
-        }
+        salvarCarrinho(id, 'remover');
     }
 
     function coletarPayloadCarrinho() {
         const lista = document.getElementById('cartList');
-        if (!lista) return [];
+        if (!lista || operacoesCarrinho.size > 0) return [];
 
         const payload = [];
         lista.querySelectorAll('.cart-item').forEach(function (itemEl) {
             const idStr = itemEl.id.replace('item-', '');
             const id = parseInt(idStr, 10);
             const qtyInput = document.getElementById('qty-' + id);
-            const max = Math.max(1, parseInt(qtyInput ? (qtyInput.max || '1') : '1', 10) || 1);
-            const quantidade = Math.min(max, Math.max(1, parseInt(qtyInput ? qtyInput.value : '1', 10) || 1));
+            const quantidade = Math.max(1, parseInt(qtyInput ? qtyInput.value : '1', 10) || 1);
 
             if (Number.isInteger(id) && id > 0) {
                 payload.push({ id: id, quantidade: quantidade });

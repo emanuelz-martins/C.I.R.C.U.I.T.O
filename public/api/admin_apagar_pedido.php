@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/auditoria_admin.php';
 
 header('Content-Type: application/json');
 
@@ -17,9 +18,15 @@ if (!$id_pedido) {
 try {
     $pdo = db();
 
-    $stmt = $pdo->prepare('SELECT id_pedido FROM Pedido WHERE id_pedido = ?');
+    $stmt = $pdo->prepare(
+        'SELECT p.id_pedido, p.id_user, u.nome AS nome_usuario
+         FROM Pedido p
+         LEFT JOIN Usuario u ON u.id_user = p.id_user
+         WHERE p.id_pedido = ?'
+    );
     $stmt->execute([$id_pedido]);
-    if (!$stmt->fetch()) {
+    $pedidoRow = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$pedidoRow) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'erro' => 'Pedido não encontrado']);
         exit;
@@ -54,6 +61,18 @@ try {
 
     /* Apagar pedido (cascata: Item_Pedido, Ocorrencia, Renovacao) */
     $pdo->prepare('DELETE FROM Pedido WHERE id_pedido = ?')->execute([$id_pedido]);
+
+    registrarAuditoriaAdmin(
+        $pdo,
+        (int) ($_SESSION['auth_user']['id'] ?? 0),
+        'pedido_apagado',
+        'Pedido',
+        [
+            'id_pedido' => $id_pedido,
+            'id_usuario' => (int) ($pedidoRow['id_user'] ?? 0),
+            'nome_usuario' => (string) ($pedidoRow['nome_usuario'] ?? ''),
+        ]
+    );
 
     echo json_encode(['ok' => true]);
 

@@ -3,11 +3,32 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/estoque.php';
+require_once '../../src/services/auditoria_admin.php';
+
+$ajudaAptas = 'Unidades em condições de uso, contando as que ficam no mínimo protegido.';
+$ajudaDisponiveis = 'Unidades que podem ser emprestadas agora, acima do estoque mínimo.';
+$ajudaEstoque = static function (string $id, string $rotulo, string $explicacao): void { ?>
+    <button type="button" class="stock-help-trigger" aria-label="<?= htmlspecialchars($rotulo) ?>" aria-describedby="<?= htmlspecialchars($id) ?>">?</button>
+    <span class="stock-help-text" id="<?= htmlspecialchars($id) ?>" role="tooltip"><?= htmlspecialchars($explicacao) ?></span>
+<?php };
 
 $upload_dir = __DIR__ . '/../assets/img/componentes/';
 $appUrlPath = (string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH);
 $appUrlPath = rtrim($appUrlPath, '/');
 $upload_url_base = ($appUrlPath !== '' ? $appUrlPath : '') . '/assets/img/componentes/';
+$hojeEstoque = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+$atorId = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
+
+$getCols = static function (PDO $pdo, string $table): array {
+    $stmt = $pdo->prepare('
+        SELECT COLUMN_NAME
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table
+    ');
+    $stmt->execute(['table' => $table]);
+    return $stmt->fetchAll(PDO::FETCH_COLUMN);
+};
 
 /* ══════════════════════════════════════════
    HANDLER DE AÇÕES (POST — PRG pattern)
@@ -18,21 +39,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $feedback = '';
     $feedbackType = '';
 
+    $retQuery = [];
+    foreach (['ret_q' => 'q', 'ret_cat' => 'cat', 'ret_situacao' => 'situacao'] as $postKey => $getKey) {
+        $val = trim((string) ($_POST[$postKey] ?? ''));
+        if ($val !== '') {
+            $retQuery[$getKey] = $val;
+        }
+    }
+
     if ($id_comp > 0) {
         try {
             $pdo = db();
+            $compCols = $getCols($pdo, 'Componente');
+            $temManutCol = in_array('qtd_manutencao', $compCols, true);
+            $temIndispCol = in_array('qtd_indisponivel', $compCols, true);
+            $temMovTable = !empty($getCols($pdo, 'Movimentacao_Estoque'));
+
+            $registrarMov = static function (PDO $pdo, int $idComp, int $idUser, string $tipo, int $qtd, string $data, string $motivo) use ($temMovTable): void {
+                if (!$temMovTable || $qtd <= 0 || $idUser <= 0) {
+                    return;
+                }
+                $pdo->prepare('
+                    INSERT INTO Movimentacao_Estoque (id_comp, id_user, tipo, quantidade, data, motivo)
+                    VALUES (:id_comp, :id_user, :tipo, :qtd, :data, :motivo)
+                ')->execute([
+                    'id_comp' => $idComp,
+                    'id_user' => $idUser,
+                    'tipo' => $tipo,
+                    'qtd' => $qtd,
+                    'data' => $data,
+                    'motivo' => mb_substr($motivo, 0, 255, 'UTF-8'),
+                ]);
+            };
 
             if ($action === 'editar') {
-                $nome      = trim($_POST['nome']      ?? '');
-                $descricao = trim($_POST['descricao'] ?? '');
-                $qtd_disponivel = (int) ($_POST['qtd_disponivel'] ?? 0);
-                $imagem_url_nova = null;
+                $nome = trim((string) ($_POST['nome'] ?? ''));
+                $descricao = trim((string) ($_POST['descricao'] ?? ''));
+                $motivoAjuste = trim((string) ($_POST['motivo_ajuste'] ?? ''));
 
+                if ($nome === '') {
+                    throw new RuntimeException('Informe o nome do item.');
+                }
+
+                $pdo->beginTransaction();
+
+                $selAtuais = 'id_comp, id_cat, nome, descricao, qtd_disponivel, qtd_max_user, nivel_minimo, status_atual, imagem_url'
+                    . ($temManutCol ? ', COALESCE(qtd_manutencao, 0) AS qtd_manutencao' : ', 0 AS qtd_manutencao')
+                    . ($temIndispCol ? ', COALESCE(qtd_indisponivel, 0) AS qtd_indisponivel' : ', 0 AS qtd_indisponivel');
+                $stmtAtual = $pdo->prepare("SELECT {$selAtuais} FROM Componente WHERE id_comp = :id FOR UPDATE");
+                $stmtAtual->execute(['id' => $id_comp]);
+                $atual = $stmtAtual->fetch(PDO::FETCH_ASSOC);
+
+                if (!$atual) {
+                    throw new RuntimeException('Item não encontrado.');
+                }
+                $versaoEdicao = $_POST['versao_estoque'] ?? '';
+                if (!is_string($versaoEdicao) || !hash_equals(estoqueVersaoEdicao($atual), $versaoEdicao)) {
+                    throw new RuntimeException('O estoque mudou desde que você abriu a edição. Abra o item novamente e confira as quantidades antes de salvar.');
+                }
+
+                $imagem_url_nova = null;
                 $file = $_FILES['imagem'] ?? null;
-                if ($file && (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                    if ((int)$file['error'] === UPLOAD_ERR_OK && (int)($file['size'] ?? 0) <= 5 * 1024 * 1024) {
+                if ($file && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                    if ((int) $file['error'] === UPLOAD_ERR_OK && (int) ($file['size'] ?? 0) <= 5 * 1024 * 1024) {
                         $finfo = new finfo(FILEINFO_MIME_TYPE);
-                        $mime = $finfo->file((string)($file['tmp_name'] ?? ''));
+                        $mime = $finfo->file((string) ($file['tmp_name'] ?? ''));
                         $extPorMime = [
                             'image/jpeg' => 'jpg',
                             'image/png'  => 'png',
@@ -49,59 +120,170 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $fname = 'comp_' . uniqid('', true) . '.' . $extPorMime[$mime];
                                 $destino = $upload_dir . $fname;
 
-                                if (move_uploaded_file((string)$file['tmp_name'], $destino)) {
+                                if (move_uploaded_file((string) $file['tmp_name'], $destino)) {
                                     $imagem_url_nova = $upload_url_base . $fname;
                                 }
                             }
+                        } else {
+                            throw new RuntimeException('Formato de imagem inválido. Use JPG, PNG, GIF ou WebP.');
                         }
+                    } else {
+                        throw new RuntimeException('A imagem excede o limite de 5 MB ou falhou no envio.');
                     }
                 }
 
-                if ($nome !== '') {
-                    $qtd_disponivel_normalizada = max(0, $qtd_disponivel);
-
-                    /* Apagar imagem antiga ao trocar foto */
-                    if ($imagem_url_nova !== null) {
-                        $stmtImgAntiga = $pdo->prepare('SELECT imagem_url FROM Componente WHERE id_comp = :id');
-                        $stmtImgAntiga->execute(['id' => $id_comp]);
-                        $imgAntiga = $stmtImgAntiga->fetchColumn();
-                        if ($imgAntiga) {
-                            $imgAntigaPath = ltrim((string) $imgAntiga, '/');
-                            if (substr($imgAntigaPath, 0, 21) === 'C.I.R.C.U.I.T.O/public/') {
-                                $imgAntigaPath = substr($imgAntigaPath, 22);
-                            }
-                            if (substr($imgAntigaPath, 0, 7) === 'public/') {
-                                $imgAntigaPath = substr($imgAntigaPath, 7);
-                            }
-                            $pathAntigo = dirname(__DIR__) . '/' . $imgAntigaPath;
-                            if (is_file($pathAntigo)) @unlink($pathAntigo);
-                        }
+                $idCatNovo = (int) $atual['id_cat'];
+                if (isset($_POST['id_cat']) && (int) $_POST['id_cat'] > 0) {
+                    $candCat = (int) $_POST['id_cat'];
+                    $stmtCat = $pdo->prepare('SELECT 1 FROM Categoria WHERE id_cat = :id LIMIT 1');
+                    $stmtCat->execute(['id' => $candCat]);
+                    if ($stmtCat->fetchColumn()) {
+                        $idCatNovo = $candCat;
                     }
-
-                    $sql = '
-                        UPDATE Componente
-                        SET nome = :nome,
-                            descricao = :descricao,
-                            qtd_disponivel = :qtd_disponivel,
-                            status_atual = :status_atual';
-
-                    $params = [
-                        'nome' => $nome,
-                        'descricao' => $descricao,
-                        'qtd_disponivel' => $qtd_disponivel_normalizada,
-                        'status_atual' => $qtd_disponivel_normalizada > 0 ? 'disponivel' : 'indisponivel',
-                        'id' => $id_comp
-                    ];
-
-                    if ($imagem_url_nova !== null) {
-                        $sql .= ', imagem_url = :imagem_url';
-                        $params['imagem_url'] = $imagem_url_nova;
-                    }
-
-                    $sql .= ' WHERE id_comp = :id';
-
-                    $pdo->prepare($sql)->execute($params);
                 }
+
+                $qtdDispNova = max(0, (int) ($_POST['qtd_disponivel'] ?? $atual['qtd_disponivel']));
+                $qtdManutNova = array_key_exists('qtd_manutencao', $_POST)
+                    ? max(0, (int) $_POST['qtd_manutencao'])
+                    : (int) $atual['qtd_manutencao'];
+                $qtdIndispNova = array_key_exists('qtd_indisponivel', $_POST)
+                    ? max(0, (int) $_POST['qtd_indisponivel'])
+                    : (int) $atual['qtd_indisponivel'];
+                $qtdMaxUserNovo = array_key_exists('qtd_max_user', $_POST)
+                    ? max(0, (int) $_POST['qtd_max_user'])
+                    : (int) $atual['qtd_max_user'];
+
+                $minimoNovo = max(0, (int) ($_POST['nivel_minimo'] ?? $atual['nivel_minimo']));
+                $statusNovo = estoqueSituacao($qtdDispNova, $minimoNovo);
+
+                $sets = [
+                    'id_cat = :id_cat',
+                    'nome = :nome',
+                    'descricao = :descricao',
+                    'qtd_disponivel = :qtd_disponivel',
+                    'qtd_max_user = :qtd_max_user',
+                    'nivel_minimo = :nivel_minimo',
+                    'status_atual = :status_atual',
+                ];
+                $params = [
+                    'id_cat' => $idCatNovo,
+                    'nome' => $nome,
+                    'descricao' => $descricao,
+                    'qtd_disponivel' => $qtdDispNova,
+                    'qtd_max_user' => $qtdMaxUserNovo,
+                    'nivel_minimo' => $minimoNovo,
+                    'status_atual' => $statusNovo,
+                    'id' => $id_comp,
+                ];
+
+                if ($temManutCol) {
+                    $sets[] = 'qtd_manutencao = :qtd_manutencao';
+                    $params['qtd_manutencao'] = $qtdManutNova;
+                }
+                if ($temIndispCol) {
+                    $sets[] = 'qtd_indisponivel = :qtd_indisponivel';
+                    $params['qtd_indisponivel'] = $qtdIndispNova;
+                }
+                if ($imagem_url_nova !== null) {
+                    $sets[] = 'imagem_url = :imagem_url';
+                    $params['imagem_url'] = $imagem_url_nova;
+                }
+
+                $pdo->prepare('UPDATE Componente SET ' . implode(', ', $sets) . ' WHERE id_comp = :id')->execute($params);
+
+                /* Registra movimentações reais de estoque no histórico */
+                $deltaDisp = $qtdDispNova - (int) $atual['qtd_disponivel'];
+                $deltaManut = $qtdManutNova - (int) $atual['qtd_manutencao'];
+                $deltaIndisp = $qtdIndispNova - (int) $atual['qtd_indisponivel'];
+                $sufixoMotivo = $motivoAjuste !== '' ? ' — ' . $motivoAjuste : '';
+
+                $dispRestante = $deltaDisp;
+                if ($deltaManut < 0 && $dispRestante > 0) {
+                    $consertadas = min($dispRestante, -$deltaManut);
+                    $registrarMov($pdo, $id_comp, $atorId, 'conserto', $consertadas, $hojeEstoque, 'Unidade(s) consertada(s) e devolvida(s) ao estoque disponível' . $sufixoMotivo);
+                    $dispRestante -= $consertadas;
+                } elseif ($deltaManut > 0) {
+                    $registrarMov($pdo, $id_comp, $atorId, 'manutencao', $deltaManut, $hojeEstoque, 'Ajuste manual para manutenção' . $sufixoMotivo);
+                    if ($dispRestante < 0) {
+                        $dispRestante += min(-$dispRestante, $deltaManut);
+                    }
+                }
+
+                if ($deltaIndisp < 0 && $dispRestante > 0) {
+                    $recuperadas = min($dispRestante, -$deltaIndisp);
+                    $registrarMov($pdo, $id_comp, $atorId, 'recuperacao', $recuperadas, $hojeEstoque, 'Unidade(s) recuperada(s) para disponível' . $sufixoMotivo);
+                    $dispRestante -= $recuperadas;
+                } elseif ($deltaIndisp > 0) {
+                    $registrarMov($pdo, $id_comp, $atorId, 'indisponivel', $deltaIndisp, $hojeEstoque, 'Marcado manualmente como indisponível' . $sufixoMotivo);
+                    if ($dispRestante < 0) {
+                        $dispRestante += min(-$dispRestante, $deltaIndisp);
+                    }
+                }
+
+                if ($dispRestante > 0) {
+                    $registrarMov($pdo, $id_comp, $atorId, 'ajuste_entrada', $dispRestante, $hojeEstoque, 'Entrada manual de estoque no catálogo' . $sufixoMotivo);
+                } elseif ($dispRestante < 0) {
+                    $registrarMov($pdo, $id_comp, $atorId, 'ajuste_saida', -$dispRestante, $hojeEstoque, 'Saída manual de estoque no catálogo' . $sufixoMotivo);
+                }
+
+                $pdo->commit();
+
+                registrarAuditoriaSeAdmin($pdo, 'componente_editado', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => $nome,
+                ]);
+
+                /* Apagar imagem antiga após commit */
+                if ($imagem_url_nova !== null && !empty($atual['imagem_url'])) {
+                    $imgAntigaPath = ltrim((string) $atual['imagem_url'], '/');
+                    if (substr($imgAntigaPath, 0, 23) === 'C.I.R.C.U.I.T.O/public/') {
+                        $imgAntigaPath = substr($imgAntigaPath, 23);
+                    }
+                    if (substr($imgAntigaPath, 0, 7) === 'public/') {
+                        $imgAntigaPath = substr($imgAntigaPath, 7);
+                    }
+                    $pathAntigo = dirname(__DIR__) . '/' . $imgAntigaPath;
+                    if (is_file($pathAntigo)) {
+                        @unlink($pathAntigo);
+                    }
+                }
+
+                $feedback = 'Alterações salvas com sucesso.';
+                $feedbackType = 'sucesso';
+            }
+
+            elseif ($action === 'consertar_manutencao') {
+                if (!$temManutCol) {
+                    throw new RuntimeException('Coluna de manutenção indisponível.');
+                }
+                $pdo->beginTransaction();
+                $stmtLock = $pdo->prepare('SELECT nome, qtd_disponivel, nivel_minimo, COALESCE(qtd_manutencao, 0) AS qtd_manutencao FROM Componente WHERE id_comp = :id FOR UPDATE');
+                $stmtLock->execute(['id' => $id_comp]);
+                $row = $stmtLock->fetch(PDO::FETCH_ASSOC);
+                if (!$row) {
+                    throw new RuntimeException('Item não encontrado.');
+                }
+                $manutAtual = (int) $row['qtd_manutencao'];
+                if ($manutAtual <= 0) {
+                    throw new RuntimeException('Este item não possui unidades em manutenção.');
+                }
+                $novaDisp = (int) $row['qtd_disponivel'] + 1;
+                $novaManut = $manutAtual - 1;
+                $novoStatus = estoqueSituacao($novaDisp, (int) $row['nivel_minimo']);
+
+                $pdo->prepare('UPDATE Componente SET qtd_disponivel = :d, qtd_manutencao = :m, status_atual = :s WHERE id_comp = :id')
+                    ->execute(['d' => $novaDisp, 'm' => $novaManut, 's' => $novoStatus, 'id' => $id_comp]);
+
+                $registrarMov($pdo, $id_comp, $atorId, 'conserto', 1, $hojeEstoque, '1 unidade consertada e retornada ao estoque disponível');
+                $pdo->commit();
+
+                registrarAuditoriaSeAdmin($pdo, 'componente_consertado', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => (string) $row['nome'],
+                ]);
+
+                $feedback = '1 unidade de "' . $row['nome'] . '" retornou de manutenção para disponível.';
+                $feedbackType = 'sucesso';
             }
 
             elseif ($action === 'deletar') {
@@ -115,88 +297,178 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                 }
 
-                $stmtExcluir = $pdo->prepare('
-                    DELETE FROM Componente
-                    WHERE id_comp = :id
-                ');
+                $stmtNomeComp = $pdo->prepare('SELECT nome FROM Componente WHERE id_comp = :id');
+                $stmtNomeComp->execute(['id' => $id_comp]);
+                $nomeCompExcluido = (string) ($stmtNomeComp->fetchColumn() ?: '');
+
+                $pdo->beginTransaction();
+                if ($temMovTable) {
+                    $pdo->prepare('DELETE FROM Movimentacao_Estoque WHERE id_comp = :id')->execute(['id' => $id_comp]);
+                }
+                $stmtExcluir = $pdo->prepare('DELETE FROM Componente WHERE id_comp = :id');
                 $stmtExcluir->execute(['id' => $id_comp]);
 
                 if ($stmtExcluir->rowCount() === 0) {
                     throw new RuntimeException('Item não encontrado.');
                 }
+                $pdo->commit();
+
+                registrarAuditoriaSeAdmin($pdo, 'componente_excluido', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => $nomeCompExcluido,
+                ]);
 
                 $feedback = 'Item excluído com sucesso.';
                 $feedbackType = 'sucesso';
             }
 
         } catch (RuntimeException $e) {
+            if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $feedback = $e->getMessage();
             $feedbackType = 'erro';
         } catch (Throwable) {
+            if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             $feedback = 'Não foi possível concluir a ação. Tente novamente.';
             $feedbackType = 'erro';
         }
     }
 
-    $redirect = './catalogo.php';
     if ($feedback !== '') {
-        $redirect .= '?' . http_build_query([
-            'feedback' => $feedback,
-            'feedback_type' => $feedbackType,
-        ]);
+        $retQuery['feedback'] = $feedback;
+        $retQuery['feedback_type'] = $feedbackType;
     }
+    $redirect = './catalogo.php' . (!empty($retQuery) ? '?' . http_build_query($retQuery) : '');
     header('Location: ' . $redirect);
     exit;
 }
 
 /* ══════════════════════════════════════════
-   BUSCA COMPONENTES DO BD
-   (mesma estrutura do index.php, sem filtro
-    de status_atual — laboratorista vê tudo)
+   BUSCA COMPONENTES, CATEGORIAS E RESUMO
 ══════════════════════════════════════════ */
 $page_title = 'Gerenciar itens';
 require_once '../includes/header.php';
 
-$itens  = [];
-$db_ok  = false;
-$busca    = trim($_GET['q'] ?? '');
-$cadastro = $_GET['cadastro'] ?? '';
-$feedback = trim((string) ($_GET['feedback'] ?? ''));
-$feedbackType = $_GET['feedback_type'] ?? '';
+$itens       = [];
+$categorias  = [];
+$db_ok       = false;
+$busca       = trim((string) ($_GET['q'] ?? ''));
+$filtroCat   = (int) ($_GET['cat'] ?? 0);
+$filtroSit   = trim((string) ($_GET['situacao'] ?? ''));
+$destaqueId  = (int) ($_GET['id'] ?? 0);
+$cadastro    = (string) ($_GET['cadastro'] ?? '');
+$feedback    = trim((string) ($_GET['feedback'] ?? ''));
+$feedbackType = (string) ($_GET['feedback_type'] ?? '');
+
+$resumoEstoque = [
+    'itens' => 0,
+    'disponiveis' => 0,
+    'manutencao' => 0,
+    'itens_indisponiveis' => 0,
+];
 
 try {
     $pdo = db();
+    $compCols = $getCols($pdo, 'Componente');
+    $temManutCol = in_array('qtd_manutencao', $compCols, true);
+    $temIndispCol = in_array('qtd_indisponivel', $compCols, true);
+    $manutSql = $temManutCol ? 'COALESCE(c.qtd_manutencao, 0)' : '0';
+    $indispSql = $temIndispCol ? 'COALESCE(c.qtd_indisponivel, 0)' : '0';
+    $disponibilidadeSql = "(COALESCE(c.status_atual, 'disponivel') = 'disponivel' AND c.qtd_disponivel > GREATEST(COALESCE(c.nivel_minimo, 0), 0))";
+    $manutencaoSql = "(c.status_atual IN ('manutencao', 'em-manutencao', 'em_manutencao') OR {$manutSql} > 0)";
 
+    $categorias = $pdo->query('SELECT id_cat, nome FROM Categoria ORDER BY nome ASC')->fetchAll(PDO::FETCH_ASSOC);
+
+    /* Totais globais para a faixa de resumo */
+    $rowTot = $pdo->query("
+        SELECT
+            COUNT(*) AS total_itens,
+            COALESCE(SUM(CASE WHEN {$disponibilidadeSql} THEN c.qtd_disponivel - GREATEST(COALESCE(c.nivel_minimo, 0), 0) ELSE 0 END), 0) AS total_disp,
+            COUNT(CASE WHEN {$manutencaoSql} THEN 1 END) AS itens_manutencao,
+            COUNT(CASE WHEN NOT {$disponibilidadeSql} THEN 1 END) AS itens_indisponiveis
+        FROM Componente c
+    ")->fetch(PDO::FETCH_ASSOC);
+    if ($rowTot) {
+        $resumoEstoque['itens'] = (int) $rowTot['total_itens'];
+        $resumoEstoque['disponiveis'] = (int) $rowTot['total_disp'];
+        $resumoEstoque['manutencao'] = (int) $rowTot['itens_manutencao'];
+        $resumoEstoque['itens_indisponiveis'] = (int) $rowTot['itens_indisponiveis'];
+    }
+
+    $whereParts = [];
     $params = [];
-    $where  = '';
+
+    if ($destaqueId > 0 && $busca === '' && $filtroCat <= 0 && $filtroSit === '') {
+        $whereParts[] = 'c.id_comp = :destaque_id';
+        $params['destaque_id'] = $destaqueId;
+    }
 
     if ($busca !== '') {
-        $where            = 'WHERE (c.nome LIKE :busca OR cat.nome LIKE :busca2)';
+        $whereParts[] = '(c.nome LIKE :busca OR cat.nome LIKE :busca2 OR c.descricao LIKE :busca3)';
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
+        $params['busca3'] = '%' . $busca . '%';
     }
+    if ($filtroCat > 0) {
+        $whereParts[] = 'c.id_cat = :cat';
+        $params['cat'] = $filtroCat;
+    }
+    if ($filtroSit === 'disponivel') {
+        $whereParts[] = $disponibilidadeSql;
+    } elseif ($filtroSit === 'manutencao') {
+        $whereParts[] = $manutencaoSql;
+    } elseif ($filtroSit === 'indisponivel') {
+        $whereParts[] = 'NOT ' . $disponibilidadeSql;
+    }
+
+    $whereSql = !empty($whereParts) ? 'WHERE ' . implode(' AND ', $whereParts) : '';
 
     $stmt = $pdo->prepare("
         SELECT
             c.id_comp,
+            c.id_cat,
             c.nome,
             c.descricao,
             c.qtd_disponivel,
+            {$manutSql} AS qtd_manutencao,
+            {$indispSql} AS qtd_indisponivel,
+            c.qtd_max_user,
+            c.nivel_minimo,
             c.imagem_url,
             c.status_atual,
-            cat.nome AS cat_nome
+            cat.nome AS cat_nome,
+            COALESCE(uso.reservados, 0) AS reservados,
+            COALESCE(uso.emprestados, 0) AS emprestados
         FROM Componente c
         JOIN Categoria cat ON cat.id_cat = c.id_cat
-        {$where}
+        LEFT JOIN (
+            SELECT ip.id_comp,
+                   SUM(CASE WHEN p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada')
+                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS reservados,
+                   SUM(CASE WHEN p.status IN ('em-andamento', 'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
+                                 AND p.data_devolucao_real IS NULL
+                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS emprestados
+            FROM Item_Pedido ip
+            JOIN Pedido p ON p.id_pedido = ip.id_pedido
+            WHERE p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada', 'em-andamento',
+                               'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
+            GROUP BY ip.id_comp
+        ) uso ON uso.id_comp = c.id_comp
+        {$whereSql}
         ORDER BY cat.nome, c.nome
     ");
     $stmt->execute($params);
-    $itens = $stmt->fetchAll();
+    $itens = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $db_ok = true;
 
 } catch (Throwable) {
     /* BD indisponível */
 }
+
+$filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $destaqueId > 0);
 ?>
 
 <style>
@@ -209,12 +481,12 @@ try {
         margin: 0 auto;
     }
 
-    /* ── Cabeçalho da página ──────────────── */
     .page-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 36px;
+        gap: 16px;
+        margin-bottom: 26px;
     }
 
     .page-title {
@@ -243,28 +515,78 @@ try {
     .btn-back:hover { background-color: var(--bg-controle-hover); }
     .btn-back svg   { width: 20px; height: 20px; }
 
-    /* ── Toolbar: busca + botão cadastrar ─── */
+    /* ── Faixa de resumo rápido do estoque ── */
+    .estoque-kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 26px;
+    }
+
+    .kpi-card {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 15px 18px;
+        border-radius: 14px;
+        background-color: var(--bg-superficie);
+        border: 1px solid var(--borda-card);
+        text-decoration: none;
+        transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .kpi-card:hover {
+        border-color: var(--borda-foco);
+        background-color: var(--bg-hover-linha);
+    }
+
+    .kpi-card.ativo {
+        border-color: var(--borda-destaque);
+        background-color: var(--bg-controle-alt);
+    }
+
+    .kpi-label {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--texto-suave);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
+    .kpi-val {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: var(--texto-principal);
+        line-height: 1.15;
+    }
+
+    .kpi-card.verde .kpi-val   { color: var(--cor-sucesso); }
+    .kpi-card.amarelo .kpi-val { color: var(--cor-alerta); }
+    .kpi-card.vermelho .kpi-val { color: var(--cor-erro-claro); }
+
+    /* ── Toolbar: busca + filtros + cadastro ─ */
     .toolbar {
         display: flex;
-        gap: 16px;
+        flex-wrap: wrap;
+        gap: 12px;
         align-items: center;
-        margin-bottom: 36px;
+        margin-bottom: 28px;
     }
 
     .search-wrap {
-        flex: 1;
+        flex: 1 1 280px;
         position: relative;
-        max-width: 560px;
+        min-width: 220px;
     }
 
     .search-wrap input {
         width: 100%;
-        padding: 12px 48px 12px 20px;
+        padding: 11px 44px 11px 18px;
         background-color: var(--bg-modal);
         border: 1.5px solid var(--borda-padrao);
         border-radius: 50px;
         color: var(--texto-principal);
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         outline: none;
         transition: border-color 0.2s;
     }
@@ -274,7 +596,7 @@ try {
 
     .search-wrap button {
         position: absolute;
-        right: 16px;
+        right: 14px;
         top: 50%;
         transform: translateY(-50%);
         background: none;
@@ -285,80 +607,130 @@ try {
         align-items: center;
     }
 
+    .filter-select {
+        padding: 10px 14px;
+        background-color: var(--bg-modal);
+        border: 1.5px solid var(--borda-padrao);
+        border-radius: 12px;
+        color: var(--texto-principal);
+        font-size: 0.86rem;
+        font-family: inherit;
+        outline: none;
+        cursor: pointer;
+        max-width: 200px;
+    }
+
+    .filter-select:focus { border-color: var(--borda-foco); }
+
+    .btn-limpar-filtros {
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--borda-forte);
+        color: var(--texto-suave);
+        font-size: 0.84rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: color 0.15s, border-color 0.15s;
+    }
+
+    .btn-limpar-filtros:hover {
+        color: var(--texto-principal);
+        border-color: var(--borda-destaque);
+    }
+
+    .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+        flex-wrap: wrap;
+    }
+
     .btn-cadastrar {
-        padding: 12px 28px;
+        padding: 11px 22px;
         background-color: var(--bg-acao-primaria);
         border: none;
         border-radius: 50px;
         color: var(--texto-acao-primaria);
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
         text-decoration: none;
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 7px;
         transition: background-color 0.15s;
     }
 
     .btn-cadastrar:hover { background-color: var(--bg-acao-primaria-hover); }
 
     .btn-cadastrar-sec {
-        padding: 12px 28px;
+        padding: 11px 20px;
         background-color: transparent;
         border: 1.5px solid var(--borda-foco);
         border-radius: 50px;
         color: var(--texto-principal);
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
         text-decoration: none;
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 7px;
         transition: border-color 0.15s, background-color 0.15s;
     }
 
-    .btn-cadastrar-sec:hover { border-color: var(--borda-foco); background-color: var(--bg-modal); }
+    .btn-cadastrar-sec:hover { background-color: var(--bg-modal); }
 
     /* ── Lista de itens ───────────────────── */
     .itens-list {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 12px;
     }
 
     .item-card {
         background-color: var(--bg-superficie);
         border: 1px solid var(--borda-card);
         border-radius: 16px;
-        padding: 16px 24px 16px 16px;
+        padding: 14px 20px 14px 14px;
         display: flex;
         align-items: center;
-        gap: 20px;
-        transition: border-color 0.15s;
+        gap: 18px;
+        cursor: pointer;
+        transition: border-color 0.15s, background-color 0.15s;
     }
 
-    .item-card:hover { border-color: var(--borda-controle); }
+    .item-card:hover {
+        border-color: var(--borda-foco);
+        background-color: var(--bg-hover-linha);
+    }
 
-    /* Thumbnail */
+    .item-card:focus-visible {
+        outline: 2px solid var(--borda-destaque);
+        outline-offset: 2px;
+    }
+
     .item-thumb {
-        width: 90px;
-        height: 90px;
+        width: 82px;
+        height: 82px;
         border-radius: 10px;
         background-color: var(--bg-campo-profundo);
         object-fit: cover;
         flex-shrink: 0;
         display: block;
+        border: 1px solid var(--borda-sutil);
     }
 
     .item-thumb-placeholder {
-        width: 90px;
-        height: 90px;
+        width: 82px;
+        height: 82px;
         border-radius: 10px;
         background-color: var(--bg-campo-profundo);
+        border: 1px solid var(--borda-sutil);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -366,74 +738,167 @@ try {
         color: var(--icone-vazio);
     }
 
-    /* Info */
     .item-info {
         flex: 1;
         min-width: 0;
     }
 
+    .item-meta-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 4px;
+    }
+
     .item-cat {
-        font-size: 0.75rem;
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: var(--texto-secundario);
+        background-color: var(--bg-controle-alt);
+        border: 1px solid var(--borda-sutil);
+        padding: 2px 9px;
+        border-radius: 999px;
+    }
+
+    .item-limite-tag {
+        font-size: 0.74rem;
         color: var(--texto-auxiliar);
-        margin-bottom: 3px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     .item-nome {
         font-size: 1rem;
         font-weight: 700;
         color: var(--texto-principal);
-        margin-bottom: 4px;
+        margin-bottom: 3px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
     .item-desc {
-        font-size: 0.82rem;
-        color: var(--texto-secundario);
-        line-height: 1.5;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
+        font-size: 0.8rem;
+        color: var(--texto-suave);
+        white-space: nowrap;
         overflow: hidden;
+        text-overflow: ellipsis;
     }
 
-    /* Estoque + status */
+    /* Chips de estoque + ações */
     .item-right {
         display: flex;
         align-items: center;
-        gap: 16px;
+        gap: 10px;
         flex-shrink: 0;
+        max-width: 68%;
     }
 
-    .item-estoque {
-        font-size: 0.9rem;
-        font-weight: 600;
-        color: var(--texto-medio);
+    .item-chips {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 7px;
+    }
+
+    .stock-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-radius: 9px;
+        font-size: 0.78rem;
+        font-weight: 700;
         white-space: nowrap;
+        border: 1px solid transparent;
     }
 
-    .item-status-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
+    .stock-chip.disp {
+        background-color: var(--bg-sucesso-badge);
+        border-color: var(--borda-sucesso);
+        color: var(--texto-sucesso);
+    }
+
+    .stock-chip.uso {
+        background-color: var(--bg-info-badge);
+        border-color: var(--borda-info);
+        color: var(--texto-info);
+    }
+
+    .stock-chip.neutro {
+        background-color: var(--bg-controle-alt);
+        border-color: var(--borda-sutil);
+        color: var(--texto-secundario);
+    }
+
+    .stock-help { position: relative; }
+
+    .stock-help-trigger {
+        display: inline-grid;
+        place-items: center;
+        width: 1.25rem;
+        height: 1.25rem;
         flex-shrink: 0;
+        padding: 0;
+        border: 1px solid currentColor;
+        border-radius: 50%;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: .68rem;
+        font-weight: 750;
+        line-height: 1;
+        cursor: help;
     }
 
-    .item-status-dot.disponivel  { background-color: var(--cor-sucesso); }
-    .item-status-dot.indisponivel { background-color: var(--cor-erro-claro); }
+    .stock-help-trigger:focus-visible {
+        outline: 2px solid var(--texto-info-icone);
+        outline-offset: 2px;
+    }
+
+    .stock-help-text {
+        position: absolute;
+        z-index: 10;
+        inset-inline-start: 0;
+        bottom: calc(100% + 7px);
+        width: min(230px, calc(100vw - 56px));
+        padding: 9px 11px;
+        border: 1px solid var(--borda-controle);
+        border-radius: 10px;
+        background: var(--bg-superficie);
+        color: var(--texto-principal);
+        box-shadow: var(--sombra-dropdown);
+        font: inherit;
+        font-size: .77rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: normal;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .stock-chip .stock-help-text { inset-inline: auto 0; }
+    .stock-help:hover > .stock-help-text,
+    .stock-help:focus-within > .stock-help-text { opacity: 1; }
+
+    .stock-chip.manut {
+        background-color: var(--bg-alerta-badge);
+        border-color: var(--borda-alerta);
+        color: var(--texto-alerta);
+    }
+
+    .stock-chip.indisp {
+        background-color: var(--bg-erro-card);
+        border-color: var(--borda-erro);
+        color: var(--texto-erro);
+    }
 
     /* Menu de 3 risquinhos */
-    .menu-wrap {
-        position: relative;
-    }
+    .menu-wrap { position: relative; }
 
     .btn-menu {
-        width: 42px;
-        height: 42px;
+        width: 40px;
+        height: 40px;
         border-radius: 10px;
         background-color: var(--bg-controle);
         border: 1px solid var(--borda-controle);
@@ -447,7 +912,7 @@ try {
     }
 
     .btn-menu:hover { background-color: var(--bg-controle-hover); }
-    .btn-menu svg   { width: 18px; height: 18px; pointer-events: none; }
+    .btn-menu svg   { width: 17px; height: 17px; pointer-events: none; }
 
     .menu-dropdown {
         display: none;
@@ -457,7 +922,7 @@ try {
         background-color: var(--bg-modal);
         border: 1px solid var(--borda-padrao);
         border-radius: 12px;
-        min-width: 180px;
+        min-width: 220px;
         overflow: hidden;
         box-shadow: var(--sombra-modal);
         z-index: 50;
@@ -470,12 +935,12 @@ try {
         align-items: center;
         gap: 10px;
         width: 100%;
-        padding: 13px 18px;
+        padding: 12px 16px;
         background: none;
         border: none;
         border-bottom: 1px solid var(--borda-card);
         color: var(--texto-principal);
-        font-size: 0.88rem;
+        font-size: 0.86rem;
         cursor: pointer;
         text-align: left;
         font-family: inherit;
@@ -485,8 +950,9 @@ try {
     .menu-item:last-child { border-bottom: none; }
     .menu-item:hover      { background-color: var(--bg-controle); }
     .menu-item svg        { width: 15px; height: 15px; flex-shrink: 0; color: var(--texto-suave); }
+    .menu-item.sucesso    { color: var(--cor-sucesso); }
+    .menu-item.sucesso svg { color: var(--cor-sucesso); }
 
-    /* ── Estados vazios / erro BD ─────────── */
     .empty-state {
         text-align: center;
         padding: 60px 0;
@@ -506,14 +972,16 @@ try {
     .db-error h2 { color: var(--cor-erro); margin-bottom: 8px; }
 
     /* ══════════════════════════════════════════
-       MODAL — EDITAR ITEM
+       MODAL — EDITAR ITEM (REDESENHADO)
     ══════════════════════════════════════════ */
+    body.modal-catalogo-aberto { overflow: hidden; }
+
     .modal-overlay {
         display: none;
         position: fixed;
         inset: 0;
         background-color: var(--overlay-modal);
-        z-index: 200;
+        z-index: 250;
         align-items: center;
         justify-content: center;
         padding: 20px;
@@ -522,78 +990,148 @@ try {
     .modal-overlay.open { display: flex; }
 
     .modal-box {
-        background-color: var(--bg-modal);
+        background-color: var(--bg-superficie-tabela);
         border: 1px solid var(--borda-padrao);
-        border-radius: 20px;
-        padding: 36px 40px;
+        border-radius: 22px;
         width: 100%;
-        max-width: 500px;
+        max-width: 660px;
+        max-height: calc(100vh - 40px);
+        max-height: calc(100dvh - 40px);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .modal-box.compact {
+        max-width: 460px;
+        padding: 32px 34px;
+    }
+
+    .modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 22px 26px 18px;
+        border-bottom: 1px solid var(--borda-card);
+        background-color: var(--bg-subpainel);
+        flex-shrink: 0;
+    }
+
+    .modal-eyebrow {
+        font-size: 0.76rem;
+        color: var(--texto-suave);
+        margin: 0 0 4px;
     }
 
     .modal-title {
-        font-size: 1.4rem;
+        font-size: 1.35rem;
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 24px;
+        margin: 0;
+    }
+
+    .modal-close-x {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid var(--borda-controle);
+        background-color: var(--bg-controle);
+        color: var(--texto-secundario);
+        font-size: 1.2rem;
+        line-height: 1;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .modal-close-x:hover {
+        color: var(--texto-principal);
+        background-color: var(--bg-controle-hover);
+    }
+
+    .modal-form-wrap {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex: 1;
+    }
+
+    .modal-body {
+        padding: 22px 26px;
+        overflow-y: auto;
+        min-height: 0;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--borda-foco) var(--bg-superficie-tabela);
+    }
+
+    .modal-section + .modal-section {
+        border-top: 1px solid var(--borda-padrao);
+        margin-top: 22px;
+        padding-top: 20px;
+    }
+
+    .modal-section-title {
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: var(--texto-secundario);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        margin: 0 0 14px;
+    }
+
+    .modal-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
     }
 
     .modal-field {
-        margin-bottom: 18px;
+        margin-bottom: 14px;
     }
+
+    .modal-field:last-child { margin-bottom: 0; }
 
     .modal-label {
         display: block;
-        font-size: 0.85rem;
+        font-size: 0.82rem;
         font-weight: 600;
         color: var(--texto-medio);
-        margin-bottom: 8px;
+        margin-bottom: 6px;
     }
 
     .modal-input,
+    .modal-select,
     .modal-textarea {
         width: 100%;
-        padding: 11px 16px;
+        padding: 10px 14px;
         background-color: var(--bg-subpainel);
         border: 1.5px solid var(--borda-padrao);
         border-radius: 10px;
         color: var(--texto-principal);
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-family: inherit;
         outline: none;
         transition: border-color 0.2s;
     }
 
     .modal-textarea {
-        min-height: 100px;
+        min-height: 88px;
         resize: vertical;
+        line-height: 1.5;
     }
 
     .modal-input:focus,
+    .modal-select:focus,
     .modal-textarea:focus { border-color: var(--borda-foco); }
 
-    .modal-image-preview {
-        width: 100%;
-        height: 140px;
-        border-radius: 10px;
-        border: 1px solid var(--borda-padrao);
-        background-color: var(--bg-subpainel);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        margin-bottom: 10px;
-    }
-
-    .modal-image-preview img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: none;
-    }
-
-    .modal-image-preview span {
+    .modal-help {
+        font-size: 0.75rem;
         color: var(--texto-auxiliar);
-        font-size: 0.82rem;
+        margin-top: 4px;
     }
 
     .modal-hint-error {
@@ -603,15 +1141,199 @@ try {
         display: none;
     }
 
-    .modal-actions {
+    /* ── Controle de estoque por unidade ── */
+    .estoque-grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+
+    .estoque-box {
+        background-color: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+        border-top-width: 3px;
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .estoque-box.disp   { border-top-color: var(--cor-sucesso-forte); }
+    .estoque-box.manut  { border-top-color: var(--cor-alerta); }
+    .estoque-box.indisp { border-top-color: var(--cor-erro); }
+
+    .estoque-box-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--texto-medio);
+    }
+
+    .stepper {
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr) 32px;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .stepper button {
+        height: 34px;
+        border-radius: 8px;
+        border: 1px solid var(--borda-controle);
+        background-color: var(--bg-controle);
+        color: var(--texto-principal);
+        font-size: 1rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .stepper button:hover { background-color: var(--bg-controle-hover); }
+
+    .stepper input {
+        height: 34px;
+        text-align: center;
+        padding: 4px 6px;
+        font-weight: 700;
+        border-radius: 8px;
+        background-color: var(--bg-campo);
+        border: 1px solid var(--borda-padrao);
+        color: var(--texto-principal);
+        font-size: 0.92rem;
+        width: 100%;
+        -moz-appearance: textfield;
+    }
+
+    .stepper input::-webkit-outer-spin-button,
+    .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; }
+
+    .btn-mover-disp {
+        border: 1px solid var(--borda-sucesso);
+        background-color: var(--bg-sucesso-sutil);
+        color: var(--texto-sucesso);
+        border-radius: 8px;
+        padding: 6px 8px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        transition: filter 0.15s;
+    }
+
+    .btn-mover-disp:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn-mover-disp:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .estoque-resumo-bar {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin: 0 0 16px;
+    }
+
+    .estoque-resumo-metrica {
+        display: grid;
+        align-content: start;
+        gap: 5px;
+        min-width: 0;
+        padding: 10px 12px;
+        border: 1px solid var(--borda-sutil);
+        border-radius: 11px;
+        background: var(--bg-subpainel);
+    }
+
+    .estoque-resumo-metrica dt { color: var(--texto-secundario); font-size: .77rem; font-weight: 650; }
+    .estoque-resumo-metrica dd { margin: 0; color: var(--texto-principal); font-size: 1.12rem; font-weight: 750; }
+    .estoque-resumo-metrica.disponiveis { border-color: var(--borda-sucesso); background: var(--bg-sucesso-sutil); }
+    .estoque-resumo-metrica.disponiveis dd { color: var(--texto-sucesso); }
+    .estoque-resumo-metrica .stock-help-trigger { margin-inline-start: 3px; }
+    .estoque-resumo-metrica .stock-help-text { inset-inline: auto 0; }
+    .estoque-rotulo-ajuda { display: flex; align-items: center; gap: 6px; min-height: 1.25rem; color: var(--texto-medio); }
+
+    /* ── Área de foto limpa ─────────────── */
+    .foto-edit-wrap {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 14px;
+        border-radius: 12px;
+        border: 1px solid var(--borda-padrao);
+        background-color: var(--bg-subpainel);
+    }
+
+    .foto-preview-box {
+        width: 108px;
+        height: 108px;
+        border-radius: 10px;
+        border: 1px solid var(--borda-card);
+        background-color: var(--bg-campo-profundo);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        flex-shrink: 0;
+    }
+
+    .foto-preview-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: none;
+    }
+
+    .foto-preview-box span {
+        color: var(--texto-auxiliar);
+        font-size: 0.76rem;
+        text-align: center;
+        padding: 6px;
+    }
+
+    .foto-edit-controls {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .btn-escolher-foto {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: fit-content;
+        padding: 9px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--borda-controle);
+        background-color: var(--bg-controle);
+        color: var(--texto-principal);
+        font-size: 0.84rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s;
+    }
+
+    .btn-escolher-foto:hover { background-color: var(--bg-controle-hover); }
+    .foto-file-input { display: none; }
+
+    .foto-file-name {
+        font-size: 0.78rem;
+        color: var(--texto-suave);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .modal-footer {
         display: flex;
         gap: 12px;
         justify-content: flex-end;
-        margin-top: 28px;
+        padding: 16px 26px;
+        border-top: 1px solid var(--borda-padrao);
+        background-color: var(--bg-subpainel);
+        flex-shrink: 0;
     }
 
     .btn-cancelar-modal {
-        padding: 11px 24px;
+        padding: 10px 22px;
         background: none;
         border: 1px solid var(--borda-forte);
         border-radius: 10px;
@@ -625,7 +1347,7 @@ try {
     .btn-cancelar-modal:hover { border-color: var(--borda-foco); color: var(--texto-principal); }
 
     .btn-salvar {
-        padding: 11px 28px;
+        padding: 10px 26px;
         background-color: var(--bg-acao-primaria);
         border: none;
         border-radius: 10px;
@@ -640,12 +1362,24 @@ try {
     .btn-salvar:hover { background-color: var(--bg-acao-primaria-hover); }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 860px) {
-        .main    { padding: 32px 20px 60px; }
-        .toolbar { flex-wrap: wrap; }
-        .search-wrap { max-width: 100%; }
+    @media (max-width: 900px) {
+        .main { padding: 32px 20px 60px; }
+        .estoque-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .toolbar-actions { margin-left: 0; width: 100%; }
         .item-card { flex-wrap: wrap; }
-        .item-right { flex-wrap: wrap; }
+        .item-right { width: 100%; max-width: none; justify-content: space-between; }
+        .item-chips { position: relative; justify-content: flex-start; }
+        .stock-chip.stock-help { position: static; }
+        .stock-chip .stock-help-text { inset-inline: 0 auto; }
+    }
+
+    @media (max-width: 600px) {
+        .modal-overlay { padding: 12px; }
+        .modal-head, .modal-body, .modal-footer { padding-left: 18px; padding-right: 18px; }
+        .modal-grid-2, .estoque-grid-3 { grid-template-columns: 1fr; }
+        .estoque-resumo-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .foto-edit-wrap { flex-direction: column; align-items: stretch; }
+        .foto-preview-box { width: 100%; height: 140px; }
     }
 </style>
 </head>
@@ -689,66 +1423,190 @@ try {
 <!-- ══════════════════ MODAL — EDITAR ITEM ══════════════════ -->
 <div class="modal-overlay" id="modalEditar" role="dialog" aria-modal="true" aria-labelledby="modalEditarTitulo">
     <div class="modal-box">
-        <h2 class="modal-title" id="modalEditarTitulo">Editar item</h2>
+        <div class="modal-head">
+            <div>
+                <p class="modal-eyebrow" id="editarEyebrow">Catálogo do laboratório</p>
+                <h2 class="modal-title" id="modalEditarTitulo">Editar item</h2>
+            </div>
+            <button type="button" class="modal-close-x" onclick="fecharModalEditar()" aria-label="Fechar">×</button>
+        </div>
 
-        <form method="POST" action="./catalogo.php" id="formEditar" enctype="multipart/form-data">
-            <input type="hidden" name="action"  value="editar">
+        <form method="POST" action="./catalogo.php" id="formEditar" class="modal-form-wrap" enctype="multipart/form-data">
+            <input type="hidden" name="action" value="editar">
             <input type="hidden" name="id_comp" id="editarId" value="">
+            <input type="hidden" name="versao_estoque" id="editarVersaoEstoque" value="">
+            <input type="hidden" name="ret_q" value="<?= htmlspecialchars($busca) ?>">
+            <input type="hidden" name="ret_cat" value="<?= $filtroCat > 0 ? (int) $filtroCat : '' ?>">
+            <input type="hidden" name="ret_situacao" value="<?= htmlspecialchars($filtroSit) ?>">
 
-            <div class="modal-field">
-                <label class="modal-label" for="editarNome">Nome do item *</label>
-                <input
-                    type="text"
-                    class="modal-input"
-                    id="editarNome"
-                    name="nome"
-                    maxlength="200"
-                    placeholder="Ex.: LED 5mm Vermelho"
-                >
-                <p class="modal-hint-error" id="editarNomeErro">Nome obrigatório.</p>
+            <div class="modal-body">
+                <!-- Seção 1: Identificação -->
+                <section class="modal-section">
+                    <h3 class="modal-section-title">Informações do item</h3>
+
+                    <div class="modal-field">
+                        <label class="modal-label" for="editarNome">Nome do item *</label>
+                        <input
+                            type="text"
+                            class="modal-input"
+                            id="editarNome"
+                            name="nome"
+                            maxlength="200"
+                            placeholder="Ex.: Placa Uno R3 + Cabo USB para Arduino"
+                        >
+                        <p class="modal-hint-error" id="editarNomeErro">Informe o nome do item.</p>
+                    </div>
+
+                    <div class="modal-grid-2 modal-field">
+                        <div>
+                            <label class="modal-label" for="editarCategoria">Categoria</label>
+                            <select class="modal-select" id="editarCategoria" name="id_cat">
+                                <?php foreach ($categorias as $cat): ?>
+                                    <option value="<?= (int) $cat['id_cat'] ?>"><?= htmlspecialchars($cat['nome']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="modal-label" for="editarMaxUser">Máximo por usuário</label>
+                            <input
+                                type="number"
+                                class="modal-input"
+                                id="editarMaxUser"
+                                name="qtd_max_user"
+                                min="0"
+                                value="1"
+                            >
+                            <p class="modal-help">Use 0 para não limitar por pedido.</p>
+                        </div>
+                    </div>
+
+                    <div class="modal-field">
+                        <label class="modal-label" for="editarDescricao">Descrição e especificações</label>
+                        <textarea
+                            class="modal-textarea"
+                            id="editarDescricao"
+                            name="descricao"
+                            maxlength="2000"
+                            placeholder="Breve descrição e observações técnicas do componente..."
+                        ></textarea>
+                    </div>
+                </section>
+
+                <!-- Seção 2: Controle de estoque por unidade -->
+                <section class="modal-section">
+                    <h3 class="modal-section-title">Estoque por unidade</h3>
+
+                    <dl class="estoque-resumo-bar">
+                        <div class="estoque-resumo-metrica">
+                            <dt>Em estoque</dt>
+                            <dd id="editarTotalGeral">0</dd>
+                        </div>
+                        <div class="estoque-resumo-metrica disponiveis stock-help">
+                            <dt>Disponíveis <?php $ajudaEstoque('ajudaEditarDisponiveis', 'O que são unidades disponíveis?', $ajudaDisponiveis); ?></dt>
+                            <dd id="editarEmprestavel">0</dd>
+                        </div>
+                        <div class="estoque-resumo-metrica">
+                            <dt>Reservadas</dt>
+                            <dd id="editarReservados">0</dd>
+                        </div>
+                        <div class="estoque-resumo-metrica">
+                            <dt>Emprestadas</dt>
+                            <dd id="editarEmprestados">0</dd>
+                        </div>
+                    </dl>
+
+                    <div class="estoque-grid-3">
+                        <div class="estoque-box disp">
+                            <div class="estoque-rotulo-ajuda stock-help">
+                                <label class="estoque-box-label" for="editarQtdDisponivel">Unidades aptas</label>
+                                <?php $ajudaEstoque('ajudaEditarAptas', 'O que são unidades aptas?', $ajudaAptas); ?>
+                            </div>
+                            <div class="stepper">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', -1)" aria-label="Diminuir disponíveis">−</button>
+                                <input type="number" id="editarQtdDisponivel" name="qtd_disponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', 1)" aria-label="Aumentar disponíveis">+</button>
+                            </div>
+                        </div>
+
+                        <div class="estoque-box manut">
+                            <span class="estoque-box-label">Em manutenção</span>
+                            <div class="stepper">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', -1)" aria-label="Diminuir em manutenção">−</button>
+                                <input type="number" id="editarQtdManutencao" name="qtd_manutencao" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', 1)" aria-label="Aumentar em manutenção">+</button>
+                            </div>
+                            <button type="button" class="btn-mover-disp" id="btnConsertarModal" onclick="moverParaDisponivel('editarQtdManutencao')">
+                                Consertar 1 → Disponível
+                            </button>
+                        </div>
+
+                        <div class="estoque-box indisp">
+                            <span class="estoque-box-label">Indisponíveis</span>
+                            <div class="stepper">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', -1)" aria-label="Diminuir indisponíveis">−</button>
+                                <input type="number" id="editarQtdIndisponivel" name="qtd_indisponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', 1)" aria-label="Aumentar indisponíveis">+</button>
+                            </div>
+                            <button type="button" class="btn-mover-disp" id="btnRecuperarModal" onclick="moverParaDisponivel('editarQtdIndisponivel')">
+                                Recuperar 1 → Disponível
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="modal-grid-2">
+                        <div>
+                            <label class="modal-label" for="editarNivelMinimo">Estoque mínimo de unidades aptas</label>
+                            <input type="number" class="modal-input" id="editarNivelMinimo" name="nivel_minimo" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                            <p class="modal-help">Só as unidades acima do mínimo podem ser emprestadas.</p>
+                        </div>
+                        <div>
+                            <label class="modal-label" for="editarMotivoAjuste">Motivo da alteração (opcional)</label>
+                            <input
+                                type="text"
+                                class="modal-input"
+                                id="editarMotivoAjuste"
+                                name="motivo_ajuste"
+                                maxlength="180"
+                                placeholder="Ex.: compra nova, placa reparada..."
+                            >
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Seção 3: Foto do item -->
+                <section class="modal-section">
+                    <h3 class="modal-section-title">Foto do item</h3>
+                    <div class="foto-edit-wrap">
+                        <div class="foto-preview-box">
+                            <img id="editarImagemPreview" src="" alt="Pré-visualização do componente">
+                            <span id="editarImagemSemPreview">Sem foto atual</span>
+                        </div>
+                        <div class="foto-edit-controls">
+                            <label for="editarImagem" class="btn-escolher-foto">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
+                                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="17 8 12 3 7 8"/>
+                                    <line x1="12" y1="3" x2="12" y2="15"/>
+                                </svg>
+                                Escolher nova foto
+                            </label>
+                            <input
+                                type="file"
+                                class="foto-file-input"
+                                id="editarImagem"
+                                name="imagem"
+                                accept="image/jpeg,image/png,image/gif,image/webp"
+                                onchange="previewImagemEdicao(this)"
+                            >
+                            <span class="foto-file-name" id="editarImagemNome">Nenhum arquivo selecionado</span>
+                            <span class="modal-help">Formatos aceitos: JPG, PNG, GIF ou WebP (até 5 MB).</span>
+                        </div>
+                    </div>
+                </section>
             </div>
 
-            <div class="modal-field">
-                <label class="modal-label" for="editarDescricao">Descrição</label>
-                <textarea
-                    class="modal-textarea"
-                    id="editarDescricao"
-                    name="descricao"
-                    maxlength="1000"
-                    placeholder="Breve descrição do componente..."
-                ></textarea>
-            </div>
-
-            <div class="modal-field">
-                <label class="modal-label" for="editarQtdDisponivel">Quantidade em estoque</label>
-                <input
-                    type="number"
-                    class="modal-input"
-                    id="editarQtdDisponivel"
-                    name="qtd_disponivel"
-                    min="0"
-                    placeholder="Ex.: 15"
-                    value="0"
-                >
-            </div>
-
-            <div class="modal-field">
-                <label class="modal-label" for="editarImagem">Foto do item</label>
-                <div class="modal-image-preview">
-                    <img id="editarImagemPreview" src="" alt="Pré-visualização da imagem">
-                    <span id="editarImagemSemPreview">Sem imagem atual</span>
-                </div>
-                <input
-                    type="file"
-                    class="modal-input"
-                    id="editarImagem"
-                    name="imagem"
-                    accept="image/jpeg,image/png,image/gif,image/webp"
-                    onchange="previewImagemEdicao(this)"
-                >
-            </div>
-
-            <div class="modal-actions">
+            <div class="modal-footer">
                 <button type="button" class="btn-cancelar-modal" onclick="fecharModalEditar()">Cancelar</button>
                 <button type="submit" class="btn-salvar">Salvar alterações</button>
             </div>
@@ -758,17 +1616,20 @@ try {
 
 <!-- ══════════════════ MODAL — DELETAR ITEM ══════════════════ -->
 <div class="modal-overlay" id="modalDeletar" role="dialog" aria-modal="true" aria-labelledby="modalDeletarTitulo">
-    <div class="modal-box">
-        <h2 class="modal-title" id="modalDeletarTitulo">Deletar item</h2>
-        <p style="color: var(--texto-suave); margin-bottom: 24px;">
+    <div class="modal-box compact">
+        <h2 class="modal-title" id="modalDeletarTitulo" style="margin-bottom:14px;">Deletar item</h2>
+        <p style="color: var(--texto-suave); margin-bottom: 24px; line-height: 1.55;">
             Tem certeza que deseja remover <strong id="deletarNomeItem" style="color: var(--texto-principal);"></strong>? Essa ação não pode ser desfeita.
         </p>
 
         <form method="POST" action="./catalogo.php">
-            <input type="hidden" name="action"  value="deletar">
+            <input type="hidden" name="action" value="deletar">
             <input type="hidden" name="id_comp" id="deletarId" value="">
+            <input type="hidden" name="ret_q" value="<?= htmlspecialchars($busca) ?>">
+            <input type="hidden" name="ret_cat" value="<?= $filtroCat > 0 ? (int) $filtroCat : '' ?>">
+            <input type="hidden" name="ret_situacao" value="<?= htmlspecialchars($filtroSit) ?>">
 
-            <div class="modal-actions">
+            <div style="display:flex;gap:12px;justify-content:flex-end;">
                 <button type="button" class="btn-cancelar-modal" onclick="fecharModalDeletar()">Cancelar</button>
                 <button type="submit" class="btn-salvar" style="background-color: var(--cor-erro-forte); color: #fff;">
                     Confirmar exclusão
@@ -792,6 +1653,28 @@ try {
         </a>
     </div>
 
+    <?php if ($db_ok): ?>
+    <!-- Faixa de resumo clicável -->
+    <div class="estoque-kpis">
+        <a href="./catalogo.php" class="kpi-card<?= $filtroSit === '' && $filtroCat === 0 && $busca === '' ? ' ativo' : '' ?>">
+            <span class="kpi-label">Itens no catálogo</span>
+            <span class="kpi-val"><?= (int) $resumoEstoque['itens'] ?></span>
+        </a>
+        <a href="./catalogo.php?situacao=disponivel<?= $filtroCat > 0 ? '&amp;cat=' . $filtroCat : '' ?><?= $busca !== '' ? '&amp;q=' . urlencode($busca) : '' ?>" class="kpi-card verde<?= $filtroSit === 'disponivel' ? ' ativo' : '' ?>">
+            <span class="kpi-label">Unidades disponíveis</span>
+            <span class="kpi-val"><?= (int) $resumoEstoque['disponiveis'] ?></span>
+        </a>
+        <a href="./catalogo.php?situacao=manutencao<?= $filtroCat > 0 ? '&amp;cat=' . $filtroCat : '' ?><?= $busca !== '' ? '&amp;q=' . urlencode($busca) : '' ?>" class="kpi-card amarelo<?= $filtroSit === 'manutencao' ? ' ativo' : '' ?>">
+            <span class="kpi-label">Itens com manutenção</span>
+            <span class="kpi-val"><?= (int) $resumoEstoque['manutencao'] ?></span>
+        </a>
+        <a href="./catalogo.php?situacao=indisponivel<?= $filtroCat > 0 ? '&amp;cat=' . $filtroCat : '' ?><?= $busca !== '' ? '&amp;q=' . urlencode($busca) : '' ?>" class="kpi-card vermelho<?= $filtroSit === 'indisponivel' ? ' ativo' : '' ?>">
+            <span class="kpi-label">Itens indisponíveis</span>
+            <span class="kpi-val"><?= (int) $resumoEstoque['itens_indisponiveis'] ?></span>
+        </a>
+    </div>
+    <?php endif; ?>
+
     <!-- Toolbar -->
     <form method="GET" action="./catalogo.php">
         <div class="toolbar">
@@ -799,7 +1682,7 @@ try {
                 <input
                     type="text"
                     name="q"
-                    placeholder="Pesquisar por categoria, nome do item, etc."
+                    placeholder="Pesquisar por nome, categoria ou descrição..."
                     value="<?= htmlspecialchars($busca) ?>"
                     autocomplete="off"
                 >
@@ -812,35 +1695,55 @@ try {
                 </button>
             </div>
 
-            <!-- Botões de cadastro -->
-            <a href="./cadastrar_categoria.php" class="btn-cadastrar-sec">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2.5"
-                     stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                Cadastrar categoria
-            </a>
-            <a href="./cadastrar_catalogo.php" class="btn-cadastrar">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2.5"
-                     stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                Cadastrar item
-            </a>
+            <select name="cat" class="filter-select" aria-label="Filtrar por categoria" onchange="this.form.submit()">
+                <option value="">Todas categorias</option>
+                <?php foreach ($categorias as $cat): ?>
+                    <option value="<?= (int) $cat['id_cat'] ?>" <?= $filtroCat === (int) $cat['id_cat'] ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($cat['nome']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+
+            <select name="situacao" class="filter-select" aria-label="Filtrar por situação" onchange="this.form.submit()">
+                <option value="">Todas situações</option>
+                <option value="disponivel" <?= $filtroSit === 'disponivel' ? 'selected' : '' ?>>Disponíveis</option>
+                <option value="manutencao" <?= $filtroSit === 'manutencao' ? 'selected' : '' ?>>Com manutenção</option>
+                <option value="indisponivel" <?= $filtroSit === 'indisponivel' ? 'selected' : '' ?>>Indisponíveis</option>
+            </select>
+
+            <?php if ($filtrosAtivos): ?>
+                <a href="./catalogo.php" class="btn-limpar-filtros">Limpar</a>
+            <?php endif; ?>
+
+            <div class="toolbar-actions">
+                <a href="./cadastrar_categoria.php" class="btn-cadastrar-sec">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="2.5"
+                         stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    Categoria
+                </a>
+                <a href="./cadastrar_catalogo.php" class="btn-cadastrar">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="2.5"
+                         stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    Cadastrar item
+                </a>
+            </div>
         </div>
     </form>
 
-    <!-- Flash: item cadastrado com sucesso -->
     <?php if ($cadastro === 'ok'): ?>
-    <div style="background-color:var(--bg-sucesso-sutil);border:1px solid var(--borda-sucesso);border-radius:12px;padding:14px 20px;margin-bottom:24px;color:var(--texto-sucesso-claro);font-size:0.9rem;">
+    <div style="background-color:var(--bg-sucesso-sutil);border:1px solid var(--borda-sucesso);border-radius:12px;padding:14px 20px;margin-bottom:22px;color:var(--texto-sucesso-claro);font-size:0.9rem;">
         Item cadastrado com sucesso e adicionado ao catálogo.
     </div>
     <?php endif; ?>
 
     <?php if ($feedback !== ''): ?>
-    <div style="background-color:<?= $feedbackType === 'sucesso' ? 'var(--bg-sucesso-sutil)' : 'var(--bg-erro-sutil)' ?>;border:1px solid <?= $feedbackType === 'sucesso' ? 'var(--borda-sucesso)' : 'var(--borda-erro)' ?>;border-radius:12px;padding:14px 20px;margin-bottom:24px;color:<?= $feedbackType === 'sucesso' ? 'var(--texto-sucesso-claro)' : 'var(--texto-erro-claro)' ?>;font-size:0.9rem;">
+    <div style="background-color:<?= $feedbackType === 'sucesso' ? 'var(--bg-sucesso-sutil)' : 'var(--bg-erro-sutil)' ?>;border:1px solid <?= $feedbackType === 'sucesso' ? 'var(--borda-sucesso)' : 'var(--borda-erro)' ?>;border-radius:12px;padding:14px 20px;margin-bottom:22px;color:<?= $feedbackType === 'sucesso' ? 'var(--texto-sucesso-claro)' : 'var(--texto-erro-claro)' ?>;font-size:0.9rem;">
         <?= htmlspecialchars($feedback) ?>
     </div>
     <?php endif; ?>
@@ -854,14 +1757,47 @@ try {
 
     <?php elseif (empty($itens)): ?>
     <p class="empty-state">
-        <?= $busca !== '' ? 'Nenhum item encontrado para "' . htmlspecialchars($busca) . '".' : 'Nenhum item cadastrado no catálogo ainda.' ?>
+        <?= $filtrosAtivos ? 'Nenhum item encontrado para os filtros aplicados.' : 'Nenhum item cadastrado no catálogo ainda.' ?>
     </p>
 
     <?php else: ?>
     <div class="itens-list">
-        <?php foreach ($itens as $item): ?>
-        <div class="item-card">
+        <?php foreach ($itens as $item):
+            $qtdDisp   = (int) ($item['qtd_disponivel'] ?? 0);
+            $qtdManut  = (int) ($item['qtd_manutencao'] ?? 0);
+            $qtdIndisp = (int) ($item['qtd_indisponivel'] ?? 0);
+            $qtdRes    = (int) ($item['reservados'] ?? 0);
+            $qtdEmp    = (int) ($item['emprestados'] ?? 0);
+            $qtdMax    = (int) ($item['qtd_max_user'] ?? 1);
+            $minimo = (int) $item['nivel_minimo'];
+            $emprestavel = estoqueEmprestavel($item);
+            $totalEmEstoque = $qtdDisp + $qtdManut + $qtdIndisp + $qtdRes;
+            $descLinha = trim(preg_replace('/\s+/', ' ', (string) ($item['descricao'] ?? '')) ?? '');
 
+            $dadosJson = htmlspecialchars(json_encode([
+                'id_comp' => (int) $item['id_comp'],
+                'id_cat' => (int) $item['id_cat'],
+                'cat_nome' => (string) $item['cat_nome'],
+                'nome' => (string) $item['nome'],
+                'descricao' => (string) ($item['descricao'] ?? ''),
+                'qtd_disponivel' => $qtdDisp,
+                'qtd_manutencao' => $qtdManut,
+                'qtd_indisponivel' => $qtdIndisp,
+                'qtd_max_user' => $qtdMax,
+                'nivel_minimo' => $minimo,
+                'versao_estoque' => estoqueVersaoEdicao($item),
+                'reservados' => $qtdRes,
+                'emprestados' => $qtdEmp,
+                'imagem_url' => (string) ($item['imagem_url'] ?? ''),
+            ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
+        ?>
+        <div
+            class="item-card"
+            role="button"
+            tabindex="0"
+            aria-label="Editar <?= htmlspecialchars($item['nome']) ?>"
+            data-item="<?= $dadosJson ?>"
+        >
             <!-- Thumbnail -->
             <?php if (!empty($item['imagem_url'])): ?>
                 <img
@@ -872,7 +1808,7 @@ try {
             <?php else: ?>
                 <div class="item-thumb-placeholder">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="1" width="36" height="36">
+                         stroke="currentColor" stroke-width="1" width="32" height="32">
                         <rect x="7" y="7" width="10" height="10" rx="1"/>
                         <path d="M9 7V4M12 7V4M15 7V4M9 20v-3M12 20v-3M15 20v-3
                                  M4 9h3M4 12h3M4 15h3M17 9h3M17 12h3M17 15h3"/>
@@ -882,26 +1818,52 @@ try {
 
             <!-- Info -->
             <div class="item-info">
-                <p class="item-cat"><?= htmlspecialchars($item['cat_nome']) ?></p>
+                <div class="item-meta-top">
+                    <span class="item-cat"><?= htmlspecialchars($item['cat_nome']) ?></span>
+                    <span class="item-limite-tag"><?= $qtdMax > 0 ? 'Máx. ' . $qtdMax . '/usuário' : 'Sem limite por usuário' ?></span>
+                </div>
                 <p class="item-nome"><?= htmlspecialchars($item['nome']) ?></p>
+                <?php if ($descLinha !== ''): ?>
+                    <p class="item-desc"><?= htmlspecialchars($descLinha) ?></p>
+                <?php endif; ?>
             </div>
 
-            <!-- Direita: estoque + status + menu -->
+            <!-- Direita: chips de estoque + menu -->
             <div class="item-right">
+                <div class="item-chips">
+                    <?php $idComponente = (int) $item['id_comp']; ?>
+                    <span class="stock-chip neutro"><?= $totalEmEstoque ?> em estoque</span>
+                    <span class="stock-chip neutro stock-help">
+                        <?= $qtdDisp ?> <?= $qtdDisp === 1 ? 'apta' : 'aptas' ?>
+                        <?php $ajudaEstoque('ajudaAptas-' . $idComponente, 'O que são unidades aptas?', $ajudaAptas); ?>
+                    </span>
+                    <?php if ($emprestavel > 0): ?>
+                        <span class="stock-chip disp stock-help">
+                            <?= $emprestavel ?> <?= $emprestavel === 1 ? 'disponível' : 'disponíveis' ?>
+                            <?php $ajudaEstoque('ajudaDisponiveis-' . $idComponente, 'O que são unidades disponíveis?', $ajudaDisponiveis); ?>
+                        </span>
+                    <?php else: ?>
+                        <span class="stock-chip indisp">Indisponível</span>
+                    <?php endif; ?>
 
-                <!-- Indicador de disponibilidade -->
-                <span
-                    class="item-status-dot <?= ($item['status_atual'] ?? '') === 'disponivel' ? 'disponivel' : 'indisponivel' ?>"
-                    title="<?= ($item['status_atual'] ?? '') === 'disponivel' ? 'Disponível' : 'Indisponível' ?>"
-                ></span>
-
-                <span class="item-estoque">
-                    Quantidade em estoque: <?= (int) ($item['qtd_disponivel'] ?? 0) ?>
-                </span>
+                    <?php if ($qtdEmp > 0): ?>
+                        <span class="stock-chip uso"><?= $qtdEmp ?> <?= $qtdEmp === 1 ? 'emprestado' : 'emprestados' ?></span>
+                    <?php endif; ?>
+                    <?php if ($qtdRes > 0): ?>
+                        <span class="stock-chip uso"><?= $qtdRes ?> <?= $qtdRes === 1 ? 'reservado' : 'reservados' ?></span>
+                    <?php endif; ?>
+                    <?php if ($qtdManut > 0): ?>
+                        <span class="stock-chip manut"><?= $qtdManut ?> em manutenção</span>
+                    <?php endif; ?>
+                    <?php if ($qtdIndisp > 0): ?>
+                        <span class="stock-chip indisp"><?= $qtdIndisp ?> <?= $qtdIndisp === 1 ? 'indisponível' : 'indisponíveis' ?></span>
+                    <?php endif; ?>
+                </div>
 
                 <!-- Menu de 3 risquinhos -->
                 <div class="menu-wrap" id="wrap-<?= (int) $item['id_comp'] ?>">
                     <button
+                        type="button"
                         class="btn-menu"
                         onclick="toggleMenu(<?= (int) $item['id_comp'] ?>, event)"
                         aria-label="Ações do item"
@@ -921,13 +1883,7 @@ try {
                         <button
                             type="button"
                             class="menu-item"
-                            onclick="abrirModalEditar(
-                                <?= (int) $item['id_comp'] ?>,
-                                <?= htmlspecialchars(json_encode($item['nome']), ENT_QUOTES) ?>,
-                                <?= htmlspecialchars(json_encode($item['descricao'] ?? ''), ENT_QUOTES) ?>,
-                                <?= (int) ($item['qtd_disponivel'] ?? 0) ?>,
-                                <?= htmlspecialchars(json_encode($item['imagem_url'] ?? ''), ENT_QUOTES) ?>
-                            )"
+                            onclick="abrirModalEditarCard(this.closest('.item-card'))"
                         >
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -936,6 +1892,24 @@ try {
                             </svg>
                             Editar item
                         </button>
+
+                        <?php if ($qtdManut > 0): ?>
+                        <form method="POST" action="./catalogo.php" style="margin:0;">
+                            <input type="hidden" name="action" value="consertar_manutencao">
+                            <input type="hidden" name="id_comp" value="<?= (int) $item['id_comp'] ?>">
+                            <input type="hidden" name="ret_q" value="<?= htmlspecialchars($busca) ?>">
+                            <input type="hidden" name="ret_cat" value="<?= $filtroCat > 0 ? (int) $filtroCat : '' ?>">
+                            <input type="hidden" name="ret_situacao" value="<?= htmlspecialchars($filtroSit) ?>">
+                            <button type="submit" class="menu-item sucesso">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                     stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                                Consertar 1 un. de manutenção
+                            </button>
+                        </form>
+                        <?php endif; ?>
+
                         <button
                             type="button"
                             class="menu-item"
@@ -948,13 +1922,12 @@ try {
                                 <polyline points="3 6 5 6 21 6"/>
                                 <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
                                 <path d="M10 11v6"/><path d="M14 11v6"/>
-                                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                                <path d="M9 6V4h6v2"/>
                             </svg>
                             Deletar item
                         </button>
                     </div>
                 </div>
-
             </div>
         </div>
         <?php endforeach; ?>
@@ -983,11 +1956,9 @@ try {
         if (!menu) return;
 
         const jaAberto = menu.classList.contains('open');
-
         if (menuAberto && menuAberto !== menu) {
             menuAberto.classList.remove('open');
         }
-
         menu.classList.toggle('open', !jaAberto);
         menuAberto = jaAberto ? null : menu;
     }
@@ -998,21 +1969,91 @@ try {
         menuAberto = null;
     });
 
-    /* ── Modal de edição ─────────────────── */
-    function abrirModalEditar(id, nome, descricao, qtd_disponivel, imagem_url) {
+    document.querySelectorAll('.stock-help-trigger').forEach(function (botao) {
+        botao.addEventListener('click', function () { botao.focus(); });
+    });
+
+    /* ── Clique direto no card abre o modal de edição ── */
+    document.querySelectorAll('.item-card[data-item]').forEach(function (card) {
+        card.addEventListener('click', function (e) {
+            if (e.target.closest('button, a, form, input, select, .menu-wrap, .stock-help')) return;
+            abrirModalEditarCard(card);
+        });
+        card.addEventListener('keydown', function (e) {
+            if (e.target !== card) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                abrirModalEditarCard(card);
+            }
+        });
+    });
+
+    /* ── Modal de edição redesenhado ─────── */
+    let modalReservados = 0;
+    let modalEmprestados = 0;
+
+    function atualizarResumoEstoqueModal() {
+        const disp   = Math.max(0, parseInt(document.getElementById('editarQtdDisponivel').value || '0', 10) || 0);
+        const manut  = Math.max(0, parseInt(document.getElementById('editarQtdManutencao').value || '0', 10) || 0);
+        const indisp = Math.max(0, parseInt(document.getElementById('editarQtdIndisponivel').value || '0', 10) || 0);
+        const minimo = Math.max(0, parseInt(document.getElementById('editarNivelMinimo').value || '0', 10) || 0);
+        document.getElementById('editarReservados').textContent = String(modalReservados);
+        document.getElementById('editarEmprestados').textContent = String(modalEmprestados);
+        document.getElementById('editarTotalGeral').textContent = String(disp + manut + indisp + modalReservados);
+        document.getElementById('editarEmprestavel').textContent = String(Math.max(0, disp - minimo));
+        document.getElementById('btnConsertarModal').disabled = manut <= 0;
+        document.getElementById('btnRecuperarModal').disabled = indisp <= 0;
+    }
+
+    function ajustarCampoEstoque(inputId, delta) {
+        const el = document.getElementById(inputId);
+        if (!el) return;
+        const atual = parseInt(el.value || '0', 10) || 0;
+        el.value = String(Math.max(0, atual + delta));
+        atualizarResumoEstoqueModal();
+    }
+
+    function moverParaDisponivel(origemId) {
+        const origem = document.getElementById(origemId);
+        const disp = document.getElementById('editarQtdDisponivel');
+        if (!origem || !disp) return;
+        const valOrigem = parseInt(origem.value || '0', 10) || 0;
+        if (valOrigem <= 0) return;
+        origem.value = String(valOrigem - 1);
+        disp.value = String((parseInt(disp.value || '0', 10) || 0) + 1);
+        atualizarResumoEstoqueModal();
+    }
+
+    function abrirModalEditarCard(card) {
+        if (!card) return;
+        const d = JSON.parse(card.getAttribute('data-item') || '{}');
         document.querySelectorAll('.menu-dropdown.open')
                 .forEach(function (el) { el.classList.remove('open'); });
 
-        document.getElementById('editarId').value         = id;
-        document.getElementById('editarNome').value       = nome;
-        document.getElementById('editarDescricao').value  = descricao;
-        document.getElementById('editarQtdDisponivel').value = qtd_disponivel;
-        document.getElementById('editarImagem').value = '';
+        document.getElementById('editarId').value = String(d.id_comp || '');
+        document.getElementById('editarVersaoEstoque').value = d.versao_estoque || '';
+        document.getElementById('editarEyebrow').textContent = d.cat_nome ? `Categoria: ${d.cat_nome}` : 'Catálogo do laboratório';
+        document.getElementById('editarNome').value = d.nome || '';
+        document.getElementById('editarCategoria').value = String(d.id_cat || '');
+        document.getElementById('editarMaxUser').value = String(d.qtd_max_user != null ? d.qtd_max_user : 1);
+        document.getElementById('editarDescricao').value = d.descricao || '';
+        document.getElementById('editarQtdDisponivel').value = String(d.qtd_disponivel != null ? d.qtd_disponivel : 0);
+        document.getElementById('editarQtdManutencao').value = String(d.qtd_manutencao != null ? d.qtd_manutencao : 0);
+        document.getElementById('editarQtdIndisponivel').value = String(d.qtd_indisponivel != null ? d.qtd_indisponivel : 0);
+        document.getElementById('editarMotivoAjuste').value = '';
 
+        document.getElementById('editarNivelMinimo').value = String(d.nivel_minimo || 0);
+
+        modalReservados = Number(d.reservados || 0);
+        modalEmprestados = Number(d.emprestados || 0);
+        atualizarResumoEstoqueModal();
+
+        document.getElementById('editarImagem').value = '';
+        document.getElementById('editarImagemNome').textContent = 'Nenhum arquivo selecionado';
         const previewImg = document.getElementById('editarImagemPreview');
         const previewText = document.getElementById('editarImagemSemPreview');
-        if (imagem_url) {
-            previewImg.src = imagem_url;
+        if (d.imagem_url) {
+            previewImg.src = d.imagem_url;
             previewImg.style.display = 'block';
             previewText.style.display = 'none';
         } else {
@@ -1022,15 +2063,22 @@ try {
         }
 
         document.getElementById('editarNomeErro').style.display = 'none';
-        document.getElementById('modalEditar').classList.add('open');
-        setTimeout(function () { document.getElementById('editarNome').focus(); }, 100);
+        const modal = document.getElementById('modalEditar');
+        modal.classList.add('open');
+        modal.querySelector('.modal-body').scrollTop = 0;
+        document.body.classList.add('modal-catalogo-aberto');
+        setTimeout(function () { document.getElementById('editarNome').focus(); }, 80);
     }
 
     function previewImagemEdicao(input) {
-        if (!input.files || !input.files[0]) return;
+        const nomeEl = document.getElementById('editarImagemNome');
+        if (!input.files || !input.files[0]) {
+            nomeEl.textContent = 'Nenhum arquivo selecionado';
+            return;
+        }
         const file = input.files[0];
+        nomeEl.textContent = file.name;
         const reader = new FileReader();
-
         reader.onload = function (e) {
             const previewImg = document.getElementById('editarImagemPreview');
             const previewText = document.getElementById('editarImagemSemPreview');
@@ -1038,28 +2086,28 @@ try {
             previewImg.style.display = 'block';
             previewText.style.display = 'none';
         };
-
         reader.readAsDataURL(file);
     }
 
     function fecharModalEditar() {
         document.getElementById('modalEditar').classList.remove('open');
+        document.body.classList.remove('modal-catalogo-aberto');
     }
 
     function abrirModalDeletar(id, nome) {
         document.querySelectorAll('.menu-dropdown.open')
                 .forEach(function (el) { el.classList.remove('open'); });
-
-        document.getElementById('deletarId').value      = id;
+        document.getElementById('deletarId').value = id;
         document.getElementById('deletarNomeItem').textContent = nome;
         document.getElementById('modalDeletar').classList.add('open');
+        document.body.classList.add('modal-catalogo-aberto');
     }
 
     function fecharModalDeletar() {
         document.getElementById('modalDeletar').classList.remove('open');
+        document.body.classList.remove('modal-catalogo-aberto');
     }
 
-    /* Fecha ao clicar no overlay */
     document.getElementById('modalEditar').addEventListener('click', function (e) {
         if (e.target === this) fecharModalEditar();
     });
@@ -1068,15 +2116,17 @@ try {
         if (e.target === this) fecharModalDeletar();
     });
 
-    /* Fecha com Escape */
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
+            if (e.target.closest('.stock-help-trigger')) {
+                e.target.blur();
+                return;
+            }
             fecharModalEditar();
             fecharModalDeletar();
         }
     });
 
-    /* Validação client-side */
     document.getElementById('formEditar').addEventListener('submit', function (e) {
         const nome = document.getElementById('editarNome').value.trim();
         const erroEl = document.getElementById('editarNomeErro');

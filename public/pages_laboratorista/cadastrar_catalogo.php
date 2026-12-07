@@ -3,6 +3,8 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/estoque.php';
+require_once '../../src/services/auditoria_admin.php';
 
 // Invalida o rascunho após cadastrar, mantendo-o durante atualizações e erros.
 $_SESSION['catalogo_rascunho_versao'] ??= bin2hex(random_bytes(16));
@@ -189,7 +191,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (in_array('status_atual', $compCols, true)) {
                 $fields[] = 'status_atual';
                 $values[] = ':status_atual';
-                $params['status_atual'] = $qtd_disponivel > 0 ? 'disponivel' : 'indisponivel';
+                $params['status_atual'] = estoqueSituacao($qtd_disponivel, $qtd_minima);
             }
 
             $sql = sprintf(
@@ -199,6 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
 
             $pdo->prepare($sql)->execute($params);
+
+            registrarAuditoriaSeAdmin($pdo, 'componente_criado', 'Componente', [
+                'id_comp' => (int) $pdo->lastInsertId(),
+                'nome' => $nome,
+                'qtd_disponivel' => $qtd_disponivel,
+            ]);
 
             $_SESSION['catalogo_rascunho_versao'] = bin2hex(random_bytes(16));
             header('Location: ./catalogo.php?cadastro=ok');
@@ -657,7 +665,7 @@ require_once '../includes/header.php';
             </div>
             <div class="quantity-field">
                 <label class="form-label" for="inputQtdMin">Estoque mínimo</label>
-                <span class="quantity-hint" id="inputQtdMinHint">Aviso de reposição</span>
+                <span class="quantity-hint" id="inputQtdMinHint">Unidades que ficam reservadas no estoque</span>
                 <div class="quantity-control">
                     <button type="button" data-step="-1" aria-label="Diminuir quantidade mínima em estoque" <?= (int)($form['qtd_minima'] ?? 0) <= 0 ? 'disabled' : '' ?>>−</button>
                     <input type="number" class="quantity-input" id="inputQtdMin" name="qtd_minima" min="0" step="1" inputmode="numeric" aria-describedby="inputQtdMinHint" value="<?= (int)($form['qtd_minima'] ?? 0) ?>">

@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/auth_check.php';
 checkAccess(['estudante', 'laboratorista', 'admin']);
 require_once __DIR__ . '/../includes/perfil_pessoal.php';
 require_once __DIR__ . '/../../src/services/foto_perfil.php';
+require_once __DIR__ . '/../../src/services/auditoria_admin.php';
 
 header('Content-Type: application/json');
 
@@ -22,7 +23,7 @@ if (!$id_usuario) {
     exit;
 }
 
-foreach (['nome', 'email', 'matricula', 'descricao', 'turma'] as $campo) {
+foreach (['nome', 'email', 'matricula', 'turma'] as $campo) {
     if (isset($_POST[$campo]) && !is_string($_POST[$campo])) {
         http_response_code(422);
         echo json_encode(['ok' => false, 'erro' => 'Dados do perfil inválidos.']);
@@ -74,17 +75,6 @@ try {
         $sets[] = 'turma = :turma';
         $params['turma'] = trim($_POST['turma'] ?? '') ?: null;
     }
-    if (array_key_exists('descricao', $_POST) && in_array('descricao', $cols, true)) {
-        // Normaliza quebras de linha para contar como o campo exibido no navegador.
-        $descricao = str_replace(["\r\n", "\r"], "\n", $_POST['descricao']);
-        if (mb_strlen($descricao, 'UTF-8') > PERFIL_DESCRICAO_LIMITE) {
-            http_response_code(422);
-            echo json_encode(['ok' => false, 'erro' => 'A descrição deve ter até ' . PERFIL_DESCRICAO_LIMITE . ' caracteres.']);
-            exit;
-        }
-        $sets[] = 'descricao = :descricao';
-        $params['descricao'] = trim($descricao) ?: null;
-    }
 
     $foto = fotoPerfilUpload($_FILES['foto'] ?? null);
     $nova_foto = atualizarPerfilComFoto($pdo, $id_usuario, $sets, $params, $foto);
@@ -94,10 +84,25 @@ try {
         $_SESSION['auth_user']['foto_perfil'] = $nova_foto;
     }
 
-    $dadosStmt = $pdo->prepare('SELECT nome, email, matricula, descricao FROM Usuario WHERE id_user = ?');
+    $dadosStmt = $pdo->prepare('SELECT nome, email, matricula FROM Usuario WHERE id_user = ?');
     $dadosStmt->execute([$id_usuario]);
     $perfilSalvo = $dadosStmt->fetch(PDO::FETCH_ASSOC);
     $_SESSION['auth_user']['nome'] = $perfilSalvo['nome'];
+
+    $camposAuditados = [];
+    if (array_key_exists('nome', $_POST)) {
+        $camposAuditados[] = 'nome';
+    }
+    if (array_key_exists('matricula', $_POST)) {
+        $camposAuditados[] = 'matrícula';
+    }
+    if (array_key_exists('turma', $_POST) && in_array('turma', $cols, true)) {
+        $camposAuditados[] = 'turma';
+    }
+    if ($nova_foto) {
+        $camposAuditados[] = 'foto';
+    }
+    registrarAuditoriaSeAdmin($pdo, 'perfil_atualizado', 'Usuario', ['campos' => $camposAuditados]);
 
     echo json_encode(['ok' => true, 'foto' => $nova_foto, 'perfil' => $perfilSalvo]);
 

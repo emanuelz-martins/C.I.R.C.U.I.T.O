@@ -1,0 +1,403 @@
+/* Calendário visual do período solicitado (modais de detalhes do pedido) */
+
+.pedido-cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.pedido-cal-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background-color: var(--bg-sucesso-badge);
+    border: 1px solid var(--borda-sucesso);
+    color: var(--texto-sucesso);
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pedido-cal-desc {
+    font-size: 0.84rem;
+    color: var(--texto-secundario);
+    line-height: 1.5;
+    margin: 0 0 12px;
+}
+
+.pedido-cal-desc strong {
+    color: var(--texto-principal);
+}
+
+.pedido-cal-card {
+    background-color: var(--bg-subpainel);
+    border: 1px solid var(--borda-padrao);
+    border-radius: 14px;
+    padding: 14px 16px;
+}
+
+.pedido-cal-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.pedido-cal-month {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--texto-principal);
+    text-transform: capitalize;
+    text-align: center;
+    flex: 1;
+}
+
+.pedido-cal-nav-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background-color: var(--bg-controle);
+    border: 1px solid var(--borda-controle);
+    color: var(--texto-principal);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.pedido-cal-nav-btn:hover {
+    background-color: var(--bg-controle-hover);
+    border-color: var(--borda-foco);
+}
+
+.pedido-cal-weekdays,
+.pedido-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.pedido-cal-weekdays {
+    margin-bottom: 6px;
+}
+
+.pedido-cal-weekday {
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--texto-suave);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 0;
+}
+
+.pedido-cal-day {
+    min-height: 34px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--texto-secundario);
+    position: relative;
+    user-select: none;
+}
+
+.pedido-cal-day.is-empty {
+    visibility: hidden;
+}
+
+.pedido-cal-day.is-range {
+    background-color: var(--bg-sucesso-badge);
+    border-color: var(--borda-sucesso);
+    color: var(--texto-sucesso-claro);
+    font-weight: 600;
+}
+
+.pedido-cal-day.is-start,
+.pedido-cal-day.is-end {
+    background-color: var(--cor-sucesso-forte);
+    border-color: var(--cor-sucesso-forte);
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.pedido-cal-day.is-overdue {
+    background-color: var(--bg-erro-badge);
+    border-color: var(--borda-erro);
+    color: var(--texto-erro);
+    font-weight: 700;
+}
+
+.pedido-cal-day.is-today {
+    box-shadow: inset 0 0 0 1.5px var(--borda-destaque);
+}
+
+.pedido-cal-day.is-start.is-today,
+.pedido-cal-day.is-end.is-today {
+    box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+.pedido-cal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--borda-sutil);
+}
+
+.pedido-cal-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    font-size: 0.76rem;
+    color: var(--texto-suave);
+}
+
+.pedido-cal-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.pedido-cal-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.pedido-cal-dot.edge {
+    background-color: var(--cor-sucesso-forte);
+}
+
+.pedido-cal-dot.range {
+    background-color: var(--bg-sucesso-badge);
+    border: 1px solid var(--borda-sucesso);
+}
+
+.pedido-cal-dot.overdue {
+    background-color: var(--bg-erro-badge);
+    border: 1px solid var(--borda-erro);
+}
+
+.pedido-cal-jump {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--cor-sucesso);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-family: inherit;
+}
+
+.pedido-cal-jump:hover {
+    filter: brightness(1.1);
+}
+
+@media (max-width: 480px) {
+    .pedido-cal-card {
+        padding: 12px;
+    }
+    .pedido-cal-day {
+        min-height: 30px;
+        font-size: 0.78rem;
+    }
+}
+
+/* Botão "i" ao lado de Finalizado e painel de avaliação da devolução */
+.preview-status-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-info-finalizado {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1.5px solid var(--borda-sucesso);
+    background-color: var(--bg-sucesso-badge);
+    color: var(--texto-sucesso);
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 0.92rem;
+    font-weight: 800;
+    font-style: italic;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.btn-info-finalizado:hover,
+.btn-info-finalizado[aria-expanded="true"] {
+    background-color: var(--cor-sucesso-forte);
+    border-color: var(--cor-sucesso-forte);
+    color: #ffffff;
+}
+
+.btn-info-finalizado.tem-ocorrencia {
+    border-color: var(--borda-alerta);
+    background-color: var(--bg-alerta-badge);
+    color: var(--texto-alerta);
+}
+
+.btn-info-finalizado.tem-ocorrencia:hover,
+.btn-info-finalizado.tem-ocorrencia[aria-expanded="true"] {
+    background-color: var(--cor-alerta);
+    border-color: var(--cor-alerta);
+    color: #141414;
+}
+
+.btn-info-finalizado.tem-dano {
+    border-color: var(--borda-erro);
+    background-color: var(--bg-erro-card);
+    color: var(--texto-erro);
+}
+
+.btn-info-finalizado.tem-dano:hover,
+.btn-info-finalizado.tem-dano[aria-expanded="true"] {
+    background-color: var(--cor-erro-forte);
+    border-color: var(--cor-erro-forte);
+    color: #ffffff;
+}
+
+.info-finalizado-box {
+    margin-bottom: 18px;
+    padding: 15px 16px;
+    border-radius: 14px;
+    border: 1px solid var(--borda-padrao);
+    background-color: var(--bg-subpainel);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.info-finalizado-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.info-finalizado-title {
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: var(--texto-principal);
+}
+
+.info-finalizado-meta {
+    margin: 3px 0 0;
+    font-size: 0.76rem;
+    color: var(--texto-suave);
+}
+
+.info-finalizado-close {
+    background: none;
+    border: none;
+    color: var(--texto-suave);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+}
+
+.info-finalizado-close:hover {
+    color: var(--texto-principal);
+    background-color: var(--bg-controle);
+}
+
+.info-finalizado-note {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background-color: var(--bg-cabecalho-tabela);
+    border: 1px solid var(--borda-sutil);
+    font-size: 0.83rem;
+    line-height: 1.5;
+    color: var(--texto-medio);
+}
+
+.info-finalizado-itens {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.info-finalizado-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background-color: var(--bg-superficie);
+    border: 1px solid var(--borda-sutil);
+    font-size: 0.82rem;
+}
+
+.info-finalizado-item-nome {
+    font-weight: 600;
+    color: var(--texto-principal);
+}
+
+.info-finalizado-item-qtd {
+    color: var(--texto-suave);
+    font-size: 0.76rem;
+    margin-left: 6px;
+}
+
+.devolucao-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.devolucao-pill.ok {
+    background-color: var(--bg-sucesso-badge);
+    color: var(--texto-sucesso);
+}
+
+.devolucao-pill.manut {
+    background-color: var(--bg-alerta-badge);
+    color: var(--texto-alerta);
+}
+
+.devolucao-pill.dano {
+    background-color: var(--bg-erro-card);
+    color: var(--texto-erro);
+}
+
+.devolucao-pill.neutro {
+    background-color: var(--bg-controle);
+    color: var(--texto-secundario);
+}

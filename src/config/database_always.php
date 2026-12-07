@@ -2,6 +2,8 @@
 //ALWEYSDATA CONEXÃO
 declare(strict_types=1);
 
+date_default_timezone_set('America/Sao_Paulo');
+
 if (!function_exists('env')) {
 	function env(string $key, ?string $default = null): ?string
 	{
@@ -79,6 +81,7 @@ if (!function_exists('dbAlwaysData')) {
 				PDO::ATTR_EMULATE_PREPARES   => false,
 			]
 		);
+		$pdoAlways->exec("SET time_zone = '-03:00'");
 
 		return $pdoAlways;
 	}

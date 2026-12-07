@@ -4,6 +4,7 @@ checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
+require_once '../../src/services/estoque.php';
 
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
@@ -227,7 +228,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     return;
                 }
-                $travarComp = $pdo->prepare("SELECT {$compQtdCol} FROM Componente WHERE id_comp = :id FOR UPDATE");
+                $statusConsulta = $compStatusCol ? "{$compStatusCol} AS status_atual" : "'disponivel' AS status_atual";
+                $travarComp = $pdo->prepare("SELECT {$compQtdCol} AS qtd_disponivel, nivel_minimo, {$statusConsulta}
+                    FROM Componente WHERE id_comp = :id FOR UPDATE");
                 $sqlSaldo = "UPDATE Componente SET {$compQtdCol} = :saldo";
                 if ($compStatusCol !== null) {
                     $sqlSaldo .= ", {$compStatusCol} = :disponibilidade";
@@ -237,14 +240,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $idComp = (int) $item['id_comp'];
                     $qtd = (int) $item['qtd'];
                     $travarComp->execute(['id' => $idComp]);
-                    $qtdDisponivel = $travarComp->fetchColumn();
-                    $saldo = (int) $qtdDisponivel + ($reservar ? -$qtd : $qtd);
-                    if ($qtdDisponivel === false || $qtd <= 0 || $saldo < 0) {
+                    $componente = $travarComp->fetch();
+                    if (!$componente || $qtd <= 0 || ($reservar && $qtd > estoqueEmprestavel($componente))) {
                         throw new RuntimeException('estoque_insuficiente');
                     }
+                    $saldo = (int) $componente['qtd_disponivel'] + ($reservar ? -$qtd : $qtd);
                     $params = ['id' => $idComp, 'saldo' => $saldo];
                     if ($compStatusCol !== null) {
-                        $params['disponibilidade'] = $saldo > 0 ? 'disponivel' : 'indisponivel';
+                        $params['disponibilidade'] = $componente['status_atual'] === 'manutencao'
+                            ? 'manutencao' : estoqueSituacao($saldo, (int) $componente['nivel_minimo']);
                     }
                     $atualizarComp->execute($params);
                 }
@@ -639,13 +643,207 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!in_array($statusAtualPedido, ['em-andamento', 'em-atraso'], true)) {
                         throw new RuntimeException('situacao_pedido');
                     }
-                    $ajustarEstoque(false);
+
+                    $avaliacoesBrutas = json_decode((string) ($_POST['avaliacao_json'] ?? ''), true);
+                    $avaliacoesPorItem = [];
+                    $avaliacoesPorComp = [];
+                    if (is_array($avaliacoesBrutas)) {
+                        foreach ($avaliacoesBrutas as $av) {
+                            if (!is_array($av)) {
+                                continue;
+                            }
+                            $avItem = (int) ($av['id_item'] ?? 0);
+                            $avComp = (int) ($av['id_comp'] ?? 0);
+                            if ($avItem > 0) {
+                                $avaliacoesPorItem[$avItem] = $av;
+                            }
+                            if ($avComp > 0 && !isset($avaliacoesPorComp[$avComp])) {
+                                $avaliacoesPorComp[$avComp] = $av;
+                            }
+                        }
+                    }
+
+                    $itemCompCol = in_array('id_comp', $itemCols, true) ? 'id_comp'
+                        : (in_array('id_componente', $itemCols, true) ? 'id_componente' : null);
+                    $itemQtdCol = in_array('qtd_solicitada', $itemCols, true) ? 'qtd_solicitada'
+                        : (in_array('quantidade', $itemCols, true) ? 'quantidade' : null);
+                    $temIdItem = in_array('id_item', $itemCols, true);
+                    $temQtdAprov = in_array('qtd_aprovada', $itemCols, true);
+                    $temEstadoDev = in_array('estado_devolucao', $itemCols, true);
+                    $temManutCol = in_array('qtd_manutencao', $compCols, true);
+                    $temIndispCol = in_array('qtd_indisponivel', $compCols, true);
+                    $temMovTable = !empty($getCols($pdo, 'Movimentacao_Estoque'));
+
+                    if (!$itemTable || !$compQtdCol || !$itemCompCol || !$itemQtdCol || !in_array('id_pedido', $itemCols, true)) {
+                        throw new RuntimeException('schema_estoque');
+                    }
+
+                    $selectItemSql = ($temIdItem ? 'id_item' : '0 AS id_item')
+                        . ", {$itemCompCol} AS id_comp, "
+                        . ($temQtdAprov ? "COALESCE(qtd_aprovada, {$itemQtdCol})" : $itemQtdCol) . ' AS qtd';
+                    $stmtItensFin = $pdo->prepare("SELECT {$selectItemSql} FROM {$itemTable} WHERE id_pedido = :id ORDER BY {$itemCompCol}" . ($temIdItem ? ', id_item' : ''));
+                    $stmtItensFin->execute(['id' => $id_pedido]);
+                    $itensFin = $stmtItensFin->fetchAll();
+
+                    $selCompCols = "id_comp, nome, {$compQtdCol} AS qtd_disp, nivel_minimo"
+                        . ($temManutCol ? ', COALESCE(qtd_manutencao, 0) AS qtd_manut' : ', 0 AS qtd_manut')
+                        . ($temIndispCol ? ', COALESCE(qtd_indisponivel, 0) AS qtd_indisp' : ', 0 AS qtd_indisp')
+                        . ($compStatusCol !== null ? ", {$compStatusCol} AS status_comp" : ", 'disponivel' AS status_comp");
+                    $stmtLockComp = $pdo->prepare("SELECT {$selCompCols} FROM Componente WHERE id_comp = :id FOR UPDATE");
+                    $stmtMov = $temMovTable
+                        ? $pdo->prepare('INSERT INTO Movimentacao_Estoque (id_comp, id_user, tipo, quantidade, data, motivo) VALUES (:id_comp, :id_user, :tipo, :qtd, :data, :motivo)')
+                        : null;
+                    $stmtUpdItemEstado = ($temIdItem && $temEstadoDev)
+                        ? $pdo->prepare("UPDATE {$itemTable} SET estado_devolucao = :estado WHERE id_item = :id_item")
+                        : null;
+
+                    $ocorrencias = [];
+                    $teveTriste = false;
+                    $teveMeio = false;
+
+                    foreach ($itensFin as $it) {
+                        $idItemRow = (int) ($it['id_item'] ?? 0);
+                        $idCompRow = (int) ($it['id_comp'] ?? 0);
+                        $qtdRow = (int) ($it['qtd'] ?? 0);
+                        if ($idCompRow <= 0 || $qtdRow <= 0) {
+                            continue;
+                        }
+
+                        $stmtLockComp->execute(['id' => $idCompRow]);
+                        $compRow = $stmtLockComp->fetch();
+                        if (!$compRow) {
+                            throw new RuntimeException('estoque_insuficiente');
+                        }
+
+                        $av = ($idItemRow > 0 && isset($avaliacoesPorItem[$idItemRow]))
+                            ? $avaliacoesPorItem[$idItemRow]
+                            : ($avaliacoesPorComp[$idCompRow] ?? null);
+
+                        $nota = is_array($av) ? (string) ($av['nota'] ?? 'feliz') : 'feliz';
+                        if (!in_array($nota, ['feliz', 'meio', 'triste'], true)) {
+                            $nota = 'feliz';
+                        }
+                        $obsItem = is_array($av) ? trim((string) ($av['observacao'] ?? '')) : '';
+                        $obsItem = mb_substr($obsItem, 0, 180, 'UTF-8');
+
+                        $qtdOk = $qtdRow;
+                        $qtdManutAdd = 0;
+                        $qtdIndispAdd = 0;
+                        $estadoDb = 'ok';
+
+                        if ($nota === 'meio' || $nota === 'triste') {
+                            $qtdProb = max(1, min($qtdRow, (int) ($av['qtd_problema'] ?? $qtdRow)));
+                            $qtdOk = $qtdRow - $qtdProb;
+                            $destino = $nota === 'meio'
+                                ? 'manutencao'
+                                : (((string) ($av['destino'] ?? 'indisponivel')) === 'manutencao' ? 'manutencao' : 'indisponivel');
+
+                            if ($destino === 'manutencao') {
+                                $qtdManutAdd = $qtdProb;
+                                $estadoDb = $qtdOk > 0 ? 'parcial-manutencao' : 'manutencao';
+                                if ($nota === 'meio') {
+                                    $teveMeio = true;
+                                } else {
+                                    $teveTriste = true;
+                                }
+                                $ocorrencias[] = sprintf(
+                                    '%s (%d/%d em manutenção%s)',
+                                    (string) $compRow['nome'],
+                                    $qtdManutAdd,
+                                    $qtdRow,
+                                    $obsItem !== '' ? ' — ' . $obsItem : ''
+                                );
+                            } else {
+                                $qtdIndispAdd = $qtdProb;
+                                $estadoDb = $qtdOk > 0 ? 'parcial-danificado' : 'danificado';
+                                $teveTriste = true;
+                                $ocorrencias[] = sprintf(
+                                    '%s (%d/%d danificado/indisponível%s)',
+                                    (string) $compRow['nome'],
+                                    $qtdIndispAdd,
+                                    $qtdRow,
+                                    $obsItem !== '' ? ' — ' . $obsItem : ''
+                                );
+                            }
+                        }
+
+                        $novaDisp = (int) $compRow['qtd_disp'] + $qtdOk;
+                        $novaManut = (int) $compRow['qtd_manut'] + $qtdManutAdd;
+                        $novaIndisp = (int) $compRow['qtd_indisp'] + $qtdIndispAdd;
+
+                        $updSets = ["{$compQtdCol} = :disp"];
+                        $updParams = ['id' => $idCompRow, 'disp' => $novaDisp];
+                        if ($temManutCol) {
+                            $updSets[] = 'qtd_manutencao = :manut';
+                            $updParams['manut'] = $novaManut;
+                        }
+                        if ($temIndispCol) {
+                            $updSets[] = 'qtd_indisponivel = :indisp';
+                            $updParams['indisp'] = $novaIndisp;
+                        }
+                        if ($compStatusCol !== null) {
+                            $statusCompAtual = (string) ($compRow['status_comp'] ?? 'disponivel');
+                            $novoStatusComp = in_array($statusCompAtual, ['manutencao', 'em-manutencao', 'em_manutencao'], true)
+                                ? 'manutencao' : estoqueSituacao($novaDisp, (int) $compRow['nivel_minimo']);
+                            $updSets[] = "{$compStatusCol} = :status_comp";
+                            $updParams['status_comp'] = $novoStatusComp;
+                        }
+
+                        $pdo->prepare('UPDATE Componente SET ' . implode(', ', $updSets) . ' WHERE id_comp = :id')
+                            ->execute($updParams);
+
+                        if ($stmtUpdItemEstado !== null && $idItemRow > 0) {
+                            $stmtUpdItemEstado->execute(['estado' => $estadoDb, 'id_item' => $idItemRow]);
+                        }
+
+                        if ($stmtMov !== null) {
+                            if ($qtdOk > 0) {
+                                $stmtMov->execute([
+                                    'id_comp' => $idCompRow,
+                                    'id_user' => $laboratoristaId,
+                                    'tipo' => 'devolucao',
+                                    'qtd' => $qtdOk,
+                                    'data' => $hojeEmprestimo,
+                                    'motivo' => "Devolução do pedido #{$id_pedido} (sem problemas)",
+                                ]);
+                            }
+                            if ($qtdManutAdd > 0) {
+                                $stmtMov->execute([
+                                    'id_comp' => $idCompRow,
+                                    'id_user' => $laboratoristaId,
+                                    'tipo' => 'manutencao',
+                                    'qtd' => $qtdManutAdd,
+                                    'data' => $hojeEmprestimo,
+                                    'motivo' => mb_substr("Devolução pedido #{$id_pedido}: " . ($obsItem !== '' ? $obsItem : 'Avaria / enviado para manutenção'), 0, 255, 'UTF-8'),
+                                ]);
+                            }
+                            if ($qtdIndispAdd > 0) {
+                                $stmtMov->execute([
+                                    'id_comp' => $idCompRow,
+                                    'id_user' => $laboratoristaId,
+                                    'tipo' => 'baixa_dano',
+                                    'qtd' => $qtdIndispAdd,
+                                    'data' => $hojeEmprestimo,
+                                    'motivo' => mb_substr("Devolução pedido #{$id_pedido}: " . ($obsItem !== '' ? $obsItem : 'Danificado / indisponível'), 0, 255, 'UTF-8'),
+                                ]);
+                            }
+                        }
+                    }
+
                     $datas = array_key_exists('data_devolucao_real', $pedidoAtual) ? ['data_devolucao_real' => $hojeEmprestimo] : [];
                     if (array_key_exists('devolucao_registrada_em', $pedidoAtual)) {
                         $datas['devolucao_registrada_em'] = $agoraEmprestimo->format('Y-m-d H:i:s');
                     }
                     $setStatus($pdo, $id_pedido, 'finalizado', $statusCol, $updatedCol, null, null, $datas);
-                    $msgFinalizado = 'Devolução registrada! Seu pedido foi finalizado.';
+
+                    if (empty($ocorrencias)) {
+                        $msgFinalizado = 'Devolução registrada sem problemas! Seu pedido foi finalizado.';
+                        $humorFinal = 'feliz';
+                    } else {
+                        $msgFinalizado = 'Devolução registrada com ocorrências: ' . implode('; ', $ocorrencias) . '.';
+                        $humorFinal = $teveTriste ? 'triste' : 'neutro';
+                    }
+
                     registrarHistoricoPedido(
                         $pdo,
                         $id_pedido,
@@ -655,7 +853,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $laboratoristaNome,
                         $laboratoristaPapel
                     );
-                    $notify($pdo, $id_pedido, $uid, $msgFinalizado, 'finalizado', $notCols, 'feliz');
+                    $notify($pdo, $id_pedido, $uid, $msgFinalizado, 'finalizado', $notCols, $humorFinal);
                     break;
             }
             if ($pdo->inTransaction()) {
@@ -786,7 +984,7 @@ try {
     $joinResponsavel = $responsavelIdCol !== null ? 'LEFT JOIN Usuario ulab ON ulab.id_user = p.' . $responsavelIdCol : '';
     $selectResponsavelId = $responsavelIdCol !== null ? 'p.' . $responsavelIdCol . ' AS id_laboratorista_responsavel' : 'NULL AS id_laboratorista_responsavel';
     if ($responsavelIdCol !== null && $responsavelNomeCol !== null) {
-        $selectResponsavelNome = 'COALESCE(p.' . $responsavelNomeCol . ', ulab.nome) AS nome_laboratorista_responsavel';
+        $selectResponsavelNome = "COALESCE(NULLIF(ulab.nome, ''), NULLIF(p.{$responsavelNomeCol}, '')) AS nome_laboratorista_responsavel";
     } elseif ($responsavelIdCol !== null) {
         $selectResponsavelNome = 'ulab.nome AS nome_laboratorista_responsavel';
     } else {
@@ -827,13 +1025,18 @@ try {
     /* ── Itens por pedido (para o pop-up de preview) ─ */
     $itens_por_pedido = [];
     $renovacao_por_pedido = [];
+    $avaliacao_por_pedido = [];
     if (!empty($pedidos)) {
         $ids          = array_column($pedidos, 'id_pedido');
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         try {
-            $qtdAprovadaSql = in_array('qtd_aprovada', $getCols($pdo, 'Item_Pedido'), true) ? 'ip.qtd_aprovada' : 'NULL';
+            $itemPedidoColsLista = $getCols($pdo, 'Item_Pedido');
+            $qtdAprovadaSql = in_array('qtd_aprovada', $itemPedidoColsLista, true) ? 'ip.qtd_aprovada' : 'NULL';
+            $idItemSql = in_array('id_item', $itemPedidoColsLista, true) ? 'ip.id_item' : '0';
+            $estadoDevSql = in_array('estado_devolucao', $itemPedidoColsLista, true) ? 'ip.estado_devolucao' : 'NULL';
             $stmtItens = $pdo->prepare("
-                SELECT ip.id_pedido, ip.qtd_solicitada, {$qtdAprovadaSql} AS qtd_aprovada, c.id_comp, c.nome AS nome_comp, c.imagem_url
+                SELECT {$idItemSql} AS id_item, ip.id_pedido, ip.qtd_solicitada, {$qtdAprovadaSql} AS qtd_aprovada,
+                       {$estadoDevSql} AS estado_devolucao, c.id_comp, c.nome AS nome_comp, c.imagem_url
                 FROM Item_Pedido ip
                 JOIN Componente c ON c.id_comp = ip.id_comp
                 WHERE ip.id_pedido IN ({$placeholders})
@@ -843,6 +1046,27 @@ try {
                 $itens_por_pedido[(int) $row['id_pedido']][] = $row;
             }
         } catch (Throwable) { /* ignora se tabelas não existem */ }
+
+        try {
+            $stmtHistFin = $pdo->prepare("
+                SELECT h.id_pedido, h.descricao, h.nome_ator, h.criado_em
+                FROM Pedido_Historico h
+                INNER JOIN (
+                    SELECT id_pedido, MAX(id_historico) AS max_id
+                    FROM Pedido_Historico
+                    WHERE status = 'finalizado' AND id_pedido IN ({$placeholders})
+                    GROUP BY id_pedido
+                ) m ON m.max_id = h.id_historico
+            ");
+            $stmtHistFin->execute($ids);
+            foreach ($stmtHistFin->fetchAll() as $hf) {
+                $avaliacao_por_pedido[(int) $hf['id_pedido']] = [
+                    'descricao' => (string) ($hf['descricao'] ?? ''),
+                    'nome_ator' => (string) ($hf['nome_ator'] ?? ''),
+                    'criado_em' => (string) ($hf['criado_em'] ?? ''),
+                ];
+            }
+        } catch (Throwable) { /* ignora se tabela não existe */ }
 
         try {
             $stmtRen = $pdo->prepare("SELECT r.id_pedido, r.prazo_opcao, r.data_solicitada, r.justificativa
@@ -869,15 +1093,16 @@ $status_map = [
     'pendente'             => ['label' => 'Pendente',             'class' => 'pendente'],
     'em-separacao'         => ['label' => 'Em separação',         'class' => 'em-separacao'],
     'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-    'em-andamento'         => ['label' => 'Em andamento',         'class' => 'em-andamento'],
+    'em-andamento'         => ['label' => 'Aguardando devolução', 'class' => 'em-andamento'],
     'em-atraso'            => ['label' => 'Em atraso',            'class' => 'negado'],
     'negado'               => ['label' => 'Negado',               'class' => 'negado'],
     'cancelado'            => ['label' => 'Cancelado',            'class' => 'cancelado'],
-    'finalizado'           => ['label' => 'Finalizado',           'class' => 'finalizado'],
+    'finalizado'           => ['label' => 'Devolvido',            'class' => 'finalizado'],
     'renovacao-solicitada' => ['label' => 'Renovação solicitada', 'class' => 'renovacao-solicitada'],
 ];
 ?>
 
+<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -1063,10 +1288,28 @@ $status_map = [
         display: flex;
         align-items: center;
         gap: 20px;
-        transition: border-color 0.15s;
+        cursor: pointer;
+        transition: border-color 0.15s, background-color 0.15s;
     }
 
-    .pedido-card:hover { border-color: var(--borda-controle); }
+    .pedido-card:hover {
+        border-color: var(--borda-foco);
+        background-color: var(--bg-hover-linha);
+    }
+
+    .pedido-card:focus-visible {
+        outline: 2px solid var(--borda-destaque);
+        outline-offset: 2px;
+    }
+
+    .pedido-card.atrasado {
+        border-color: var(--borda-erro);
+        border-left: 4px solid var(--cor-erro);
+    }
+
+    .pedido-card.atrasado:hover {
+        border-color: var(--cor-erro);
+    }
 
     .pedido-info {
         flex: 1;
@@ -1080,6 +1323,10 @@ $status_map = [
         margin-bottom: 4px;
     }
 
+    .pedido-card.atrasado .pedido-numero {
+        color: var(--cor-erro-claro);
+    }
+
     .pedido-meta {
         font-size: 0.82rem;
         color: var(--texto-secundario);
@@ -1087,6 +1334,101 @@ $status_map = [
     }
 
     .pedido-meta span { display: block; }
+
+    .pedido-estudante-nome {
+        color: var(--texto-medio);
+    }
+
+    .pedido-card.atrasado .pedido-estudante-nome {
+        color: var(--cor-erro-claro);
+    }
+
+    .pedido-atraso-banner {
+        margin-top: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--borda-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+        font-size: 0.8rem;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .pedido-atraso-banner:hover {
+        background-color: var(--bg-erro-hover);
+        border-color: var(--cor-erro);
+    }
+
+    .pedido-atraso-banner.estatico {
+        cursor: default;
+    }
+
+    .pedido-atraso-banner.estatico:hover {
+        background-color: var(--bg-erro-card);
+        border-color: var(--borda-erro);
+    }
+
+    .pedido-atraso-banner .alerta {
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background-color: var(--cor-erro-forte);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        line-height: 1;
+        font-weight: 800;
+        flex-shrink: 0;
+    }
+
+    .pedido-atraso-cta {
+        margin-left: 4px;
+        font-weight: 600;
+        opacity: 0.9;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .preview-atraso-alert {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--borda-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 18px;
+    }
+
+    .preview-atraso-btn {
+        border: 1px solid var(--borda-erro);
+        background-color: var(--cor-erro-forte);
+        color: #ffffff;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background-color 0.15s;
+    }
+
+    .preview-atraso-btn:hover {
+        background-color: var(--cor-erro-hover);
+    }
 
     /* ── Ações do card ────────────────────── */
     .pedido-actions {
@@ -1366,24 +1708,6 @@ $status_map = [
 
     .btn-confirmar-negar:hover { background-color: var(--cor-erro-hover); }
 
-    /* ── Botão olho (preview) ─────────────── */
-    .btn-eye {
-        width: 42px;
-        height: 42px;
-        border-radius: 10px;
-        background-color: var(--bg-controle-alt);
-        border: 1px solid var(--borda-controle);
-        color: var(--texto-principal);
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        transition: background-color 0.15s;
-    }
-    .btn-eye:hover { background-color: var(--bg-controle); }
-    .btn-eye svg   { width: 18px; height: 18px; pointer-events: none; }
-
     .btn-extensao {
         width: 42px;
         height: 42px;
@@ -1400,56 +1724,6 @@ $status_map = [
     }
     .btn-extensao:hover { background-color: var(--bg-alerta-badge); }
     .btn-extensao svg { width: 18px; height: 18px; pointer-events: none; }
-
-    .btn-atrasado {
-        height: 42px;
-        border-radius: 10px;
-        border: 1px solid var(--borda-erro);
-        background-color: var(--bg-erro-card);
-        color: var(--texto-erro);
-        padding: 0 12px;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 0.8rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: background-color 0.15s, border-color 0.15s;
-    }
-
-    .btn-atrasado:hover {
-        background-color: var(--bg-erro-hover);
-        border-color: var(--borda-erro);
-    }
-
-    .btn-atrasado.neutro {
-        border-color: var(--borda-controle);
-        background-color: var(--bg-controle-alt);
-        color: var(--texto-medio);
-    }
-
-    .btn-atrasado.neutro:hover {
-        background-color: var(--bg-controle-alt);
-        border-color: var(--borda-forte);
-    }
-
-    .btn-atrasado.neutro .alerta {
-        background-color: var(--texto-secundario);
-    }
-
-    .btn-atrasado .alerta {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background-color: var(--cor-erro-forte);
-        color: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.75rem;
-        line-height: 1;
-        font-weight: 800;
-    }
 
     /* ── Modal preview do pedido ─────────── */
     .preview-overlay {
@@ -1779,6 +2053,202 @@ $status_map = [
         filter: brightness(1.08);
     }
 
+    /* ── Modal avaliar devolução (finalizar pedido) ── */
+    #modalFinalizar .preview-box {
+        max-width: 620px;
+        max-height: calc(100vh - 40px);
+        max-height: calc(100dvh - 40px);
+        display: flex;
+        flex-direction: column;
+    }
+    #modalFinalizar .preview-header {
+        align-items: stretch;
+        gap: 6px;
+        padding: 22px 24px 18px;
+        flex-shrink: 0;
+    }
+    #modalFinalizar .preview-body {
+        max-height: none;
+        min-height: 0;
+        padding: 20px 24px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    #modalFinalizar .preview-close {
+        padding: 16px 24px;
+        border-top: 1px solid var(--borda-padrao);
+        background: var(--bg-subpainel);
+        flex-shrink: 0;
+    }
+    .fin-lead {
+        font-size: 0.85rem;
+        color: var(--texto-secundario);
+        line-height: 1.5;
+        margin: 0 0 16px;
+    }
+    .fin-items-list {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+    .fin-item-card {
+        background-color: var(--bg-cabecalho-tabela);
+        border: 1px solid var(--borda-padrao);
+        border-radius: 14px;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .fin-item-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .fin-item-thumb {
+        width: 44px;
+        height: 44px;
+        border-radius: 8px;
+        object-fit: cover;
+        background-color: var(--bg-controle);
+        flex-shrink: 0;
+    }
+    .fin-item-thumb-ph {
+        width: 44px;
+        height: 44px;
+        border-radius: 8px;
+        background-color: var(--bg-controle);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .fin-item-nome {
+        font-size: 0.92rem;
+        font-weight: 700;
+        color: var(--texto-principal);
+        margin: 0;
+    }
+    .fin-item-qtd {
+        font-size: 0.78rem;
+        color: var(--texto-suave);
+        margin: 3px 0 0;
+    }
+    .fin-faces {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .fin-face-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 11px 8px;
+        border-radius: 12px;
+        border: 1.5px solid var(--borda-padrao);
+        background-color: var(--bg-superficie);
+        color: var(--texto-secundario);
+        cursor: pointer;
+        font-family: inherit;
+        transition: border-color 0.15s, background-color 0.15s, color 0.15s, transform 0.1s;
+    }
+    .fin-face-btn:hover {
+        border-color: var(--borda-foco);
+        color: var(--texto-principal);
+    }
+    .fin-face-btn svg {
+        width: 28px;
+        height: 28px;
+    }
+    .fin-face-label {
+        font-size: 0.8rem;
+        font-weight: 700;
+        line-height: 1.2;
+    }
+    .fin-face-sub {
+        font-size: 0.7rem;
+        opacity: 0.82;
+        line-height: 1.2;
+        text-align: center;
+    }
+    .fin-face-btn[data-nota="feliz"].ativo {
+        border-color: var(--cor-sucesso-forte);
+        background-color: var(--bg-sucesso-badge);
+        color: var(--texto-sucesso);
+    }
+    .fin-face-btn[data-nota="meio"].ativo {
+        border-color: var(--cor-alerta);
+        background-color: var(--bg-alerta-badge);
+        color: var(--texto-alerta);
+    }
+    .fin-face-btn[data-nota="triste"].ativo {
+        border-color: var(--cor-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+    }
+    .fin-detalhes {
+        display: grid;
+        gap: 10px;
+        padding: 12px;
+        border-radius: 10px;
+        background-color: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+    }
+    .fin-detalhes[hidden] { display: none !important; }
+    .fin-detalhes-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .fin-detalhes label {
+        display: block;
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--texto-secundario);
+        margin-bottom: 5px;
+    }
+    .fin-detalhes input,
+    .fin-detalhes select {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 8px;
+        border: 1px solid var(--borda-controle);
+        background-color: var(--bg-campo);
+        color: var(--texto-principal);
+        font-size: 0.84rem;
+        font-family: inherit;
+        outline: none;
+    }
+    .fin-detalhes input:focus,
+    .fin-detalhes select:focus {
+        border-color: var(--borda-foco);
+    }
+    .fin-split-hint {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--texto-medio);
+        margin: 0;
+    }
+    .btn-confirmar-devolucao {
+        padding: 10px 22px;
+        background-color: var(--cor-sucesso-forte);
+        border: none;
+        border-radius: 10px;
+        color: #ffffff;
+        font-size: 0.88rem;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        transition: filter 0.15s;
+    }
+    .btn-confirmar-devolucao:hover { filter: brightness(1.08); }
+    @media (max-width: 520px) {
+        .fin-faces { grid-template-columns: 1fr; }
+        .fin-detalhes-row { grid-template-columns: 1fr; }
+    }
+
     .nota-overlay {
         display: none;
         position: fixed;
@@ -2084,7 +2554,10 @@ $status_map = [
                     <p class="preview-eyebrow">Detalhes do pedido</p>
                     <h2 class="preview-title" id="previewTitulo">Pedido</h2>
                 </div>
-                <span class="status-badge" id="previewStatus"></span>
+                <div class="preview-status-group">
+                    <span class="status-badge" id="previewStatus"></span>
+                    <button type="button" class="btn-info-finalizado" id="previewInfoFinalizadoBtn" hidden aria-expanded="false" aria-controls="previewInfoFinalizadoBox" title="Ver avaliação da devolução" aria-label="Ver avaliação da devolução">i</button>
+                </div>
             </div>
             <div class="preview-requester">
                 <div id="previewFoto"></div>
@@ -2096,6 +2569,11 @@ $status_map = [
             </div>
         </div>
         <div class="preview-body">
+            <div class="info-finalizado-box" id="previewInfoFinalizadoBox" hidden></div>
+            <div class="preview-atraso-alert" id="previewAtrasoAlert" hidden>
+                <span id="previewAtrasoTexto"></span>
+                <button type="button" class="preview-atraso-btn" id="previewAtrasoBtn" hidden>Ver aviso de atraso</button>
+            </div>
             <section class="preview-section" aria-labelledby="previewResumoTitulo">
                 <h3 class="preview-subtitle" id="previewResumoTitulo">Resumo do pedido</h3>
                 <dl class="preview-summary">
@@ -2108,6 +2586,13 @@ $status_map = [
                     <div id="previewRetiradaRealWrap" hidden><dt>Retirado em</dt><dd id="previewRetiradaReal"></dd></div>
                     <div id="previewDevolucaoRealWrap" hidden><dt>Devolvido em</dt><dd id="previewDevolucaoReal"></dd></div>
                 </dl>
+            </section>
+            <section class="preview-section" id="previewCalendarioSection" aria-labelledby="previewCalendarioTitulo" hidden>
+                <div class="pedido-cal-head">
+                    <h3 class="preview-subtitle" id="previewCalendarioTitulo" style="margin:0;">Período solicitado</h3>
+                    <span class="pedido-cal-pill" id="previewCalendarioDias"></span>
+                </div>
+                <div id="previewCalendario"></div>
             </section>
             <section class="preview-section" aria-labelledby="previewItensTitulo">
                 <div class="preview-section-heading">
@@ -2183,6 +2668,31 @@ $status_map = [
                 <button type="button" class="btn-nota-cancelar" onclick="fecharNotaAtraso()">Fechar</button>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- ══════════════════ MODAL — AVALIAR DEVOLUÇÃO ══════════════════ -->
+<div class="preview-overlay" id="modalFinalizar" role="dialog" aria-modal="true" aria-labelledby="finTitulo" aria-hidden="true">
+    <div class="preview-box">
+        <div class="preview-header">
+            <p class="preview-eyebrow" id="finSubtitulo">Registrar devolução</p>
+            <h2 class="preview-title" id="finTitulo">Avaliar devolução</h2>
+        </div>
+        <form method="POST" action="./acessar.php" id="formFinalizar" style="display:flex;flex-direction:column;min-height:0;flex:1;">
+            <input type="hidden" name="action" value="finalizar">
+            <input type="hidden" name="id_pedido" id="finPedidoId" value="">
+            <input type="hidden" name="avaliacao_json" id="finAvaliacaoJson" value="[]">
+            <div class="preview-body">
+                <p class="fin-lead">
+                    Como os materiais retornaram? Todos já vêm marcados como <strong>Sem problemas</strong> — altere apenas se algum precisou de manutenção ou veio danificado.
+                </p>
+                <div class="fin-items-list" id="finItemsList"></div>
+            </div>
+            <div class="preview-close">
+                <button type="button" class="btn-fechar-preview" onclick="fecharModalFinalizar()">Cancelar</button>
+                <button type="submit" class="btn-confirmar-devolucao" id="btnConfirmarDevolucao">Confirmar devolução</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -2301,6 +2811,28 @@ $status_map = [
 
     <?php else: ?>
     <div class="pedidos-list">
+        <?php
+            $tzEmprestimo = new DateTimeZone('America/Sao_Paulo');
+            $hojeDt = new DateTimeImmutable('today', $tzEmprestimo);
+            $parseDia = static function (string $raw) use ($tzEmprestimo): ?DateTimeImmutable {
+                $raw = trim($raw);
+                if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+                    return null;
+                }
+                $iso = substr($raw, 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $iso)) {
+                    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $iso, $tzEmprestimo);
+                    if ($dt instanceof DateTimeImmutable) {
+                        return $dt;
+                    }
+                }
+                try {
+                    return (new DateTimeImmutable($raw, $tzEmprestimo))->setTime(0, 0, 0);
+                } catch (Throwable) {
+                    return null;
+                }
+            };
+        ?>
         <?php foreach ($pedidos as $p):
             $status     = $p['status_pedido'] ?? 'pendente';
             $statusInfo = $status_map[$status] ?? ['label' => ucfirst($status), 'class' => 'pendente'];
@@ -2326,19 +2858,6 @@ $status_map = [
             $prazoCarrinho = '';
             $dataCarrinhoFmt = '';
             $propostaCarrinho = '';
-            $resumoPreview = htmlspecialchars(json_encode([
-                'numero' => $numFmt,
-                'status' => $statusInfo['label'],
-                'status_classe' => $statusInfo['class'],
-                'matricula' => $p['matricula_estudante'] ?? '',
-                'turma' => $p['turma_estudante'] ?? '',
-                'data_criacao' => $dataCriacaoRaw,
-                'data_devolucao_prevista' => $dataPrevistaRaw,
-                'data_retirada_prevista' => $p['data_retirada_prevista'] ?? '',
-                'data_retirada_real' => $p['data_retirada_real'] ?? '',
-                'data_devolucao_real' => $p['data_devolucao_real'] ?? '',
-                'responsavel' => $nomeLabRespRaw,
-            ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
             if (preg_match('/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $mPrazoCarrinho)) {
                 $prazoCarrinho = trim((string) ($mPrazoCarrinho[1] ?? ''));
             }
@@ -2355,51 +2874,85 @@ $status_map = [
             if (preg_match('/(?:Motivo do pedido|Proposta do aluno):\s*(.+)$/us', $obsPrazo, $mPropostaCarrinho)) {
                 $propostaCarrinho = trim((string) ($mPropostaCarrinho[1] ?? ''));
             }
-            $pedidoAtrasado = false;
-            $diasAtraso = 0;
-            $dataLimiteAtraso = null;
-            if ($status === 'em-andamento' && $dataPrevistaRaw !== '') {
-                try {
-                    $dataLimiteAtraso = new DateTimeImmutable($dataPrevistaRaw);
-                } catch (Throwable) {
-                    $dataLimiteAtraso = null;
-                }
-            }
-            if ($status === 'em-andamento' && $dataLimiteAtraso === null && $dataCriacaoRaw !== '') {
-                $diasPrazo = 0;
-                if (preg_match('/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/u', $obsPrazo, $m)) {
-                    $prazoTxt = mb_strtolower(trim((string) ($m[1] ?? '')));
-                    if (str_contains($prazoTxt, '1 a 3')) {
-                        $diasPrazo = 3;
-                    } elseif (str_contains($prazoTxt, '3 a 5')) {
-                        $diasPrazo = 5;
-                    } elseif (str_contains($prazoTxt, '3 a 7')) {
-                        $diasPrazo = 7;
-                    } elseif (str_contains($prazoTxt, 'teste')) {
-                        $diasPrazo = -1;
-                    }
-                }
 
-                if ($diasPrazo !== 0) {
-                    try {
-                        $dataLimiteAtraso = (new DateTimeImmutable($dataCriacaoRaw))->modify('+' . $diasPrazo . ' days');
-                    } catch (Throwable) {
-                        $dataLimiteAtraso = null;
+            $criadoDt = $parseDia($dataCriacaoRaw);
+            $retiradaPrevistaDt = $parseDia($retiradaPrevistaRaw);
+            $devolucaoPrevistaDt = $parseDia($dataPrevistaRaw);
+
+            $dataLimiteAtraso = $devolucaoPrevistaDt;
+            if ($dataLimiteAtraso === null && $criadoDt !== null) {
+                $diasPrazoInf = 0;
+                if ($prazoCarrinho !== '') {
+                    $prazoTxt = mb_strtolower($prazoCarrinho);
+                    if (str_contains($prazoTxt, '1 a 3')) {
+                        $diasPrazoInf = 3;
+                    } elseif (str_contains($prazoTxt, '3 a 5')) {
+                        $diasPrazoInf = 5;
+                    } elseif (str_contains($prazoTxt, '3 a 7')) {
+                        $diasPrazoInf = 7;
+                    } elseif (str_contains($prazoTxt, 'teste')) {
+                        $diasPrazoInf = -1;
                     }
                 }
-            }
-            if ($status === 'em-andamento' && $dataLimiteAtraso !== null) {
-                try {
-                    $hoje = new DateTimeImmutable('today');
-                    if ($hoje > $dataLimiteAtraso) {
-                        $pedidoAtrasado = true;
-                        $diasAtraso = (int) $dataLimiteAtraso->diff($hoje)->days;
-                    }
-                } catch (Throwable) {
-                    $pedidoAtrasado = false;
+                if ($diasPrazoInf !== 0) {
+                    $dataLimiteAtraso = $criadoDt->modify('+' . $diasPrazoInf . ' days');
                 }
             }
-            $mostrarOpcaoAtraso = $status === 'em-andamento' && ($pedidoMeu || $fluxoLivre);
+
+            $statusAtivoAtraso = in_array($status, ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true);
+            $pedidoAtrasado = ($status === 'em-atraso');
+            $diasAtraso = 0;
+            if ($statusAtivoAtraso && $dataLimiteAtraso !== null && $hojeDt > $dataLimiteAtraso) {
+                $pedidoAtrasado = true;
+                $diasAtraso = (int) $dataLimiteAtraso->diff($hojeDt)->days;
+            }
+            $mostrarOpcaoAtraso = $statusAtivoAtraso && ($pedidoMeu || $fluxoLivre);
+
+            $periodoInicioDt = $retiradaPrevistaDt ?? $criadoDt;
+            $periodoInicioLabel = $retiradaPrevistaDt !== null ? 'Retirada prevista' : 'Solicitado em';
+            $periodoFimDt = $devolucaoPrevistaDt ?? $dataLimiteAtraso;
+            $periodoInicioIso = '';
+            $periodoFimIso = '';
+            $prazoDias = null;
+            $prazoMesmoDia = false;
+            if ($periodoInicioDt !== null && $periodoFimDt !== null && $periodoFimDt >= $periodoInicioDt) {
+                $periodoInicioIso = $periodoInicioDt->format('Y-m-d');
+                $periodoFimIso = $periodoFimDt->format('Y-m-d');
+                $diffDias = (int) $periodoInicioDt->diff($periodoFimDt)->days;
+                $prazoDias = $diffDias === 0 ? 1 : $diffDias;
+                $prazoMesmoDia = ($diffDias === 0);
+            }
+
+            $responsavelPreview = $nomeLabRespRaw !== ''
+                ? $nomeLabRespRaw
+                : ($fluxoLivre ? 'Livre para laboratoristas' : 'Aguardando atendimento');
+
+            $resumoPreview = htmlspecialchars(json_encode([
+                'id_pedido' => (int) $p['id_pedido'],
+                'numero' => $numFmt,
+                'status' => $statusInfo['label'],
+                'status_raw' => $status,
+                'status_classe' => $statusInfo['class'],
+                'matricula' => $p['matricula_estudante'] ?? '',
+                'turma' => $p['turma_estudante'] ?? '',
+                'data_criacao' => $dataCriacaoRaw,
+                'data_devolucao_prevista' => $dataPrevistaRaw,
+                'data_retirada_prevista' => $p['data_retirada_prevista'] ?? '',
+                'data_retirada_real' => $p['data_retirada_real'] ?? '',
+                'data_devolucao_real' => $p['data_devolucao_real'] ?? '',
+                'responsavel' => $responsavelPreview,
+                'periodo_inicio' => $periodoInicioIso,
+                'periodo_fim' => $periodoFimIso,
+                'periodo_inicio_label' => $periodoInicioLabel,
+                'prazo_dias' => $prazoDias,
+                'prazo_mesmo_dia' => $prazoMesmoDia,
+                'atrasado' => $pedidoAtrasado,
+                'dias_atraso' => $diasAtraso,
+                'pode_ver_nota_atraso' => $mostrarOpcaoAtraso,
+                'avaliacao_devolucao' => $avaliacao_por_pedido[(int) $p['id_pedido']] ?? null,
+                'hoje' => $hojeEmprestimo,
+            ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
+
             $renovacaoInfo = $renovacao_por_pedido[(int) $p['id_pedido']] ?? null;
             $temRenovacaoPendente = is_array($renovacaoInfo) && !empty($renovacaoInfo);
             $prazoRenov = (string) ($renovacaoInfo['prazo_opcao'] ?? '');
@@ -2426,16 +2979,30 @@ $status_map = [
                 $atendimentoInfo = 'Em atendimento com ' . $nomeLabResp;
             }
         ?>
-        <div class="pedido-card" id="card-<?= (int) $p['id_pedido'] ?>">
+        <div
+            class="pedido-card<?= $pedidoAtrasado ? ' atrasado' : '' ?>"
+            id="card-<?= (int) $p['id_pedido'] ?>"
+            role="button"
+            tabindex="0"
+            aria-label="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
+            data-resumo="<?= $resumoPreview ?>"
+            data-itens="<?= $itensJson ?>"
+            data-foto="<?= $fotoEstud ?>"
+            data-nome="<?= $nomeEstud ?>"
+            data-msg="<?= $msgAluno ?>"
+            data-prazo-carrinho="<?= htmlspecialchars($prazoCarrinho, ENT_QUOTES) ?>"
+            data-data-carrinho="<?= htmlspecialchars($dataCarrinhoFmt, ENT_QUOTES) ?>"
+            data-proposta-carrinho="<?= htmlspecialchars($propostaCarrinho, ENT_QUOTES) ?>"
+        >
 
             <!-- Info -->
             <div class="pedido-info">
                 <p class="pedido-numero">Pedido #<?= htmlspecialchars($numFmt) ?></p>
                 <div class="pedido-meta">
-                    <span>Pedido feito por: <strong style="color:var(--texto-medio)"><?= htmlspecialchars($p['nome_estudante']) ?></strong></span>
+                    <span>Pedido feito por: <strong class="pedido-estudante-nome"><?= htmlspecialchars($p['nome_estudante']) ?></strong></span>
                     <span>Data da última atualização: <?= htmlspecialchars($p['data_fmt'] ?? '—') ?></span>
                     <?php if ($retiradaPrevistaRaw !== '' && $dataPrevistaRaw !== ''): ?>
-                        <span>Período: <?= htmlspecialchars(date('d/m/Y', strtotime($retiradaPrevistaRaw))) ?> até <?= htmlspecialchars(date('d/m/Y', strtotime($dataPrevistaRaw))) ?></span>
+                        <span>Período: <?= htmlspecialchars(date('d/m/Y', strtotime($retiradaPrevistaRaw))) ?> até <?= htmlspecialchars(date('d/m/Y', strtotime($dataPrevistaRaw))) ?><?php if ($prazoDias !== null): ?> (<?= $prazoDias ?> <?= $prazoDias === 1 ? 'dia' : 'dias' ?>)<?php endif; ?></span>
                     <?php endif; ?>
                     <?php if (in_array($status, ['pendente', 'enviado'], true) && $retiradaPrevistaRaw !== '' && $retiradaPrevistaRaw < $hojeEmprestimo && !$prazoVencidoSemRetirada): ?>
                         <span style="color:var(--cor-alerta);font-weight:600">Retirada solicitada já passou · aprovar ajusta retirada para <?= htmlspecialchars(date('d/m/Y', strtotime($hojeEmprestimo))) ?></span>
@@ -2446,6 +3013,28 @@ $status_map = [
                         <span>Atendimento: <?= htmlspecialchars($atendimentoInfo) ?></span>
                     <?php endif; ?>
                 </div>
+                <?php if ($pedidoAtrasado): ?>
+                    <?php $textoAtraso = $diasAtraso > 0
+                        ? 'Produto atrasado há ' . $diasAtraso . ' ' . ($diasAtraso === 1 ? 'dia' : 'dias')
+                        : 'Produto em atraso'; ?>
+                    <?php if ($mostrarOpcaoAtraso): ?>
+                    <button
+                        type="button"
+                        class="pedido-atraso-banner"
+                        onclick="event.stopPropagation(); abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
+                        title="Abrir aviso de atraso e contato do estudante"
+                    >
+                        <span class="alerta">!</span>
+                        <span><?= htmlspecialchars($textoAtraso) ?></span>
+                        <span class="pedido-atraso-cta">Ver aviso ›</span>
+                    </button>
+                    <?php else: ?>
+                    <span class="pedido-atraso-banner estatico">
+                        <span class="alerta">!</span>
+                        <span><?= htmlspecialchars($textoAtraso) ?></span>
+                    </span>
+                    <?php endif; ?>
+                <?php endif; ?>
             </div>
 
             <!-- Ações -->
@@ -2488,12 +3077,12 @@ $status_map = [
                         ];
                     } else {
                         $acoes = [
-                            ['action' => 'em-andamento', 'label' => 'Em andamento', 'type' => 'normal', 'icon' => 'truck'],
+                            ['action' => 'em-andamento', 'label' => 'Aguardando devolução', 'type' => 'normal', 'icon' => 'truck'],
                         ];
                     }
                 } elseif (in_array($status, ['em-andamento', 'em-atraso'], true)) {
                     $acoes = [
-                        ['action' => 'finalizar', 'label' => 'Finalizar pedido', 'type' => 'success', 'icon' => 'check'],
+                        ['action' => 'finalizar', 'label' => 'Pedido devolvido', 'type' => 'success', 'icon' => 'check'],
                     ];
                 } elseif ($status === 'renovacao-solicitada') {
                     $acoes = [
@@ -2526,32 +3115,11 @@ $status_map = [
                     </span>
                 <?php endif; ?>
 
-                <!-- Olho: ver itens do pedido -->
-                <button
-                    type="button"
-                    class="btn-eye"
-                    onclick="abrirPreview(this)"
-                    data-resumo="<?= $resumoPreview ?>"
-                    data-itens="<?= $itensJson ?>"
-                    data-foto="<?= $fotoEstud ?>"
-                    data-nome="<?= $nomeEstud ?>"
-                    data-msg="<?= $msgAluno ?>"
-                    data-prazo-carrinho="<?= htmlspecialchars($prazoCarrinho, ENT_QUOTES) ?>"
-                    data-data-carrinho="<?= htmlspecialchars($dataCarrinhoFmt, ENT_QUOTES) ?>"
-                    data-proposta-carrinho="<?= htmlspecialchars($propostaCarrinho, ENT_QUOTES) ?>"
-                    aria-label="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                </button>
-
                 <?php if ($temRenovacaoPendente): ?>
                 <button
+                    type="button"
                     class="btn-extensao"
-                    onclick="abrirRenovacaoPedido(this)"
+                    onclick="event.stopPropagation(); abrirRenovacaoPedido(this)"
                     data-pedido="<?= (int) $p['id_pedido'] ?>"
                     data-itens="<?= $itensJson ?>"
                     data-foto="<?= $fotoEstud ?>"
@@ -2571,21 +3139,10 @@ $status_map = [
                 </button>
                 <?php endif; ?>
 
-                <?php if ($mostrarOpcaoAtraso && $pedidoAtrasado): ?>
-                <button
-                    class="btn-atrasado"
-                    onclick="abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
-                    aria-label="Produto atrasado"
-                    title="Produto atrasado há <?= (int) $diasAtraso ?> dia(s)"
-                >
-                    <span class="alerta">!</span>
-                    Produto atrasado
-                </button>
-                <?php endif; ?>
-
                 <?php if ($pedidoMeu || $fluxoLivre): ?>
                 <div class="menu-wrap" id="wrap-<?= (int) $p['id_pedido'] ?>">
                     <button
+                        type="button"
                         class="btn-menu"
                         onclick="toggleMenu(<?= (int) $p['id_pedido'] ?>, event)"
                         aria-label="Ações do pedido"
@@ -2614,7 +3171,16 @@ $status_map = [
                         <?php endif; ?>
 
                         <?php if (!empty($acoes) && ($pedidoMeu || $fluxoLivre)): ?>
-                        <?php if ($mostrarOpcaoAtraso && !$pedidoAtrasado): ?>
+                        <?php if ($mostrarOpcaoAtraso && $pedidoAtrasado): ?>
+                            <button
+                                type="button"
+                                class="menu-item danger"
+                                onclick="abrirNotaAtraso(<?= (int) $p['id_pedido'] ?>)"
+                            >
+                                <?= svgIcon('eye') ?>
+                                Ver aviso de atraso
+                            </button>
+                        <?php elseif ($mostrarOpcaoAtraso && !$pedidoAtrasado): ?>
                             <button
                                 type="button"
                                 class="menu-item normal"
@@ -2641,6 +3207,17 @@ $status_map = [
                                 class="menu-item normal"
                                 disabled
                                 style="opacity:.6;cursor:not-allowed"
+                            >
+                                <?= svgIcon($acao['icon']) ?>
+                                <?= htmlspecialchars($acao['label']) ?>
+                            </button>
+
+                            <?php elseif ($acao['action'] === 'finalizar'): ?>
+                            <!-- Finalizar → abre pop-up de avaliação da devolução -->
+                            <button
+                                type="button"
+                                class="menu-item <?= htmlspecialchars($acao['type']) ?>"
+                                onclick="abrirModalFinalizar(<?= (int) $p['id_pedido'] ?>)"
                             >
                                 <?= svgIcon($acao['icon']) ?>
                                 <?= htmlspecialchars($acao['label']) ?>
@@ -2702,6 +3279,7 @@ function svgIcon(string $name): string {
 }
 ?>
 
+<script src="../assets/js/pedido-calendario-preview.js?v=2"></script>
 <script>
     /* ── User dropdown ───────────────────── */
     function toggleUserDropdown() {
@@ -2773,6 +3351,7 @@ function svgIcon(string $name): string {
             fecharModalNegar();
             fecharPreview();
             fecharNotaAtraso();
+            fecharModalFinalizar();
         }
     });
 
@@ -2840,10 +3419,78 @@ function svgIcon(string $name): string {
         document.getElementById('previewCadastro').textContent = cadastro.join(' · ');
         document.getElementById('previewCadastro').hidden = cadastro.length === 0;
 
+        /* Alerta de atraso no topo do modal */
+        const atrasoAlert = document.getElementById('previewAtrasoAlert');
+        const atrasoTexto = document.getElementById('previewAtrasoTexto');
+        const atrasoBtn = document.getElementById('previewAtrasoBtn');
+        if (resumo.atrasado) {
+            const diasAt = Number(resumo.dias_atraso || 0);
+            atrasoTexto.textContent = diasAt > 0
+                ? `Produto atrasado há ${diasAt} ${diasAt === 1 ? 'dia' : 'dias'}. O estudante está pré-bloqueado automaticamente para novos pedidos.`
+                : 'Produto em atraso. O estudante está pré-bloqueado automaticamente para novos pedidos.';
+            atrasoAlert.hidden = false;
+            if (resumo.pode_ver_nota_atraso && Number(resumo.id_pedido) > 0) {
+                atrasoBtn.hidden = false;
+                atrasoBtn.onclick = function () {
+                    const pid = Number(resumo.id_pedido);
+                    fecharPreview();
+                    abrirNotaAtraso(pid);
+                };
+            } else {
+                atrasoBtn.hidden = true;
+                atrasoBtn.onclick = null;
+            }
+        } else {
+            atrasoAlert.hidden = true;
+            atrasoBtn.hidden = true;
+            atrasoBtn.onclick = null;
+        }
+
+        /* Prazo em dias + calendário verde */
+        const calApi = window.CircuitoPedidoCalendario;
+        if (calApi && typeof calApi.configurarInfoFinalizado === 'function') {
+            calApi.configurarInfoFinalizado(
+                document.getElementById('previewInfoFinalizadoBtn'),
+                document.getElementById('previewInfoFinalizadoBox'),
+                {
+                    statusRaw: resumo.status_raw || '',
+                    itens: itens,
+                    avaliacao: resumo.avaliacao_devolucao || null,
+                }
+            );
+        }
+        const prazoInfo = (resumo.prazo_dias != null && Number(resumo.prazo_dias) > 0)
+            ? { dias: Number(resumo.prazo_dias), mesmoDia: Boolean(resumo.prazo_mesmo_dia) }
+            : (calApi ? calApi.calcularPrazoDias(resumo.periodo_inicio, resumo.periodo_fim) : null);
+        const prazoExibicao = calApi
+            ? calApi.formatarPrazoDias(prazoInfo, prazoCarrinho)
+            : (prazoCarrinho || 'Não informado');
+
         document.getElementById('previewCriacao').textContent = formatDateBr(resumo.data_criacao) || 'Não informada';
-        document.getElementById('previewPrazo').textContent = prazoCarrinho || 'Não informado';
+        document.getElementById('previewPrazo').textContent = prazoExibicao;
         document.getElementById('previewDevolucao').textContent = formatDateBr(resumo.data_devolucao_prevista) || 'A definir';
         document.getElementById('previewResponsavel').textContent = resumo.responsavel || 'Aguardando atendimento';
+
+        const calSection = document.getElementById('previewCalendarioSection');
+        const calContainer = document.getElementById('previewCalendario');
+        const calDiasPill = document.getElementById('previewCalendarioDias');
+        if (calApi && resumo.periodo_inicio && resumo.periodo_fim) {
+            const calRes = calApi.renderizarCalendarioPedido(calContainer, {
+                inicioIso: resumo.periodo_inicio,
+                fimIso: resumo.periodo_fim,
+                inicioLabel: resumo.periodo_inicio_label || 'Retirada prevista',
+                fimLabel: 'Devolução prevista',
+                hojeIso: resumo.hoje || '',
+                atrasado: Boolean(resumo.atrasado),
+                diasAtraso: Number(resumo.dias_atraso || 0),
+            });
+            calSection.hidden = !calRes.ok;
+            calDiasPill.textContent = calRes.ok ? calRes.prazoTexto : '';
+        } else {
+            calSection.hidden = true;
+            calContainer.innerHTML = '';
+            calDiasPill.textContent = '';
+        }
 
         const datasOpcionais = {
             previewDataProposta: formatDateBr(dataCarrinho) !== formatDateBr(resumo.data_devolucao_prevista) ? dataCarrinho : '',
@@ -2906,9 +3553,29 @@ function svgIcon(string $name): string {
         if (previewTrigger) previewTrigger.focus();
     }
 
+    /* Clique direto no card de pedido abre o pop-up de detalhes */
+    document.querySelectorAll('.pedido-card[data-resumo]').forEach(function (card) {
+        card.addEventListener('click', function (e) {
+            if (e.target.closest('button, a, form, input, select, textarea, .menu-wrap, .atendimento-wrap, .pedido-atraso-banner')) {
+                return;
+            }
+            abrirPreview(card);
+        });
+        card.addEventListener('keydown', function (e) {
+            if (e.target !== card) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                abrirPreview(card);
+            }
+        });
+    });
+
     document.getElementById('modalPreview').addEventListener('keydown', function (e) {
         if (e.key !== 'Tab') return;
-        const controles = this.querySelectorAll('a[href], button');
+        const controles = Array.from(this.querySelectorAll('a[href], button')).filter(function (el) {
+            return !el.disabled && el.offsetParent !== null;
+        });
+        if (!controles.length) return;
         const primeiro = controles[0];
         const ultimo = controles[controles.length - 1];
         if (e.shiftKey && document.activeElement === primeiro) {
@@ -3092,6 +3759,190 @@ function svgIcon(string $name): string {
 
     document.getElementById('modalRenovacaoPedido').addEventListener('click', function (e) {
         if (e.target === this) fecharRenovacaoPedido();
+    });
+
+    /* ── Modal avaliar devolução (finalizar pedido) ── */
+    let finItensEstado = [];
+
+    function faceSvgDevolucao(tipo) {
+        if (tipo === 'feliz') {
+            return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2.5 4 2.5 4-2.5 4-2.5"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+        }
+        if (tipo === 'meio') {
+            return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="8.5" y1="15" x2="15.5" y2="15"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+        }
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M16 16s-1.5-2.5-4-2.5S8 16 8 16"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+    }
+
+    function atualizarResumoDivisaoItem(idx) {
+        const st = finItensEstado[idx];
+        if (!st) return;
+        const hintEl = document.getElementById('finSplit-' + idx);
+        if (!hintEl) return;
+        const qtdProb = Math.max(1, Math.min(st.qtd, Number(st.qtd_problema) || 1));
+        st.qtd_problema = qtdProb;
+        const qtdOk = st.qtd - qtdProb;
+        const destLabel = (st.nota === 'meio' || st.destino === 'manutencao') ? 'Em manutenção' : 'Indisponíveis';
+        const partes = [`${qtdProb} → ${destLabel}`];
+        if (qtdOk > 0) {
+            partes.push(`${qtdOk} → Disponíveis`);
+        }
+        hintEl.textContent = partes.join(' · ');
+    }
+
+    function selecionarCarinhaDevolucao(idx, nota) {
+        const st = finItensEstado[idx];
+        if (!st) return;
+        st.nota = nota;
+        if (nota === 'meio') {
+            st.destino = 'manutencao';
+        } else if (nota === 'triste' && !st.destinoUsuarioAlterou) {
+            st.destino = 'indisponivel';
+        }
+
+        const card = document.getElementById('finCard-' + idx);
+        if (!card) return;
+        card.querySelectorAll('.fin-face-btn').forEach(function (b) {
+            const ativo = b.getAttribute('data-nota') === nota;
+            b.classList.toggle('ativo', ativo);
+            b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+        });
+
+        const det = document.getElementById('finDet-' + idx);
+        const destWrap = document.getElementById('finDestWrap-' + idx);
+        const destSelect = document.getElementById('finDest-' + idx);
+        if (nota === 'feliz') {
+            det.hidden = true;
+        } else {
+            det.hidden = false;
+            if (destWrap) destWrap.hidden = nota !== 'triste';
+            if (destSelect) destSelect.value = st.destino;
+            atualizarResumoDivisaoItem(idx);
+        }
+    }
+
+    function abrirModalFinalizar(idPedido) {
+        document.querySelectorAll('.menu-dropdown.open').forEach(function (el) { el.classList.remove('open'); });
+        const card = document.getElementById('card-' + idPedido);
+        if (!card) return;
+
+        const resumo = JSON.parse(card.getAttribute('data-resumo') || '{}');
+        const itens = JSON.parse(card.getAttribute('data-itens') || '[]');
+        const nomeEstudante = card.getAttribute('data-nome') || 'Estudante';
+
+        document.getElementById('finPedidoId').value = String(idPedido);
+        document.getElementById('finTitulo').textContent = resumo.numero
+            ? `Avaliar devolução · Pedido #${resumo.numero}`
+            : `Avaliar devolução · Pedido #${idPedido}`;
+        document.getElementById('finSubtitulo').textContent = `Solicitado por ${nomeEstudante}`;
+
+        finItensEstado = itens.map(function (it) {
+            const qtdTotal = Math.max(1, Number(it.qtd_aprovada != null ? it.qtd_aprovada : it.qtd_solicitada) || 1);
+            return {
+                id_item: Number(it.id_item || 0),
+                id_comp: Number(it.id_comp || 0),
+                nome_comp: String(it.nome_comp || 'Componente'),
+                imagem_url: String(it.imagem_url || ''),
+                qtd: qtdTotal,
+                nota: 'feliz',
+                qtd_problema: 1,
+                destino: 'indisponivel',
+                destinoUsuarioAlterou: false,
+                observacao: '',
+            };
+        });
+
+        const listEl = document.getElementById('finItemsList');
+        if (finItensEstado.length === 0) {
+            listEl.innerHTML = '<p class="preview-empty">Nenhum item encontrado neste pedido.</p>';
+        } else {
+            listEl.innerHTML = finItensEstado.map(function (st, idx) {
+                const thumb = st.imagem_url
+                    ? `<img src="${escapeHtml(st.imagem_url)}" alt="" class="fin-item-thumb">`
+                    : '<div class="fin-item-thumb-ph" aria-hidden="true">📦</div>';
+                const qtdUnLabel = st.qtd === 1 ? '1 unidade devolvida' : `${st.qtd} unidades devolvidas`;
+                return `
+                    <div class="fin-item-card" id="finCard-${idx}">
+                        <div class="fin-item-head">
+                            ${thumb}
+                            <div>
+                                <p class="fin-item-nome">${escapeHtml(st.nome_comp)}</p>
+                                <p class="fin-item-qtd">${escapeHtml(qtdUnLabel)}</p>
+                            </div>
+                        </div>
+                        <div class="fin-faces" role="group" aria-label="Avaliação de ${escapeHtml(st.nome_comp)}">
+                            <button type="button" class="fin-face-btn ativo" data-nota="feliz" aria-pressed="true" onclick="selecionarCarinhaDevolucao(${idx}, 'feliz')">
+                                ${faceSvgDevolucao('feliz')}
+                                <span class="fin-face-label">Sem problemas</span>
+                                <span class="fin-face-sub">Volta a disponíveis</span>
+                            </button>
+                            <button type="button" class="fin-face-btn" data-nota="meio" aria-pressed="false" onclick="selecionarCarinhaDevolucao(${idx}, 'meio')">
+                                ${faceSvgDevolucao('meio')}
+                                <span class="fin-face-label">Com avaria</span>
+                                <span class="fin-face-sub">Vai p/ manutenção</span>
+                            </button>
+                            <button type="button" class="fin-face-btn" data-nota="triste" aria-pressed="false" onclick="selecionarCarinhaDevolucao(${idx}, 'triste')">
+                                ${faceSvgDevolucao('triste')}
+                                <span class="fin-face-label">Danificado</span>
+                                <span class="fin-face-sub">Vai p/ indisponíveis</span>
+                            </button>
+                        </div>
+                        <div class="fin-detalhes" id="finDet-${idx}" hidden>
+                            <div class="fin-detalhes-row">
+                                <div>
+                                    <label for="finQtd-${idx}">Quantas unidades com problema?</label>
+                                    <input type="number" id="finQtd-${idx}" min="1" max="${st.qtd}" value="${st.qtd === 1 ? 1 : 1}" oninput="finItensEstado[${idx}].qtd_problema = Number(this.value) || 1; atualizarResumoDivisaoItem(${idx});">
+                                </div>
+                                <div id="finDestWrap-${idx}" hidden>
+                                    <label for="finDest-${idx}">Destino das unidades</label>
+                                    <select id="finDest-${idx}" onchange="finItensEstado[${idx}].destino = this.value; finItensEstado[${idx}].destinoUsuarioAlterou = true; atualizarResumoDivisaoItem(${idx});">
+                                        <option value="indisponivel">Indisponíveis (dano grave / perdido)</option>
+                                        <option value="manutencao">Em manutenção (tem conserto)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <p class="fin-split-hint" id="finSplit-${idx}"></p>
+                            <div>
+                                <label for="finObs-${idx}">Observação do problema (opcional)</label>
+                                <input type="text" id="finObs-${idx}" maxlength="180" placeholder="Ex.: pino torto, cabo rompido, não liga..." oninput="finItensEstado[${idx}].observacao = this.value;">
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        const modal = document.getElementById('modalFinalizar');
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('preview-pedido-aberto');
+        document.getElementById('btnConfirmarDevolucao').focus();
+    }
+
+    function fecharModalFinalizar() {
+        const modal = document.getElementById('modalFinalizar');
+        if (!modal || !modal.classList.contains('open')) return;
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('preview-pedido-aberto');
+    }
+
+    document.getElementById('modalFinalizar').addEventListener('click', function (e) {
+        if (e.target === this) fecharModalFinalizar();
+    });
+
+    document.getElementById('formFinalizar').addEventListener('submit', function () {
+        const payload = finItensEstado.map(function (st) {
+            return {
+                id_item: st.id_item,
+                id_comp: st.id_comp,
+                nota: st.nota,
+                qtd_problema: Math.max(1, Math.min(st.qtd, Number(st.qtd_problema) || 1)),
+                destino: st.nota === 'meio' ? 'manutencao' : st.destino,
+                observacao: (st.observacao || '').trim(),
+            };
+        });
+        document.getElementById('finAvaliacaoJson').value = JSON.stringify(payload);
     });
 </script>
 

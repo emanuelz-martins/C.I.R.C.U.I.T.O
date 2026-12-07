@@ -41,6 +41,8 @@
 
 ## Estrutura do Projeto
 
+[Regras de pedidos, carrinho e estoque](README_REGRAS_PEDIDOS.md)
+
 ```text
 C.I.R.C.U.I.T.O/
 ├── .github/

@@ -80,10 +80,10 @@ $status_map = [
     'pendente'             => ['label' => 'Pendente',             'class' => 'pendente'],
     'em-separacao'         => ['label' => 'Em separação',         'class' => 'em-separacao'],
     'pronto-para-retirada' => ['label' => 'Pronto para retirada', 'class' => 'pronto-para-retirada'],
-    'em-andamento'         => ['label' => 'Em andamento',         'class' => 'em-andamento'],
+    'em-andamento'         => ['label' => 'Aguardando devolução', 'class' => 'em-andamento'],
     'negado'               => ['label' => 'Negado',               'class' => 'negado'],
     'cancelado'            => ['label' => 'Cancelado',            'class' => 'cancelado'],
-    'finalizado'           => ['label' => 'Finalizado',           'class' => 'finalizado'],
+    'finalizado'           => ['label' => 'Devolvido',            'class' => 'finalizado'],
     'renovacao-solicitada' => ['label' => 'Renovação solicitada', 'class' => 'renovacao-solicitada'],
 ];
 ?>

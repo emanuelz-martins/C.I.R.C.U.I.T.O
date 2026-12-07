@@ -32,6 +32,7 @@ try {
 } catch (Throwable) {}
 ?>
 
+<link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
 <style>
     .main {
         padding: 48px 48px 80px;
@@ -226,9 +227,11 @@ try {
         padding: 14px 20px;
         border-bottom: 1px solid var(--borda-sutil);
         transition: background .15s;
+        cursor: pointer;
     }
     .pedido-row:last-child { border-bottom: none; }
     .pedido-row:hover { background: var(--bg-hover-linha); }
+    .pedido-row:focus-visible { outline: 2px solid var(--borda-destaque); outline-offset: -2px; }
 
     .pedido-id { font-size: 0.88rem; font-weight: 700; color: var(--texto-suave); }
     .pedido-status {
@@ -373,10 +376,252 @@ try {
 
     @keyframes fadeUp { from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none} }
 
+    /* Modal Detalhes do Pedido (Admin) */
+    body.preview-pedido-aberto { overflow: hidden; }
+    .preview-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background-color: var(--overlay-modal);
+        z-index: 310;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+    }
+    .preview-overlay.open { display: flex; }
+    .preview-box {
+        background-color: var(--bg-superficie-tabela);
+        border: 1px solid var(--borda-padrao);
+        border-radius: 22px;
+        width: 100%;
+        max-width: 660px;
+        max-height: calc(100vh - 40px);
+        max-height: calc(100dvh - 40px);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+    .preview-header {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 18px;
+        padding: 24px;
+        border-bottom: 1px solid var(--borda-card);
+        background-color: var(--bg-subpainel);
+        flex-shrink: 0;
+    }
+    .preview-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .preview-eyebrow {
+        font-size: 0.78rem;
+        color: var(--texto-suave);
+        margin: 0 0 5px;
+    }
+    .preview-title {
+        font-size: 1.3rem;
+        font-weight: 800;
+        color: var(--texto-principal);
+        margin: 0;
+    }
+    .preview-requester {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+    }
+    .preview-requester-info { min-width: 0; }
+    .preview-avatar {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid var(--borda-controle);
+        background-color: var(--bg-controle);
+        flex-shrink: 0;
+    }
+    .preview-avatar-placeholder {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background-color: var(--bg-controle);
+        border: 2px solid var(--borda-controle);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--texto-auxiliar);
+        flex-shrink: 0;
+    }
+    .preview-nome {
+        font-size: 1rem;
+        font-weight: 700;
+        color: var(--texto-principal);
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    .preview-cadastro {
+        color: var(--texto-suave);
+        font-size: 0.8rem;
+        margin: 4px 0 0;
+        overflow-wrap: anywhere;
+    }
+    #modalDetalhesPedido [hidden] { display: none !important; }
+    .preview-body {
+        min-height: 0;
+        padding: 24px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--borda-foco) var(--bg-superficie-tabela);
+    }
+    .preview-section + .preview-section {
+        border-top: 1px solid var(--borda-padrao);
+        padding-top: 22px;
+        margin-top: 22px;
+    }
+    .preview-subtitle {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: var(--texto-secundario);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        margin: 0 0 14px;
+    }
+    .preview-summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 24px;
+        margin: 0;
+    }
+    .preview-summary dt { color: var(--texto-suave); font-size: 0.79rem; margin-bottom: 6px; }
+    .preview-summary dd { color: var(--texto-forte); font-size: 0.9rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+    .preview-section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .preview-item-count { color: var(--texto-suave); font-size: 0.78rem; text-align: right; }
+    .preview-items-list { display: flex; flex-direction: column; gap: 10px; }
+    .preview-item {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background-color: var(--bg-cabecalho-tabela);
+        border: 1px solid var(--borda-padrao);
+        border-radius: 12px;
+        padding: 12px 14px;
+    }
+    .preview-item-img {
+        width: 50px;
+        height: 50px;
+        border-radius: 8px;
+        object-fit: cover;
+        background-color: var(--bg-controle);
+        flex-shrink: 0;
+    }
+    .preview-item-placeholder {
+        width: 50px;
+        height: 50px;
+        border-radius: 8px;
+        background-color: var(--bg-controle);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--texto-placeholder);
+        flex-shrink: 0;
+    }
+    .preview-item-info { flex: 1; min-width: 0; }
+    .preview-item-nome { font-size: 0.9rem; font-weight: 600; color: var(--texto-principal); margin: 0; overflow-wrap: anywhere; }
+    .preview-item-qtd { font-size: 0.8rem; color: var(--texto-suave); margin: 5px 0 0; }
+    .preview-msg-box {
+        background-color: var(--bg-cabecalho-tabela);
+        border: 1px solid var(--borda-padrao);
+        border-radius: 10px;
+        padding: 14px;
+        color: var(--texto-medio);
+        font-size: 0.88rem;
+        line-height: 1.6;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+    .preview-atraso-alert {
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--borda-erro);
+        background-color: var(--bg-erro-card);
+        color: var(--texto-erro);
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 18px;
+    }
+    .admin-relatorio-box {
+        border-radius: 12px;
+        padding: 14px 16px;
+        font-size: 0.86rem;
+        line-height: 1.55;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .admin-relatorio-box.ok {
+        background-color: var(--bg-sucesso-sutil);
+        border: 1px solid var(--borda-sucesso);
+        color: var(--texto-sucesso);
+    }
+    .admin-relatorio-box.pendente {
+        background-color: var(--bg-alerta-sutil);
+        border: 1px solid var(--borda-alerta);
+        color: var(--texto-alerta);
+    }
+    .admin-relatorio-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .admin-relatorio-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background-color: var(--bg-superficie);
+        border: 1px solid var(--borda-padrao);
+        color: var(--texto-medio);
+        font-size: 0.82rem;
+    }
+    .admin-relatorio-item strong { color: var(--texto-principal); }
+    .admin-relatorio-link {
+        color: var(--link-cor);
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+    }
+    .admin-relatorio-link:hover { text-decoration: underline; }
+    .preview-close {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 10px;
+        padding: 16px 24px;
+        border-top: 1px solid var(--borda-padrao);
+        background: var(--bg-subpainel);
+        flex-shrink: 0;
+    }
+
     @media(max-width:900px) {
         .main { padding:32px 20px 60px; }
         .pedidos-header,
         .pedido-row { grid-template-columns:50px 125px 95px 120px minmax(130px, 1fr) 80px 45px; }
+    }
+    @media(max-width:540px) {
+        .preview-overlay { padding: 12px; }
+        .preview-box { max-height: calc(100dvh - 24px); border-radius: 18px; }
+        .preview-header, .preview-body { padding: 18px; }
+        .preview-close { padding: 14px 18px; }
+        .preview-summary { grid-template-columns: 1fr; gap: 14px; }
     }
 </style>
 </head>
@@ -549,20 +794,6 @@ try {
     <?php endif; ?>
 </main>
 
-<!-- ══ MODAL: Notificar Lab ══ -->
-<div class="overlay" id="modalNotif" onclick="if(event.target===this)fecharModalNotif()">
-    <div class="modal" role="dialog" aria-modal="true">
-        <h2 class="modal-title">Notificar Laboratorista</h2>
-        <p class="modal-sub">Sobre o Pedido #<span id="notifPedidoId"></span></p>
-        <textarea id="notifMsg" placeholder="Escreva a notificação para o laboratorista…" maxlength="2000"></textarea>
-        <p class="char-counter"><span id="notifCount">0</span>/2000</p>
-        <div class="modal-btns">
-            <button class="btn-cancel" onclick="fecharModalNotif()">Cancelar</button>
-            <button class="btn-primary" id="btnEnviarNotif" onclick="enviarNotif()">Enviar</button>
-        </div>
-    </div>
-</div>
-
 <!-- ══ MODAL: Confirmar Apagar ══ -->
 <div class="overlay" id="modalApagar" onclick="if(event.target===this)fecharModalApagar()">
     <div class="modal" role="dialog" aria-modal="true">
@@ -582,11 +813,92 @@ try {
     </div>
 </div>
 
+<!-- ══ MODAL: Detalhes do Pedido ══ -->
+<div class="preview-overlay" id="modalDetalhesPedido" role="dialog" aria-modal="true" aria-labelledby="detalheTitulo" aria-hidden="true" onclick="if(event.target===this)fecharDetalhesPedido()">
+    <div class="preview-box">
+        <div class="preview-header">
+            <div class="preview-title-row">
+                <div>
+                    <p class="preview-eyebrow">Detalhes do pedido</p>
+                    <h2 class="preview-title" id="detalheTitulo">Pedido</h2>
+                </div>
+                <div class="preview-status-group">
+                    <span class="pedido-status" id="detalheStatus"></span>
+                    <button type="button" class="btn-info-finalizado" id="detalheInfoFinalizadoBtn" hidden aria-expanded="false" aria-controls="detalheInfoFinalizadoBox" title="Ver avaliação da devolução" aria-label="Ver avaliação da devolução">i</button>
+                </div>
+            </div>
+            <div class="preview-requester">
+                <div id="detalheFoto"></div>
+                <div class="preview-requester-info">
+                    <p class="preview-eyebrow">Solicitado por</p>
+                    <p class="preview-nome" id="detalheNome"></p>
+                    <p class="preview-cadastro" id="detalheCadastro" hidden></p>
+                </div>
+            </div>
+        </div>
+        <div class="preview-body">
+            <div class="info-finalizado-box" id="detalheInfoFinalizadoBox" hidden></div>
+            <div class="preview-atraso-alert" id="detalheAtrasoAlert" hidden></div>
+
+            <section class="preview-section" aria-labelledby="detalheRelatorioTitulo">
+                <h3 class="preview-subtitle" id="detalheRelatorioTitulo">Relatório do pedido</h3>
+                <div id="detalheRelatorioBox"></div>
+            </section>
+
+            <section class="preview-section" aria-labelledby="detalheResumoTitulo">
+                <h3 class="preview-subtitle" id="detalheResumoTitulo">Resumo do pedido</h3>
+                <dl class="preview-summary">
+                    <div><dt>Solicitado em</dt><dd id="detalheCriacao"></dd></div>
+                    <div><dt>Prazo solicitado</dt><dd id="detalhePrazo"></dd></div>
+                    <div><dt>Devolução prevista</dt><dd id="detalheDevolucao"></dd></div>
+                    <div><dt>Laboratorista responsável</dt><dd id="detalheResponsavel"></dd></div>
+                    <div id="detalheRetiradaPrevistaWrap" hidden><dt>Retirada prevista</dt><dd id="detalheRetiradaPrevista"></dd></div>
+                    <div id="detalheRetiradaRealWrap" hidden><dt>Retirado em</dt><dd id="detalheRetiradaReal"></dd></div>
+                    <div id="detalheDevolucaoRealWrap" hidden><dt>Devolvido em</dt><dd id="detalheDevolucaoReal"></dd></div>
+                </dl>
+            </section>
+
+            <section class="preview-section" id="detalheCalendarioSection" aria-labelledby="detalheCalendarioTitulo" hidden>
+                <div class="pedido-cal-head">
+                    <h3 class="preview-subtitle" id="detalheCalendarioTitulo" style="margin:0;">Período solicitado</h3>
+                    <span class="pedido-cal-pill" id="detalheCalendarioDias"></span>
+                </div>
+                <div id="detalheCalendario"></div>
+            </section>
+
+            <section class="preview-section" aria-labelledby="detalheItensTitulo">
+                <div class="preview-section-heading">
+                    <h3 class="preview-subtitle" id="detalheItensTitulo">Itens solicitados</h3>
+                    <span class="preview-item-count" id="detalheItensTotal"></span>
+                </div>
+                <div class="preview-items-list" id="detalheItens"></div>
+            </section>
+
+            <section class="preview-section" id="detalheJustificativaWrap" aria-labelledby="detalheJustificativaTitulo" hidden>
+                <h3 class="preview-subtitle" id="detalheJustificativaTitulo">Motivo do pedido</h3>
+                <div id="detalheJustificativa" class="preview-msg-box"></div>
+            </section>
+
+            <section class="preview-section" id="detalheObsWrap" aria-labelledby="detalheObsTitulo" hidden>
+                <h3 class="preview-subtitle" id="detalheObsTitulo">Observações do pedido</h3>
+                <div id="detalheObs" class="preview-msg-box"></div>
+            </section>
+        </div>
+        <div class="preview-close">
+            <button type="button" class="btn-cancel" id="detalheFecharBtn" onclick="fecharDetalhesPedido()">Fechar</button>
+        </div>
+    </div>
+</div>
+
+<script src="../assets/js/pedido-calendario-preview.js?v=2"></script>
 <script>
     let pedidoAtual      = null;
     let usuarioAtualId   = null;
     let usuarioAtualNome = null;
     let consultaPedidos = 0;
+    let pedidosCache = new Map();
+    let hojeServidor = '';
+    let detalheTrigger = null;
 
     /* Fechar menus ao clicar fora */
     document.addEventListener('click', e => {
@@ -632,6 +944,7 @@ try {
                 if (consulta !== consultaPedidos) return;
                 if (!data.ok) { renderErro(data.erro || 'Erro ao carregar pedidos.'); return; }
                 const ehLaboratorista = data.usuario.tipo_perfil === 'laboratorista';
+                hojeServidor = data.hoje || '';
                 document.getElementById('pedidoPessoaHeader').textContent = ehLaboratorista ? 'Aluno' : 'Lab. responsável';
                 renderPedidos(data.pedidos, ehLaboratorista);
             })
@@ -665,9 +978,10 @@ try {
             'enviado':'Enviado',
             'em-separacao':'Em separação',
             'pronto-para-retirada':'Pronto para retirada',
-            'em-andamento':'Em andamento',
+            'em-andamento':'Aguardando devolução',
             'em-atraso':'Em atraso',
-            'finalizado':'Finalizado',
+            'finalizado':'Devolvido',
+            'devolvido':'Devolvido',
             'negado':'Negado',
             'cancelado':'Cancelado',
             'renovacao-solicitada':'Renovação solicitada'
@@ -684,7 +998,24 @@ try {
         return partes ? partes[3] + '/' + partes[2] + '/' + partes[1] : '—';
     }
 
+    function formatarDataHoraPedido(valor) {
+        const txt = String(valor || '').trim();
+        const m = txt.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+        if (!m) return '—';
+        const dataBr = `${m[3]}/${m[2]}/${m[1]}`;
+        return m[4] && m[5] ? `${dataBr} às ${m[4]}:${m[5]}` : dataBr;
+    }
+
+    function formatarTipoRelatorio(tipo) {
+        return {
+            emprestimos: 'Empréstimos',
+            estoque: 'Estoque',
+            gerencial: 'Gerencial',
+        }[tipo] || (tipo || 'Relatório');
+    }
+
     function renderPedidos(pedidos, ehLaboratorista = false) {
+        pedidosCache = new Map();
         if (!pedidos || pedidos.length === 0) {
             document.getElementById('pedidosBody').innerHTML =
                 '<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 12px;width:40px;height:40px;color:var(--icone-vazio)"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg><p>Nenhum pedido encontrado para este usuário.</p></div>';
@@ -703,8 +1034,9 @@ try {
             const devolucao = formatarDataPedido(p.data_devolucao_prevista);
             const temRel = temRelatorio ? 'true' : 'false';
             const pedidoId = Number(p.id_pedido);
+            pedidosCache.set(pedidoId, p);
 
-            return `<div class="pedido-row">
+            return `<div class="pedido-row" role="button" tabindex="0" aria-label="Ver detalhes do pedido #${pedidoId}" onclick="abrirDetalhesPedido(${pedidoId}, event, this)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();abrirDetalhesPedido(${pedidoId},event,this);}">
                 <span class="pedido-id">#${pedidoId}</span>
                 <span><span class="pedido-status ${sc}">${sl}</span></span>
                 <span class="pedido-data">${data}</span>
@@ -720,14 +1052,6 @@ try {
                         </svg>
                     </button>
                     <div class="dot-dropdown" id="pedMenu-${pedidoId}">
-                        <button onclick="abrirModalNotif(${pedidoId})">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                            </svg>
-                            Notificar Lab.
-                        </button>
                         <button class="danger" onclick="abrirModalApagar(${pedidoId},${temRel})">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -744,6 +1068,196 @@ try {
         }).join('');
 
         document.getElementById('pedidosBody').innerHTML = html;
+    }
+
+    function abrirDetalhesPedido(pedidoId, e, triggerEl) {
+        if (e && e.target && e.target.closest('.dot-menu-wrap')) return;
+        const p = pedidosCache.get(Number(pedidoId));
+        if (!p) return;
+
+        document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
+
+        const numNum = Number(p.numero_pedido || p.id_pedido);
+        const numFmt = String(numNum).padStart(3, '0');
+        document.getElementById('detalheTitulo').textContent = `Pedido #${numFmt}`;
+
+        const statusEl = document.getElementById('detalheStatus');
+        statusEl.textContent = formatStatus(p.status);
+        statusEl.className = 'pedido-status ' + statusCssClass(p.status);
+
+        const foto = (p.foto_aluno || '').trim();
+        document.getElementById('detalheFoto').innerHTML = foto
+            ? `<img src="${escaparPedidoHtml(foto)}" alt="" class="preview-avatar">`
+            : '<div class="preview-avatar-placeholder" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></div>';
+        document.getElementById('detalheNome').textContent = p.nome_aluno || 'Sem nome';
+
+        const cadastro = [
+            p.matricula_aluno ? `Matrícula: ${p.matricula_aluno}` : '',
+            p.turma_aluno ? `Turma: ${p.turma_aluno}` : ''
+        ].filter(Boolean);
+        document.getElementById('detalheCadastro').textContent = cadastro.join(' · ');
+        document.getElementById('detalheCadastro').hidden = cadastro.length === 0;
+
+        /* Cálculo de datas, prazo em dias e atraso */
+        const calApi = window.CircuitoPedidoCalendario;
+        if (calApi && typeof calApi.configurarInfoFinalizado === 'function') {
+            calApi.configurarInfoFinalizado(
+                document.getElementById('detalheInfoFinalizadoBtn'),
+                document.getElementById('detalheInfoFinalizadoBox'),
+                {
+                    statusRaw: p.status || '',
+                    itens: Array.isArray(p.itens) ? p.itens : [],
+                    avaliacao: p.avaliacao_devolucao || null,
+                }
+            );
+        }
+        const obs = String(p.obs_laboratorista || '').trim();
+        let prazoObs = '';
+        let motivoObs = '';
+        const mPrazo = obs.match(/Prazo solicitado pelo estudante:\s*([^\.]+)(?:\.|$)/);
+        if (mPrazo) prazoObs = mPrazo[1].trim();
+        const mMotivo = obs.match(/(?:Motivo do pedido|Proposta do aluno):\s*([\s\S]+)$/);
+        if (mMotivo) motivoObs = mMotivo[1].trim();
+
+        const retPrevIso = calApi ? calApi.normalizarIso(p.data_retirada_prevista) : '';
+        const criacaoIso = calApi ? calApi.normalizarIso(p.data_criacao) : '';
+        const devPrevIso = calApi ? calApi.normalizarIso(p.data_devolucao_prevista) : '';
+        const inicioIso = retPrevIso || criacaoIso;
+        const inicioLabel = retPrevIso ? 'Retirada prevista' : 'Solicitado em';
+
+        const statusAtivo = ['em-andamento', 'em-atraso', 'renovacao-solicitada'].includes(p.status);
+        let atrasado = p.status === 'em-atraso';
+        let diasAtraso = 0;
+        if (statusAtivo && devPrevIso && hojeServidor && hojeServidor > devPrevIso && calApi) {
+            atrasado = true;
+            const dInfo = calApi.calcularPrazoDias(devPrevIso, hojeServidor);
+            diasAtraso = dInfo ? dInfo.dias : 0;
+        }
+
+        const atrasoAlert = document.getElementById('detalheAtrasoAlert');
+        if (atrasado) {
+            atrasoAlert.textContent = diasAtraso > 0
+                ? `⚠ Produto atrasado há ${diasAtraso} ${diasAtraso === 1 ? 'dia' : 'dias'}. O estudante está pré-bloqueado automaticamente para novos pedidos.`
+                : '⚠ Produto em atraso. O estudante está pré-bloqueado automaticamente para novos pedidos.';
+            atrasoAlert.hidden = false;
+        } else {
+            atrasoAlert.hidden = true;
+        }
+
+        /* Relatórios vinculados ao pedido */
+        const relBox = document.getElementById('detalheRelatorioBox');
+        const rels = Array.isArray(p.relatorios_enviados) ? p.relatorios_enviados : [];
+        if (p.tem_relatorio && rels.length > 0) {
+            const listaHtml = rels.map(r => {
+                const statusLido = r.lido ? 'Visto' : 'Não visto';
+                return `<div class="admin-relatorio-item">
+                    <div>
+                        <strong>Relatório #${Number(r.id_relatorio)} (${escaparPedidoHtml(formatarTipoRelatorio(r.tipo))})</strong><br>
+                        Enviado por ${escaparPedidoHtml(r.nome_autor || 'Laboratorista')} em ${escaparPedidoHtml(formatarDataHoraPedido(r.enviado_em))} · ${statusLido}
+                    </div>
+                    <a class="admin-relatorio-link" href="./relatorios.php?view=detalhe&amp;id=${Number(r.id_relatorio)}&amp;origem=recebidos">Abrir relatório →</a>
+                </div>`;
+            }).join('');
+            relBox.innerHTML = `<div class="admin-relatorio-box ok">
+                <div><strong>✓ Relatório emitido e enviado ao administrador</strong> (${rels.length} ${rels.length === 1 ? 'registro' : 'registros'})</div>
+                <div class="admin-relatorio-list">${listaHtml}</div>
+            </div>`;
+        } else if (p.tem_relatorio_rascunho) {
+            relBox.innerHTML = `<div class="admin-relatorio-box pendente">
+                <div><strong>⚠ Relatório gerado pelo laboratorista, mas ainda não enviado ao administrador.</strong></div>
+                <div>Assim que o laboratorista clicar em <em>Enviar ao administrador</em> no relatório que inclui este pedido, o status mudará para <strong>✓ Sim</strong>.</div>
+            </div>`;
+        } else {
+            relBox.innerHTML = `<div class="admin-relatorio-box pendente">
+                <div><strong>✗ Nenhum relatório enviado para este pedido.</strong></div>
+                <div>Quando um laboratorista gerar um <em>Relatório de empréstimos</em> cobrindo este pedido (por exemplo, dos últimos 30 dias) e enviá-lo ao administrador, esta coluna será atualizada automaticamente para <strong>✓ Sim</strong>.</div>
+            </div>`;
+        }
+
+        /* Resumo do pedido */
+        const prazoInfo = (calApi && inicioIso && devPrevIso) ? calApi.calcularPrazoDias(inicioIso, devPrevIso) : null;
+        const prazoTxt = calApi ? calApi.formatarPrazoDias(prazoInfo, prazoObs) : (prazoObs || 'Não informado');
+        const responsavelTxt = (p.nome_laboratorista_responsavel || '').trim()
+            || (Number(p.fluxo_livre_laboratoristas) === 1 ? 'Livre para laboratoristas' : 'Aguardando atendimento');
+
+        document.getElementById('detalheCriacao').textContent = formatarDataPedido(p.data_criacao);
+        document.getElementById('detalhePrazo').textContent = prazoTxt;
+        document.getElementById('detalheDevolucao').textContent = formatarDataPedido(p.data_devolucao_prevista);
+        document.getElementById('detalheResponsavel').textContent = responsavelTxt;
+
+        [
+            ['detalheRetiradaPrevista', p.data_retirada_prevista],
+            ['detalheRetiradaReal', p.data_retirada_real],
+            ['detalheDevolucaoReal', p.data_devolucao_real],
+        ].forEach(([elId, val]) => {
+            const fmt = formatarDataPedido(val);
+            document.getElementById(elId).textContent = fmt;
+            document.getElementById(elId + 'Wrap').hidden = fmt === '—';
+        });
+
+        /* Calendário verde */
+        const calSection = document.getElementById('detalheCalendarioSection');
+        const calContainer = document.getElementById('detalheCalendario');
+        const calPill = document.getElementById('detalheCalendarioDias');
+        if (calApi && inicioIso && devPrevIso && devPrevIso >= inicioIso) {
+            const calRes = calApi.renderizarCalendarioPedido(calContainer, {
+                inicioIso: inicioIso,
+                fimIso: devPrevIso,
+                inicioLabel: inicioLabel,
+                fimLabel: 'Devolução prevista',
+                hojeIso: hojeServidor,
+                atrasado: atrasado,
+                diasAtraso: diasAtraso,
+            });
+            calSection.hidden = !calRes.ok;
+            calPill.textContent = calRes.ok ? calRes.prazoTexto : '';
+        } else {
+            calSection.hidden = true;
+            calContainer.innerHTML = '';
+            calPill.textContent = '';
+        }
+
+        /* Itens solicitados */
+        const itens = Array.isArray(p.itens) ? p.itens : [];
+        document.getElementById('detalheItensTotal').textContent = `${itens.length} ${itens.length === 1 ? 'material' : 'materiais'}`;
+        document.getElementById('detalheItens').innerHTML = itens.length > 0
+            ? itens.map(item => {
+                const imgHtml = item.imagem_url
+                    ? `<img src="${escaparPedidoHtml(item.imagem_url)}" alt="${escaparPedidoHtml(item.nome_comp)}" class="preview-item-img">`
+                    : '<div class="preview-item-placeholder">📦</div>';
+                return `<div class="preview-item">
+                    ${imgHtml}
+                    <div class="preview-item-info">
+                        <p class="preview-item-nome">${escaparPedidoHtml(item.nome_comp)}</p>
+                        <p class="preview-item-qtd">Quantidade solicitada: ${escaparPedidoHtml(String(item.qtd_solicitada))}${item.qtd_aprovada != null ? ` · Aprovada: ${escaparPedidoHtml(String(item.qtd_aprovada))}` : ''}</p>
+                    </div>
+                </div>`;
+            }).join('')
+            : '<p style="color:var(--texto-suave);font-size:.88rem;">Nenhum item registrado.</p>';
+
+        /* Motivo / Observações */
+        const temEstruturado = prazoObs !== '' || motivoObs !== '';
+        document.getElementById('detalheJustificativaWrap').hidden = motivoObs === '';
+        document.getElementById('detalheJustificativa').textContent = motivoObs;
+        document.getElementById('detalheObsWrap').hidden = temEstruturado || obs === '';
+        document.getElementById('detalheObs').textContent = obs;
+
+        detalheTrigger = triggerEl || null;
+        const modal = document.getElementById('modalDetalhesPedido');
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+        modal.querySelector('.preview-body').scrollTop = 0;
+        document.body.classList.add('preview-pedido-aberto');
+        document.getElementById('detalheFecharBtn').focus();
+    }
+
+    function fecharDetalhesPedido() {
+        const modal = document.getElementById('modalDetalhesPedido');
+        if (!modal || !modal.classList.contains('open')) return;
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('preview-pedido-aberto');
+        if (detalheTrigger) detalheTrigger.focus();
     }
 
     function togglePedMenu(e, id) {
@@ -766,61 +1280,6 @@ try {
     function abrirMensagens(userId, nome) {
         document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
         alert('Consulta de mensagens de ' + nome + ' (em desenvolvimento).');
-    }
-
-    /* Modal Notificar Lab */
-    function abrirModalNotif(pedidoId) {
-        document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
-        pedidoAtual = pedidoId;
-        document.getElementById('notifPedidoId').textContent = pedidoId;
-        document.getElementById('notifMsg').value = '';
-        document.getElementById('notifCount').textContent = '0';
-        const btn = document.getElementById('btnEnviarNotif');
-        btn.disabled = false;
-        btn.textContent = 'Enviar';
-        document.getElementById('modalNotif').classList.add('open');
-        setTimeout(() => document.getElementById('notifMsg').focus(), 100);
-    }
-
-    document.getElementById('notifMsg').addEventListener('input', function() {
-        document.getElementById('notifCount').textContent = this.value.length;
-    });
-
-    function fecharModalNotif() {
-        document.getElementById('modalNotif').classList.remove('open');
-        pedidoAtual = null;
-    }
-
-    function enviarNotif() {
-        const msg = document.getElementById('notifMsg').value.trim();
-        if (!msg) { alert('Escreva uma mensagem antes de enviar.'); return; }
-        if (!pedidoAtual) return;
-
-        const btn = document.getElementById('btnEnviarNotif');
-        btn.disabled = true;
-        btn.textContent = 'Enviando…';
-
-        const fd = new FormData();
-        fd.append('id_pedido', pedidoAtual);
-        fd.append('mensagem', msg);
-
-        fetch('../api/admin_notificar_lab.php', { method:'POST', body:fd })
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) {
-                    fecharModalNotif();
-                    toast('Notificação enviada ao laboratorista!', 'ok');
-                } else {
-                    alert('Erro: ' + (data.erro || 'Erro desconhecido'));
-                    btn.disabled = false;
-                    btn.textContent = 'Enviar';
-                }
-            })
-            .catch(() => {
-                alert('Erro de comunicação.');
-                btn.disabled = false;
-                btn.textContent = 'Enviar';
-            });
     }
 
     /* Modal Apagar */
@@ -887,7 +1346,7 @@ try {
 
     /* Esc fecha modais */
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { fecharModalNotif(); fecharModalApagar(); }
+        if (e.key === 'Escape') { fecharModalApagar(); fecharDetalhesPedido(); }
     });
 </script>
 
