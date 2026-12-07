@@ -1110,6 +1110,93 @@ require_once '../includes/header.php';
     .perfil-notice { padding: 10px 14px; border-radius: 8px; font-size: .85rem; display: none; }
     .perfil-notice.ok { background: var(--bg-sucesso-sutil); border: 1px solid var(--borda-sucesso); color: var(--cor-sucesso); display: block; }
     .perfil-notice.erro { background: var(--bg-erro-sutil); border: 1px solid var(--borda-erro); color: var(--cor-erro-claro); display: block; }
+
+    /* ── Fluxo Editar Perfil do Usuário (aviso + resumo com lápis + ícone e-mail + sub-aba) ── */
+    .perfil-modal.perfil-modal-sm { max-width: 480px; }
+    .perfil-overlay.overlay-top { z-index: 230; }
+    .edit-aviso-box {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        padding: 16px 18px;
+        border-radius: 14px;
+        background: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+        color: var(--texto-medio);
+        font-size: .92rem;
+        line-height: 1.55;
+    }
+    .edit-aviso-box strong { color: var(--texto-principal); }
+    .edit-aviso-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: var(--bg-info-icone);
+        color: var(--texto-info-icone);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .edit-aviso-icon svg { width: 20px; height: 20px; }
+
+    .edit-user-summary {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid var(--borda-sutil);
+    }
+    .edit-user-summary .perfil-avatar-preview { width: 56px; height: 56px; border-radius: 14px; }
+    .edit-user-summary .perfil-avatar-preview svg { width: 28px; height: 28px; }
+    .edit-user-summary-meta { min-width: 0; display: grid; gap: 2px; }
+    .edit-user-summary-meta strong { font-size: 1.02rem; color: var(--texto-principal); overflow-wrap: anywhere; }
+    .edit-user-summary-meta span { font-size: .8rem; color: var(--texto-secundario); }
+
+    .edit-user-list { display: grid; gap: 12px; }
+    .edit-user-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 15px 18px;
+        border-radius: 14px;
+        background: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+    }
+    .edit-user-row-info { min-width: 0; display: grid; gap: 4px; }
+    .edit-user-row-label { font-size: .78rem; font-weight: 600; color: var(--texto-secundario); text-transform: uppercase; letter-spacing: .04em; }
+    .edit-user-row-value { font-size: .98rem; font-weight: 700; color: var(--texto-principal); overflow-wrap: anywhere; }
+    .edit-user-row-muted { font-size: .86rem; font-weight: 500; color: var(--texto-secundario); }
+
+    .edit-icon-btn {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        background: var(--bg-controle);
+        border: 1px solid var(--borda-controle);
+        color: var(--texto-principal);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: background-color .15s, border-color .15s, color .15s;
+    }
+    .edit-icon-btn:hover:not(:disabled) { background: var(--bg-controle-hover); border-color: var(--borda-foco); }
+    .edit-icon-btn:focus-visible { outline: 2px solid var(--anel-foco); outline-offset: 2px; }
+    .edit-icon-btn svg { width: 18px; height: 18px; }
+    .edit-icon-btn.edit-mail-btn:not(:disabled) {
+        background: var(--bg-info-icone);
+        border-color: var(--borda-info);
+        color: var(--texto-info-icone);
+    }
+    .edit-icon-btn.edit-mail-btn:hover:not(:disabled) {
+        background: var(--bg-info-hover);
+        color: var(--texto-info);
+    }
+    .edit-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
     @media (max-width: 640px) {
         .perfil-fields { grid-template-columns: minmax(0, 1fr); }
         .perfil-modal { padding: 22px; gap: 20px; }
@@ -1514,52 +1601,133 @@ require_once '../includes/header.php';
     </div>
 </div>
 
-<!-- ══════════════════ MODAL EDITAR (idêntico ao + de perfil.php) ══════════════════ -->
-<div class="perfil-overlay" id="editModal" onclick="closeEditModalOnBackdrop(event)">
-    <form class="perfil-modal" id="editForm" role="dialog" aria-modal="true" aria-labelledby="editModalTitle" onsubmit="event.preventDefault(); saveEdit();">
+<!-- ══════════════════ MODAL AVISO: EDITAR PERFIL DO USUÁRIO ══════════════════ -->
+<div class="perfil-overlay" id="editAvisoModal" onclick="if (event.target === this) closeEditAvisoModal()">
+    <div class="perfil-modal perfil-modal-sm" role="dialog" aria-modal="true" aria-labelledby="editAvisoTitle">
         <div class="perfil-modal-header">
             <div>
-                <h2 id="editModalTitle">Editar meu perfil</h2>
-                <p>Suas informações pessoais, em um só lugar.</p>
+                <h2 id="editAvisoTitle">Editar Perfil do Usuário</h2>
+                <p>Aviso antes de continuar.</p>
+            </div>
+            <button type="button" class="perfil-close" onclick="closeEditAvisoModal()" aria-label="Fechar aviso">×</button>
+        </div>
+
+        <div class="edit-aviso-box">
+            <span class="edit-aviso-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="16" x2="12" y2="12"/>
+                    <line x1="12" y1="8" x2="12.01" y2="8"/>
+                </svg>
+            </span>
+            <div>
+                <p>As únicas opções que devem ser trocadas por aqui são o <strong>nome</strong> ou a <strong>matrícula</strong> do usuário.</p>
+                <p style="margin-top:8px;">Se quiser conversar diretamente com ele, basta clicar no <strong>ícone de e-mail</strong> na próxima tela.</p>
+            </div>
+        </div>
+
+        <div class="perfil-modal-actions">
+            <button type="button" class="perfil-btn-cancel" onclick="closeEditAvisoModal()">Cancelar</button>
+            <button type="button" class="perfil-btn-save" id="btnEditAvisoOk" onclick="confirmarAvisoEdicao()">OK</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════ MODAL EDITAR PERFIL DO USUÁRIO ══════════════════ -->
+<div class="perfil-overlay" id="editModal" onclick="closeEditModalOnBackdrop(event)">
+    <div class="perfil-modal perfil-modal-sm" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+        <div class="perfil-modal-header">
+            <div>
+                <h2 id="editModalTitle">Editar Perfil do Usuário</h2>
+                <p>Clique no lápis para alterar nome ou matrícula, ou no ícone de e-mail para conversar diretamente.</p>
             </div>
             <button type="button" class="perfil-close" onclick="closeEditModal()" aria-label="Fechar edição de perfil">×</button>
         </div>
-        <input type="file" id="editFotoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden onchange="onFotoChange(this)">
 
-        <div class="perfil-foto-row">
+        <div class="edit-user-summary">
             <div class="perfil-avatar-preview" id="fotoPreviewWrap">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" id="fotoPreviewSvg">
                     <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
                 </svg>
                 <img id="fotoPreviewImg" src="" alt="Foto de perfil atual" style="display:none">
             </div>
-            <div class="perfil-foto-controls">
-                <span class="perfil-foto-title">Foto de perfil</span>
-                <button type="button" class="perfil-foto-btn" onclick="document.getElementById('editFotoInput').click()">Trocar foto</button>
-                <p class="perfil-help">JPG, PNG, WEBP ou GIF. Até 5 MB.</p>
+            <div class="edit-user-summary-meta">
+                <strong id="editHeaderNome">—</strong>
+                <span>Conta selecionada</span>
             </div>
         </div>
 
-        <div class="perfil-fields">
-            <div class="perfil-field-full">
-                <label for="editNome">Nome completo</label>
-                <input type="text" id="editNome" name="nome" maxlength="150" autocomplete="name" required placeholder="Seu nome completo">
+        <div class="edit-user-list">
+            <div class="edit-user-row">
+                <div class="edit-user-row-info">
+                    <span class="edit-user-row-label">Nome completo</span>
+                    <span class="edit-user-row-value" id="editNomeResumo">—</span>
+                </div>
+                <button type="button" class="edit-icon-btn" onclick="openEditFieldModal('nome')" title="Editar nome" aria-label="Editar nome">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                    </svg>
+                </button>
             </div>
-            <div>
-                <label for="editEmail">E-mail</label>
-                <input type="email" id="editEmail" name="email" maxlength="150" readonly aria-describedby="editGoogleHint" placeholder="Nenhum e-mail confirmado">
-                <p class="perfil-help" id="editGoogleHint" hidden>Preenchido pela sua conta Google.</p>
+
+            <div class="edit-user-row">
+                <div class="edit-user-row-info">
+                    <span class="edit-user-row-label">Matrícula</span>
+                    <span class="edit-user-row-value" id="editMatriculaResumo">Não informada</span>
+                </div>
+                <button type="button" class="edit-icon-btn" onclick="openEditFieldModal('matricula')" title="Editar matrícula" aria-label="Editar matrícula">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                    </svg>
+                </button>
             </div>
-            <div>
-                <label for="editMatricula">Matrícula</label>
-                <input type="text" id="editMatricula" name="matricula" maxlength="50" placeholder="Sua matrícula">
+
+            <div class="edit-user-row">
+                <div class="edit-user-row-info">
+                    <span class="edit-user-row-label">E-mail</span>
+                    <span class="edit-user-row-muted" id="editEmailHint">Clique no ícone para conversar diretamente</span>
+                </div>
+                <button type="button" class="edit-icon-btn edit-mail-btn" id="btnEditMailto" onclick="openEditMailto()" title="Conversar por e-mail" aria-label="Conversar por e-mail">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="4" width="20" height="16" rx="2"/>
+                        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                    </svg>
+                </button>
             </div>
         </div>
 
-        <div id="editNotice" class="perfil-notice" role="status"></div>
         <div class="perfil-modal-actions">
-            <button type="button" class="perfil-btn-cancel" onclick="closeEditModal()">Cancelar</button>
-            <button type="submit" class="perfil-btn-save" id="btnSave">Salvar alterações</button>
+            <button type="button" class="perfil-btn-cancel" onclick="closeEditModal()">Fechar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════ SUB-ABA: EDITAR NOME OU MATRÍCULA ══════════════════ -->
+<div class="perfil-overlay overlay-top" id="editFieldModal" onclick="if (event.target === this) closeEditFieldModal()">
+    <form class="perfil-modal perfil-modal-sm" id="editFieldForm" role="dialog" aria-modal="true" aria-labelledby="editFieldTitle" onsubmit="event.preventDefault(); saveEditField();">
+        <div class="perfil-modal-header">
+            <div>
+                <h2 id="editFieldTitle">Editar campo</h2>
+                <p id="editFieldSubtitle">Atualize a informação do usuário.</p>
+            </div>
+            <button type="button" class="perfil-close" onclick="closeEditFieldModal()" aria-label="Fechar edição">×</button>
+        </div>
+
+        <div>
+            <label for="editFieldInput" id="editFieldLabel">Valor</label>
+            <input type="text" id="editFieldInput" maxlength="150" autocomplete="off">
+        </div>
+
+        <div id="editFieldNotice" class="perfil-notice" role="status"></div>
+        <div class="perfil-modal-actions">
+            <button type="button" class="perfil-btn-cancel" onclick="closeEditFieldModal()">Voltar</button>
+            <button type="submit" class="perfil-btn-save" id="btnSaveField">Salvar</button>
         </div>
     </form>
 </div>
@@ -1952,9 +2120,11 @@ function sendNotice() {
     });
 }
 
-/* ── Modal de edição (sem campo Descrição) ─────────────────────────────── */
+/* ── Modal Editar Perfil do Usuário (aviso → resumo com lápis e e-mail → sub-aba) ── */
+const adminNomeContato = <?= json_encode(trim((string) ($_SESSION['auth_user']['nome'] ?? 'Administrador')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 let editUserId = null;
-const editFotoPendente = recorteFotoPerfil.rascunho(mostrarEditFotoPreview);
+let editUserData = { nome: '', email: '', matricula: '', foto: '' };
+let editFieldAtual = null;
 
 function mostrarEditFotoPreview(url) {
     const previewImg = document.getElementById('fotoPreviewImg');
@@ -1970,51 +2140,66 @@ function mostrarEditFotoPreview(url) {
     }
 }
 
+function atualizarResumoEdicaoUsuario() {
+    document.getElementById('editHeaderNome').textContent = editUserData.nome || '—';
+    document.getElementById('editNomeResumo').textContent = editUserData.nome || '—';
+    document.getElementById('editMatriculaResumo').textContent = editUserData.matricula !== '' ? editUserData.matricula : 'Não informada';
+
+    const temEmail = editUserData.email.trim() !== '';
+    const btnMail = document.getElementById('btnEditMailto');
+    const hintMail = document.getElementById('editEmailHint');
+    btnMail.disabled = !temEmail;
+    btnMail.title = temEmail ? 'Conversar por e-mail' : 'Usuário sem e-mail cadastrado';
+    hintMail.textContent = temEmail
+        ? 'Clique no ícone para conversar diretamente'
+        : 'Este usuário não possui e-mail cadastrado';
+
+    mostrarEditFotoPreview(editUserData.foto);
+}
+
 function openEditModal(triggerOrId, nomeArg, _loginArg, emailArg, _descricaoArg, fotoArg) {
     closeAllMenus();
-    let id, nome, email, matricula, foto, contaGoogle;
+    let id, nome, email, matricula, foto;
     if (triggerOrId && typeof triggerOrId === 'object' && triggerOrId.dataset) {
-        id          = Number(triggerOrId.dataset.userId);
-        nome        = triggerOrId.dataset.nome || '';
-        email       = triggerOrId.dataset.email || '';
-        matricula   = triggerOrId.dataset.matricula || '';
-        foto        = triggerOrId.dataset.foto || '';
-        contaGoogle = triggerOrId.dataset.google === '1';
+        id        = Number(triggerOrId.dataset.userId);
+        nome      = triggerOrId.dataset.nome || '';
+        email     = triggerOrId.dataset.email || '';
+        matricula = triggerOrId.dataset.matricula || '';
+        foto      = triggerOrId.dataset.foto || '';
     } else {
-        id          = Number(triggerOrId);
-        nome        = nomeArg || '';
-        email       = emailArg || '';
-        matricula   = '';
-        foto        = fotoArg || '';
-        contaGoogle = false;
+        id        = Number(triggerOrId);
+        nome      = nomeArg || '';
+        email     = emailArg || '';
+        matricula = '';
+        foto      = fotoArg || '';
     }
 
     editUserId = id;
-    editFotoPendente.limpar();
+    editUserData = {
+        nome: nome.trim(),
+        email: email.trim(),
+        matricula: matricula.trim(),
+        foto: foto,
+    };
 
-    document.getElementById('editForm').reset();
-    document.getElementById('editNome').value      = nome;
-    document.getElementById('editEmail').value     = email;
-    document.getElementById('editMatricula').value = matricula;
-    document.getElementById('editFotoInput').value = '';
+    document.getElementById('editAvisoModal').classList.add('open');
+    setTimeout(() => document.getElementById('btnEditAvisoOk').focus(), 50);
+}
 
-    const emailInput = document.getElementById('editEmail');
-    const googleHint = document.getElementById('editGoogleHint');
-    emailInput.readOnly = true;
-    emailInput.setAttribute('aria-describedby', 'editGoogleHint');
-    googleHint.hidden = false;
-    googleHint.textContent = contaGoogle ? 'Gerenciado pela conta Google.' : 'O usuário deve confirmar a troca de e-mail na própria conta.';
+function closeEditAvisoModal() {
+    document.getElementById('editAvisoModal').classList.remove('open');
+    editUserId = null;
+}
 
-    mostrarEditFotoPreview(foto);
-    document.getElementById('editNotice').className = 'perfil-notice';
-
+function confirmarAvisoEdicao() {
+    if (!editUserId) return;
+    document.getElementById('editAvisoModal').classList.remove('open');
+    atualizarResumoEdicaoUsuario();
     document.getElementById('editModal').classList.add('open');
-    setTimeout(() => document.getElementById('editNome').focus(), 50);
 }
 
 function closeEditModal() {
-    if (document.getElementById('btnSave').disabled || recorteFotoPerfil.aberto()) return;
-    editFotoPendente.limpar();
+    if (document.getElementById('editFieldModal').classList.contains('open')) return;
     document.getElementById('editModal').classList.remove('open');
     editUserId = null;
 }
@@ -2023,77 +2208,118 @@ function closeEditModalOnBackdrop(e) {
     if (e.target === document.getElementById('editModal')) closeEditModal();
 }
 
-async function onFotoChange(input) {
-    try {
-        const recorte = await recorteFotoPerfil.selecionar(input);
-        if (recorte) editFotoPendente.definir(recorte);
-    } catch (erro) {
-        const notice = document.getElementById('editNotice');
-        notice.className = 'perfil-notice erro';
-        notice.textContent = erro.message;
-    }
+function openEditMailto() {
+    const email = (editUserData.email || '').replace(/[\r\n\s]+/g, '');
+    if (!email) return;
+    const nomeAlvo = editUserData.nome || 'usuário';
+    const assunto = 'Contato da Administração — C.I.R.C.U.I.T.O.';
+    const corpo =
+        'Olá, ' + nomeAlvo + '!\r\n\r\n' +
+        'Estou entrando em contato pela administração do sistema C.I.R.C.U.I.T.O. (Laboratório de Hardware - IFFar) para falar sobre o seu cadastro na plataforma.\r\n\r\n' +
+        'Atenciosamente,\r\n' +
+        adminNomeContato + '\r\n' +
+        'Administração — C.I.R.C.U.I.T.O.';
+
+    window.location.href =
+        'mailto:' + email +
+        '?subject=' + encodeURIComponent(assunto) +
+        '&body=' + encodeURIComponent(corpo);
 }
 
-function saveEdit() {
-    if (!editUserId) return;
-    const btn    = document.getElementById('btnSave');
-    const notice = document.getElementById('editNotice');
+function openEditFieldModal(campo) {
+    if (!editUserId || (campo !== 'nome' && campo !== 'matricula')) return;
+    editFieldAtual = campo;
+
+    const tituloEl = document.getElementById('editFieldTitle');
+    const subEl    = document.getElementById('editFieldSubtitle');
+    const labelEl  = document.getElementById('editFieldLabel');
+    const inputEl  = document.getElementById('editFieldInput');
+    const noticeEl = document.getElementById('editFieldNotice');
+
+    noticeEl.className = 'perfil-notice';
+    noticeEl.textContent = '';
+
+    if (campo === 'nome') {
+        tituloEl.textContent = 'Editar nome';
+        subEl.textContent    = 'Altere o nome completo do usuário.';
+        labelEl.textContent  = 'Nome completo';
+        inputEl.value        = editUserData.nome;
+        inputEl.maxLength    = 150;
+        inputEl.required     = true;
+        inputEl.placeholder  = 'Informe o nome completo';
+    } else {
+        tituloEl.textContent = 'Editar matrícula';
+        subEl.textContent    = 'Altere ou limpe a matrícula de ' + (editUserData.nome || 'usuário') + '.';
+        labelEl.textContent  = 'Matrícula';
+        inputEl.value        = editUserData.matricula;
+        inputEl.maxLength    = 50;
+        inputEl.required     = false;
+        inputEl.placeholder  = 'Informe a matrícula (opcional)';
+    }
+
+    document.getElementById('editFieldModal').classList.add('open');
+    setTimeout(() => { inputEl.focus(); inputEl.select(); }, 50);
+}
+
+function closeEditFieldModal() {
+    if (document.getElementById('btnSaveField').disabled) return;
+    document.getElementById('editFieldModal').classList.remove('open');
+    editFieldAtual = null;
+}
+
+function saveEditField() {
+    if (!editUserId || !editFieldAtual) return;
+    const btn    = document.getElementById('btnSaveField');
+    const notice = document.getElementById('editFieldNotice');
+    const input  = document.getElementById('editFieldInput');
     if (btn.disabled) return;
-    if (!document.getElementById('editForm').reportValidity()) return;
+    if (!document.getElementById('editFieldForm').reportValidity()) return;
 
-    const nome      = document.getElementById('editNome').value.trim();
-    const email     = document.getElementById('editEmail').value.trim();
-    const matricula = document.getElementById('editMatricula').value.trim();
-    const fotoFile  = editFotoPendente.arquivo;
+    const valor = input.value.trim();
+    if (editFieldAtual === 'nome' && valor === '') {
+        notice.className = 'perfil-notice erro';
+        notice.textContent = 'Informe o nome completo do usuário.';
+        return;
+    }
 
-    btn.disabled      = true;
-    btn.textContent   = 'Salvando…';
-    notice.className  = 'perfil-notice';
+    btn.disabled = true;
+    btn.textContent = 'Salvando…';
+    notice.className = 'perfil-notice';
 
     const fd = new FormData();
-    fd.append('action',    'edit_user');
-    fd.append('id_user',   editUserId);
-    fd.append('nome',      nome);
-    fd.append('email',     email);
-    fd.append('matricula', matricula);
-    if (fotoFile) fd.append('foto', fotoFile);
+    fd.append('action', 'edit_user');
+    fd.append('id_user', editUserId);
+    fd.append(editFieldAtual, valor);
 
     fetch('', { method: 'POST', headers: { 'X-CSRF-Token': csrfAvisos, 'Accept': 'application/json' }, body: fd })
     .then(r => r.json())
     .then(data => {
         if (data.ok) {
             const perfil = data.perfil || {};
-            const novoNome = perfil.nome || nome;
-            const nomeEl = document.getElementById('nome-' + editUserId);
-            if (nomeEl) nomeEl.textContent = novoNome;
-
-            if (data.foto) {
-                const avatarWrap = document.getElementById('avatar-' + editUserId);
-                if (avatarWrap) {
-                    const imagem = document.createElement('img');
-                    imagem.src = data.foto;
-                    imagem.alt = 'Foto';
-                    avatarWrap.replaceChildren(imagem);
-                }
+            if (editFieldAtual === 'nome') {
+                editUserData.nome = (perfil.nome ?? valor).trim();
+                const nomeEl = document.getElementById('nome-' + editUserId);
+                if (nomeEl) nomeEl.textContent = editUserData.nome;
+            } else {
+                editUserData.matricula = String(perfil.matricula ?? valor).trim();
             }
 
             const btnEdit = document.getElementById('btn-edit-' + editUserId);
             if (btnEdit) {
-                btnEdit.dataset.nome      = novoNome;
-                btnEdit.dataset.email     = perfil.email ?? email;
-                btnEdit.dataset.matricula = perfil.matricula ?? matricula;
-                if (data.foto) btnEdit.dataset.foto = data.foto;
+                btnEdit.dataset.nome      = editUserData.nome;
+                btnEdit.dataset.matricula = editUserData.matricula;
             }
             const btnRole = document.getElementById('btn-role-' + editUserId);
             if (btnRole) {
-                btnRole.dataset.nome      = novoNome;
-                btnRole.dataset.email     = perfil.email ?? email;
-                btnRole.dataset.matricula = perfil.matricula ?? matricula;
+                btnRole.dataset.nome      = editUserData.nome;
+                btnRole.dataset.matricula = editUserData.matricula;
             }
 
+            atualizarResumoEdicaoUsuario();
+            const campoSalvo = editFieldAtual;
             btn.disabled = false;
-            closeEditModal();
-            showToast('Perfil atualizado com sucesso!', 'success');
+            closeEditFieldModal();
+            showToast(campoSalvo === 'nome' ? 'Nome atualizado com sucesso!' : 'Matrícula atualizada com sucesso!', 'success');
         } else {
             notice.className = 'perfil-notice erro';
             notice.textContent = data.erro || data.error || 'Erro ao salvar.';
@@ -2104,8 +2330,8 @@ function saveEdit() {
         notice.textContent = 'Falha de comunicação. Tente novamente.';
     })
     .finally(() => {
-        btn.disabled    = false;
-        btn.textContent = 'Salvar alterações';
+        btn.disabled = false;
+        btn.textContent = 'Salvar';
     });
 }
 
@@ -2206,11 +2432,16 @@ function saveRoleModal() {
 
 /* ── Fechar modais com Escape ────────────────────── */
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !recorteFotoPerfil.aberto()) {
-        if (document.getElementById('filterModal').classList.contains('open')) fecharFiltroAvisos();
-        if (document.getElementById('noticeModal').classList.contains('open')) closeNoticeModal();
-        if (document.getElementById('editModal').classList.contains('open'))   closeEditModal();
-        if (document.getElementById('roleModal').classList.contains('open'))   closeRoleModal();
+    if (e.key === 'Escape' && (!window.recorteFotoPerfil || !recorteFotoPerfil.aberto())) {
+        if (document.getElementById('editFieldModal').classList.contains('open')) {
+            closeEditFieldModal();
+            return;
+        }
+        if (document.getElementById('editAvisoModal').classList.contains('open')) closeEditAvisoModal();
+        if (document.getElementById('filterModal').classList.contains('open'))    fecharFiltroAvisos();
+        if (document.getElementById('noticeModal').classList.contains('open'))    closeNoticeModal();
+        if (document.getElementById('editModal').classList.contains('open'))      closeEditModal();
+        if (document.getElementById('roleModal').classList.contains('open'))      closeRoleModal();
     }
 });
 
