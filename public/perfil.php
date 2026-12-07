@@ -15,7 +15,7 @@ $perfilAtual = $_SESSION['auth_user']['perfil'];
 $ehEstudante = $perfilAtual === 'estudante';
 $ehAdmin = $perfilAtual === 'admin';
 $abaPedidos = ($_GET['aba'] ?? '') === 'vagas' ? 'vagas' : 'historico';
-$abaAdmin = ($_GET['aba'] ?? '') === 'historico' ? 'historico' : 'limite';
+$abaAdmin = ($_GET['aba'] ?? '') === 'limite' ? 'limite' : 'historico';
 $filtroHistoricoAdmin = (string) ($_GET['filtro'] ?? 'todos');
 if (!isset(AUDITORIA_ADMIN_FILTROS[$filtroHistoricoAdmin])) {
     $filtroHistoricoAdmin = 'todos';
@@ -491,7 +491,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         }
 
         .perfil-pedidos-tabs[data-aba="vagas"]::before,
-        .perfil-pedidos-tabs.perfil-admin-tabs[data-aba="historico"]::before { transform: translateX(100%); }
+        .perfil-pedidos-tabs.perfil-admin-tabs[data-aba="limite"]::before { transform: translateX(100%); }
         .perfil-admin-tabs { grid-template-columns: repeat(2, minmax(126px, 1fr)); }
         .perfil-pedidos-tabs a {
             padding: 7px 14px;
@@ -1162,47 +1162,9 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     <?php elseif ($ehAdmin): ?>
     <section id="adminPerfil" aria-label="Configurações e histórico do administrador">
         <div class="perfil-pedidos-nav">
-            <div class="perfil-pedidos-tabs perfil-admin-tabs" role="tablist" aria-label="Limite ativo e histórico da conta" data-aba="<?= htmlspecialchars($abaAdmin) ?>">
-                <a id="adminTabLimite" href="?aba=limite#adminPerfil" role="tab" aria-controls="adminPainelLimite" aria-selected="<?= $abaAdmin === 'limite' ? 'true' : 'false' ?>">Limite ativo</a>
+            <div class="perfil-pedidos-tabs perfil-admin-tabs" role="tablist" aria-label="Histórico e limite ativo da conta" data-aba="<?= htmlspecialchars($abaAdmin) ?>">
                 <a id="adminTabHistorico" href="?aba=historico<?= $filtroHistoricoAdmin !== 'todos' ? '&amp;filtro=' . urlencode($filtroHistoricoAdmin) : '' ?>#adminPerfil" role="tab" aria-controls="adminPainelHistorico" aria-selected="<?= $abaAdmin === 'historico' ? 'true' : 'false' ?>">Histórico</a>
-            </div>
-        </div>
-
-        <div id="adminPainelLimite" role="tabpanel" aria-labelledby="adminTabLimite" tabindex="0"<?= $abaAdmin !== 'limite' ? ' hidden' : '' ?>>
-            <h2 class="section-title">Limite ativo por estudante</h2>
-            <div class="admin-limite-card" id="configPedidos">
-                <?php if ($limitePedidos !== null): ?>
-                    <dl class="perfil-vagas-resumo">
-                        <div>
-                            <dt>Limite atual</dt>
-                            <dd><?= $limitePedidos ?> <?= $limitePedidos === 1 ? 'pedido ativo' : 'pedidos ativos' ?></dd>
-                        </div>
-                        <div>
-                            <dt>Aplicação</dt>
-                            <dd>Todos os estudantes</dd>
-                        </div>
-                    </dl>
-
-                    <?php if ($limiteSalvo): ?>
-                        <p class="admin-limite-status ok" role="status">Limite atualizado com sucesso.</p>
-                    <?php elseif ($erroLimitePedidos !== ''): ?>
-                        <p class="admin-limite-status erro" role="alert"><?= htmlspecialchars($erroLimitePedidos) ?></p>
-                    <?php endif; ?>
-
-                    <form class="admin-limite-form" method="post" action="./perfil.php?aba=limite#adminPerfil">
-                        <input type="hidden" name="acao" value="salvar-limite-pedidos">
-                        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrfLimitePedidos) ?>">
-                        <label for="inputLimiteAtivos">Pedidos ativos permitidos por estudante</label>
-                        <div class="admin-limite-form-row">
-                            <input id="inputLimiteAtivos" type="number" name="limite_ativos" min="1" max="2147483647" step="1" value="<?= $limitePedidos ?>" required>
-                            <button type="submit">Salvar limite</button>
-                        </div>
-                    </form>
-
-                    <p class="admin-limite-hint">Pedidos pendentes de aprovação e empréstimos em andamento ocupam vaga até a devolução registrada, cancelamento ou negação.</p>
-                <?php else: ?>
-                    <p class="admin-limite-hint">Não foi possível carregar a configuração do limite de pedidos agora.</p>
-                <?php endif; ?>
+                <a id="adminTabLimite" href="?aba=limite#adminPerfil" role="tab" aria-controls="adminPainelLimite" aria-selected="<?= $abaAdmin === 'limite' ? 'true' : 'false' ?>">Limite ativo</a>
             </div>
         </div>
 
@@ -1270,6 +1232,44 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 <?php endif; ?>
             <?php endif; ?>
         </div>
+
+        <div id="adminPainelLimite" role="tabpanel" aria-labelledby="adminTabLimite" tabindex="0"<?= $abaAdmin !== 'limite' ? ' hidden' : '' ?>>
+            <h2 class="section-title">Limite ativo por estudante</h2>
+            <div class="admin-limite-card" id="configPedidos">
+                <?php if ($limitePedidos !== null): ?>
+                    <dl class="perfil-vagas-resumo">
+                        <div>
+                            <dt>Limite atual</dt>
+                            <dd><?= $limitePedidos ?> <?= $limitePedidos === 1 ? 'pedido ativo' : 'pedidos ativos' ?></dd>
+                        </div>
+                        <div>
+                            <dt>Aplicação</dt>
+                            <dd>Todos os estudantes</dd>
+                        </div>
+                    </dl>
+
+                    <?php if ($limiteSalvo): ?>
+                        <p class="admin-limite-status ok" role="status">Limite atualizado com sucesso.</p>
+                    <?php elseif ($erroLimitePedidos !== ''): ?>
+                        <p class="admin-limite-status erro" role="alert"><?= htmlspecialchars($erroLimitePedidos) ?></p>
+                    <?php endif; ?>
+
+                    <form class="admin-limite-form" method="post" action="./perfil.php?aba=limite#adminPerfil">
+                        <input type="hidden" name="acao" value="salvar-limite-pedidos">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrfLimitePedidos) ?>">
+                        <label for="inputLimiteAtivos">Pedidos ativos permitidos por estudante</label>
+                        <div class="admin-limite-form-row">
+                            <input id="inputLimiteAtivos" type="number" name="limite_ativos" min="1" max="2147483647" step="1" value="<?= $limitePedidos ?>" required>
+                            <button type="submit">Salvar limite</button>
+                        </div>
+                    </form>
+
+                    <p class="admin-limite-hint">Pedidos pendentes de aprovação e empréstimos em andamento ocupam vaga até a devolução registrada, cancelamento ou negação.</p>
+                <?php else: ?>
+                    <p class="admin-limite-hint">Não foi possível carregar a configuração do limite de pedidos agora.</p>
+                <?php endif; ?>
+            </div>
+        </div>
     </section>
     <script>
         (() => {
@@ -1284,7 +1284,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                     atual.tabIndex = ativa ? 0 : -1;
                     document.getElementById(atual.getAttribute('aria-controls')).hidden = !ativa;
                 }
-                seletor.dataset.aba = new URL(aba.href).searchParams.get('aba') || 'limite';
+                seletor.dataset.aba = new URL(aba.href).searchParams.get('aba') || 'historico';
             }
 
             for (const [indice, aba] of abas.entries()) {
