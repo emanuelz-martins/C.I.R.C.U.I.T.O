@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS Componente (
     status_atual    VARCHAR(30)    NOT NULL DEFAULT 'disponivel',
     imagem_url      VARCHAR(255)       NULL,
     descricao       TEXT               NULL,
+    especificacoes  TEXT               NULL,
     PRIMARY KEY (id_comp),
     CONSTRAINT fk_comp_cat FOREIGN KEY (id_cat) REFERENCES Categoria (id_cat) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -565,6 +566,34 @@ DEALLOCATE PREPARE circuito_stmt;
 -- Alinha descrições longas dos itens com a estrutura utilizada no servidor.
 -- Amplia a capacidade do campo e preserva os valores existentes.
 ALTER TABLE Componente MODIFY COLUMN descricao TEXT NULL;
+
+-- Especificações técnicas (até 4 linhas) separadas da descrição completa (20261207)
+SET @circuito_precisa_especificacoes = NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Componente' AND COLUMN_NAME = 'especificacoes');
+SET @circuito_ddl = IF(
+    @circuito_precisa_especificacoes,
+    'ALTER TABLE Componente ADD COLUMN especificacoes TEXT NULL AFTER descricao',
+    'SELECT 1'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
+UPDATE Componente
+SET especificacoes = IF(
+        LOCATE('\n', TRIM(REPLACE(COALESCE(descricao, ''), '\r', ''))) > 0
+        AND CHAR_LENGTH(TRIM(SUBSTRING_INDEX(TRIM(REPLACE(COALESCE(descricao, ''), '\r', '')), '\n', 1))) <= 60,
+        TRIM(SUBSTRING_INDEX(TRIM(REPLACE(COALESCE(descricao, ''), '\r', '')), '\n', 1)),
+        ''
+    ),
+    descricao = IF(
+        LOCATE('\n', TRIM(REPLACE(COALESCE(descricao, ''), '\r', ''))) > 0
+        AND CHAR_LENGTH(TRIM(SUBSTRING_INDEX(TRIM(REPLACE(COALESCE(descricao, ''), '\r', '')), '\n', 1))) <= 60,
+        TRIM(SUBSTRING(
+            TRIM(REPLACE(COALESCE(descricao, ''), '\r', '')),
+            LOCATE('\n', TRIM(REPLACE(COALESCE(descricao, ''), '\r', ''))) + 1
+        )),
+        TRIM(REPLACE(COALESCE(descricao, ''), '\r', ''))
+    )
+WHERE @circuito_precisa_especificacoes = 1 AND especificacoes IS NULL;
 
 -- Estoque por unidade: colunas de manutenção e indisponibilidade (20261202)
 SET @circuito_ddl = IF(

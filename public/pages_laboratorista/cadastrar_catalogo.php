@@ -9,6 +9,7 @@ $urlPainelInicial = (($_SESSION['auth_user']['perfil'] ?? '') === 'admin' && ($_
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
 require_once '../../src/services/auditoria_admin.php';
+require_once '../../src/services/componente_descricao.php';
 
 // Invalida o rascunho após cadastrar, mantendo-o durante atualizações e erros.
 $_SESSION['catalogo_rascunho_versao'] ??= bin2hex(random_bytes(16));
@@ -47,16 +48,17 @@ $erros = [];
 $form  = [];   /* preserva valores do form em caso de erro */
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nome               = trim($_POST['nome']               ?? '');
-    $id_cat             = (int) ($_POST['id_cat']           ?? 0);
-    $descricao_curta    = trim($_POST['descricao_curta']    ?? '');
-    $descricao_completa = trim($_POST['descricao_completa'] ?? '');
-    $qtd_disponivel     = (int) ($_POST['qtd_disponivel']   ?? 0);
-    $qtd_max_user       = (int) ($_POST['qtd_max_user']     ?? 1);
-    $qtd_minima         = (int) ($_POST['qtd_minima']       ?? 0);
+    $nome                = trim($_POST['nome'] ?? '');
+    $id_cat              = (int) ($_POST['id_cat'] ?? 0);
+    $especificacoesLista = especificacoesParaLista($_POST['especificacoes'] ?? '');
+    $especificacoes      = implode("\n", $especificacoesLista);
+    $descricao_completa  = normalizarDescricaoCompleta($_POST['descricao_completa'] ?? '');
+    $qtd_disponivel      = (int) ($_POST['qtd_disponivel'] ?? 0);
+    $qtd_max_user        = (int) ($_POST['qtd_max_user'] ?? 1);
+    $qtd_minima          = (int) ($_POST['qtd_minima'] ?? 0);
 
     /* Preserva para repopular o form */
-    $form = compact('nome', 'id_cat', 'descricao_curta', 'descricao_completa', 'qtd_disponivel', 'qtd_max_user', 'qtd_minima');
+    $form = compact('nome', 'id_cat', 'especificacoes', 'descricao_completa', 'qtd_disponivel', 'qtd_max_user', 'qtd_minima');
 
     /* ── Validações ── */
     if ($nome === '')      $erros[] = 'Nome do item é obrigatório.';
@@ -64,11 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($qtd_disponivel < 0) $erros[] = 'Quantidade em estoque não pode ser negativa.';
     if ($qtd_max_user < 0) $erros[] = 'Quantidade máxima por usuário não pode ser negativa.';
     if ($qtd_minima   < 0) $erros[] = 'Quantidade mínima em estoque não pode ser negativa.';
-    if (mb_strlen($descricao_curta) > 500) {
-        $erros[] = 'Especificações Técnicas devem ter no máximo 500 caracteres.';
+    foreach (validarEspecificacoes($especificacoesLista) as $erroSpec) {
+        $erros[] = $erroSpec;
     }
-    if (mb_strlen($descricao_completa) > 500) {
-        $erros[] = 'Descrição completa deve ter no máximo 500 caracteres.';
+    if (mb_strlen($descricao_completa) > DESCRICAO_COMPLETA_MAX_CARACTERES) {
+        $erros[] = 'Descrição completa deve ter no máximo ' . DESCRICAO_COMPLETA_MAX_CARACTERES . ' caracteres.';
     }
 
     /* ── Upload de imagem ── */
@@ -118,19 +120,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     /* ── INSERT no BD ── */
     if (empty($erros)) {
-        /*
-         * O campo `descricao` da tabela Componente serve tanto como
-         * descrição curta (primeira linha) quanto como especificações
-         * completas (linhas seguintes), conforme lido por item.php.
-         * Formato: "[descricao_curta]\n[descricao_completa]"
-         */
-        $descricao_bd = $descricao_curta;
-        if ($descricao_completa !== '') {
-            $descricao_bd .= "\n" . str_replace("\r\n", "\n", $descricao_completa);
-        }
-
         try {
             $pdo = db();
+            garantirColunaEspecificacoes($pdo);
 
             $colsStmt = $pdo->prepare('
                 SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH
@@ -159,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (in_array($descDataType, ['varchar', 'char'], true)
                     && $descMaxLen !== null
-                    && mb_strlen($descricao_bd) > $descMaxLen) {
+                    && mb_strlen($descricao_completa) > $descMaxLen) {
                     try {
                         $pdo->exec('ALTER TABLE Componente MODIFY COLUMN descricao TEXT NULL');
                     } catch (Throwable) {
@@ -168,12 +160,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $fields = ['id_cat', 'nome', 'descricao', 'qtd_disponivel'];
-            $values = [':id_cat', ':nome', ':descricao', ':qtd_disponivel'];
+            $fields = ['id_cat', 'nome', 'descricao', 'especificacoes', 'qtd_disponivel'];
+            $values = [':id_cat', ':nome', ':descricao', ':especificacoes', ':qtd_disponivel'];
             $params = [
                 'id_cat' => $id_cat,
                 'nome' => $nome,
-                'descricao' => $descricao_bd,
+                'descricao' => $descricao_completa,
+                'especificacoes' => $especificacoes,
                 'qtd_disponivel' => $qtd_disponivel,
             ];
 
@@ -227,6 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $categorias = [];
 try {
     $pdo = db();
+    garantirColunaEspecificacoes($pdo);
     $categorias = $pdo->query('SELECT id_cat, nome FROM Categoria ORDER BY nome')->fetchAll();
 } catch (Throwable) { /* sem categorias */ }
 
@@ -234,6 +228,7 @@ $page_title = 'Cadastrar item';
 require_once '../includes/header.php';
 ?>
 
+<link rel="stylesheet" href="<?= htmlspecialchars($basePath . '/assets/css/especificacoes-editor.css?v=1', ENT_QUOTES, 'UTF-8') ?>">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -633,18 +628,17 @@ require_once '../includes/header.php';
             </select>
         </div>
 
-        <!-- Descrição curta -->
+        <!-- Especificações técnicas -->
         <div class="form-group">
-            <label class="form-label" for="inputDescCurta">Especificações Técnicas</label>
-            <input
-                type="text"
-                class="form-input"
-                id="inputDescCurta"
-                name="descricao_curta"
-                placeholder="Ex: Diodo emissor de luz para sinalização"
-                value="<?= htmlspecialchars($form['descricao_curta'] ?? '') ?>"
-                maxlength="500"
+            <label class="form-label">Especificações técnicas</label>
+            <div
+                class="spec-editor"
+                data-spec-editor
+                data-max-linhas="<?= ESPECIFICACOES_MAX_LINHAS ?>"
+                data-max-caracteres="<?= ESPECIFICACAO_MAX_CARACTERES ?>"
             >
+                <textarea id="inputEspecificacoes" name="especificacoes" hidden><?= htmlspecialchars($form['especificacoes'] ?? '') ?></textarea>
+            </div>
         </div>
 
         <!-- Quantidades -->
@@ -680,14 +674,17 @@ require_once '../includes/header.php';
 
         <!-- Descrição completa -->
         <div class="form-group">
-            <label class="form-label" for="inputDescCompleta">Descrição completa: Alertas / Observações</label>
+            <label class="form-label" for="inputDescCompleta">Descrição completa</label>
             <textarea
                 class="form-textarea"
                 id="inputDescCompleta"
                 name="descricao_completa"
-                placeholder="Descreva as especificações do item"
-                maxlength="500"
+                placeholder="Descreva o item de forma geral, para que serve e observações importantes..."
+                maxlength="<?= DESCRICAO_COMPLETA_MAX_CARACTERES ?>"
             ><?= htmlspecialchars($form['descricao_completa'] ?? '') ?></textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                <span class="spec-dica" id="descCompletaContador" style="font-variant-numeric:tabular-nums;"><?= mb_strlen((string) ($form['descricao_completa'] ?? '')) ?>/<?= DESCRICAO_COMPLETA_MAX_CARACTERES ?></span>
+            </div>
         </div>
 
         <!-- Botão de cadastro -->
@@ -721,8 +718,12 @@ require_once '../includes/header.php';
     'usuario' => (string) ($_SESSION['auth_user']['id'] ?? ''),
     'versao' => $_SESSION['catalogo_rascunho_versao'],
     'restaurarCampos' => $_SERVER['REQUEST_METHOD'] !== 'POST',
+    'maxSpecLinhas' => ESPECIFICACOES_MAX_LINHAS,
+    'maxSpecChars' => ESPECIFICACAO_MAX_CARACTERES,
+    'maxDescChars' => DESCRICAO_COMPLETA_MAX_CARACTERES,
 ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-<script src="<?= htmlspecialchars($basePath . '/assets/js/cadastro-item.js', ENT_QUOTES, 'UTF-8') ?>" defer></script>
+<script src="<?= htmlspecialchars($basePath . '/assets/js/especificacoes-editor.js?v=1', ENT_QUOTES, 'UTF-8') ?>" defer></script>
+<script src="<?= htmlspecialchars($basePath . '/assets/js/cadastro-item.js?v=2', ENT_QUOTES, 'UTF-8') ?>" defer></script>
 
 </body>
 </html>

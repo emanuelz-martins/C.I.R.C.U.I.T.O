@@ -6,6 +6,7 @@ require_once '../../src/config/database.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/carrinho.php';
 require_once '../../src/services/estoque.php';
+require_once '../../src/services/componente_descricao.php';
 
 $csrfCarrinho = $_SESSION['csrf_carrinho'] ??= bin2hex(random_bytes(32));
 if ($_SESSION['auth_user']['perfil'] === 'estudante') {
@@ -29,6 +30,7 @@ $alunoPreBloqueado = false;
 
 try {
     $pdo = db();
+    garantirColunaEspecificacoes($pdo);
     $idUsuario = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
     $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, $idUsuario);
     $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
@@ -38,6 +40,7 @@ try {
             c.id_comp,
             c.nome,
             c.descricao,
+            c.especificacoes,
             c.qtd_disponivel,
             c.qtd_max_user,
             c.nivel_minimo,
@@ -150,46 +153,72 @@ require_once '../includes/header.php';
         color: var(--icone-vazio);
     }
 
-    /* ── Descrição completa (abaixo da imagem) */
-    .descricao-completa h3 {
-        font-size: 1.1rem;
-        font-weight: 700;
-        color: var(--texto-principal);
-        margin-bottom: 14px;
+    /* ── Especificações técnicas + Descrição completa ── */
+    .item-detalhes {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--borda-padrao);
+        padding-top: 26px;
     }
 
-    .descricao-cols {
+    .item-detalhes-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 0 32px;
+        grid-template-columns: minmax(260px, 0.95fr) minmax(0, 1.35fr);
+        gap: 32px;
+        align-items: start;
     }
 
-    .descricao-bloco p {
-        font-size: 0.82rem;
+    .item-detalhes-grid.unico {
+        grid-template-columns: 1fr;
+    }
+
+    .detalhe-bloco h3 {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
         color: var(--texto-secundario);
-        margin-bottom: 6px;
-        font-weight: 600;
+        margin: 0 0 14px;
     }
 
-    .descricao-bloco ul {
+    .specs-aluno-lista {
         list-style: none;
         padding: 0;
         margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
     }
 
-    .descricao-bloco ul li {
-        font-size: 0.82rem;
-        color: var(--texto-medio);
-        padding: 2px 0 2px 12px;
-        position: relative;
-        line-height: 1.6;
+    .specs-aluno-lista li {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background-color: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+        font-size: 0.9rem;
+        color: var(--texto-principal);
+        line-height: 1.45;
+        word-break: break-word;
     }
 
-    .descricao-bloco ul li::before {
-        content: '·';
-        position: absolute;
-        left: 0;
+    .specs-aluno-seta {
         color: var(--texto-auxiliar);
+        font-weight: 700;
+        flex-shrink: 0;
+        user-select: none;
+    }
+
+    .descricao-geral-texto {
+        font-size: 0.95rem;
+        color: var(--texto-medio);
+        line-height: 1.7;
+        padding: 14px 18px;
+        border-radius: 12px;
+        background-color: var(--bg-subpainel);
+        border: 1px solid var(--borda-padrao);
+        word-break: break-word;
     }
 
     /* ── Bloco de informações (lado direito) ─ */
@@ -212,15 +241,7 @@ require_once '../includes/header.php';
         color: var(--texto-principal);
         line-height: 1.15;
         text-align: right;
-        margin-bottom: 10px;
-    }
-
-    .item-desc-curta {
-        font-size: 0.95rem;
-        color: var(--texto-secundario);
-        text-align: right;
-        margin-bottom: 20px;
-        line-height: 1.5;
+        margin-bottom: 18px;
     }
 
     .item-estoque {
@@ -341,10 +362,10 @@ require_once '../includes/header.php';
     @media (max-width: 900px) {
         .main { padding: 28px 20px 60px; }
         .item-card { grid-template-columns: 1fr; gap: 28px; }
-        .item-categoria, .item-nome, .item-desc-curta, .item-estoque { text-align: left; }
+        .item-categoria, .item-nome, .item-estoque { text-align: left; }
         .qty-row { justify-content: flex-start; }
         .page-title { font-size: 2rem; }
-        .descricao-cols { grid-template-columns: 1fr; gap: 16px; }
+        .item-detalhes-grid { grid-template-columns: 1fr; gap: 22px; }
     }
 </style>
 </head>
@@ -456,10 +477,16 @@ require_once '../includes/header.php';
     </div>
 
     <?php else: ?>
+    <?php
+        $especificacoesLista = array_slice(especificacoesParaLista($item['especificacoes'] ?? ''), 0, ESPECIFICACOES_MAX_LINHAS);
+        $descricaoCompleta = normalizarDescricaoCompleta($item['descricao'] ?? '');
+        $temSpecs = !empty($especificacoesLista);
+        $temDescCompleta = ($descricaoCompleta !== '');
+    ?>
     <!-- Card do item -->
     <div class="item-card">
 
-        <!-- Coluna esquerda: imagem + descrição completa -->
+        <!-- Coluna esquerda: imagem -->
         <div class="item-img-wrap">
 
             <?php if (!empty($item['imagem_url'])): ?>
@@ -481,47 +508,6 @@ require_once '../includes/header.php';
                 </div>
             <?php endif; ?>
 
-            <!-- Descrição completa (abaixo da imagem) -->
-            <?php if (!empty($item['descricao'])): ?>
-            <div class="descricao-completa">
-                <h3>Descrição completa</h3>
-                <div class="descricao-cols">
-                    <div class="descricao-bloco">
-                        <p>Especificações Técnicas</p>
-                        <ul>
-                            <?php
-                            /* Divide a descrição em linhas para exibir como lista.
-                               Quando o BD retornar texto estruturado (ex: "Cor: Vermelho\nDiâmetro: 5mm"),
-                               cada linha vira um item. Caso seja parágrafo único, exibe como item único. */
-                            $linhas = array_filter(
-                                array_map('trim', explode("\n", $item['descricao']))
-                            );
-                            /* As primeiras metade das linhas vão para especificações */
-                            $total   = count($linhas);
-                            $metade  = (int) ceil($total / 2);
-                            $specs   = array_slice($linhas, 0, $metade);
-                            $alertas = array_slice($linhas, $metade);
-
-                            foreach ($specs as $linha): ?>
-                                <li><?= htmlspecialchars($linha) ?></li>
-                            <?php endforeach; ?>
-                        </ul>
-                    </div>
-
-                    <?php if (!empty($alertas)): ?>
-                    <div class="descricao-bloco">
-                        <p>Alertas / Observações</p>
-                        <ul>
-                            <?php foreach ($alertas as $linha): ?>
-                                <li><?= htmlspecialchars($linha) ?></li>
-                            <?php endforeach; ?>
-                        </ul>
-                    </div>
-                    <?php endif; ?>
-                </div>
-            </div>
-            <?php endif; ?>
-
         </div>
 
         <!-- Coluna direita: informações e ação -->
@@ -529,11 +515,6 @@ require_once '../includes/header.php';
 
             <p class="item-categoria"><?= htmlspecialchars($item['categoria_nome']) ?></p>
             <h2 class="item-nome"><?= htmlspecialchars($item['nome']) ?></h2>
-
-            <?php if (!empty($item['descricao'])): ?>
-                <?php $primeira_linha = explode("\n", trim($item['descricao']))[0]; ?>
-                <p class="item-desc-curta"><?= htmlspecialchars($primeira_linha) ?></p>
-            <?php endif; ?>
 
             <?php
             $qtd_estoque = estoqueEmprestavel($item);
@@ -590,6 +571,33 @@ require_once '../includes/header.php';
             </button>
 
         </div>
+
+        <?php if ($temSpecs || $temDescCompleta): ?>
+        <section class="item-detalhes" aria-label="Especificações técnicas e descrição completa">
+            <div class="item-detalhes-grid<?= ($temSpecs && $temDescCompleta) ? '' : ' unico' ?>">
+                <?php if ($temSpecs): ?>
+                <div class="detalhe-bloco">
+                    <h3>Especificações técnicas</h3>
+                    <ul class="specs-aluno-lista">
+                        <?php foreach ($especificacoesLista as $linha): ?>
+                            <li>
+                                <span class="specs-aluno-seta" aria-hidden="true">→</span>
+                                <span><?= htmlspecialchars($linha) ?></span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endif; ?>
+
+                <?php if ($temDescCompleta): ?>
+                <div class="detalhe-bloco">
+                    <h3>Descrição completa</h3>
+                    <div class="descricao-geral-texto"><?= nl2br(htmlspecialchars($descricaoCompleta)) ?></div>
+                </div>
+                <?php endif; ?>
+            </div>
+        </section>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 
