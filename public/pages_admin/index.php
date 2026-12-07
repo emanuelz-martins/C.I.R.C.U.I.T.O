@@ -253,83 +253,6 @@ try {
         line-height: 1.3;
     }
 
-    /* ── Modal de escolha ─────────────────── */
-    .choice-overlay {
-        display: none;
-        position: fixed;
-        inset: 0;
-        background-color: var(--overlay-modal);
-        z-index: 200;
-        align-items: center;
-        justify-content: center;
-    }
-    .choice-overlay.open { display: flex; }
-
-    .choice-modal {
-        background-color: var(--bg-modal);
-        border: 1px solid var(--borda-padrao);
-        border-radius: 20px;
-        padding: 36px;
-        width: 100%;
-        max-width: 460px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-    }
-
-    .choice-title {
-        font-size: 1.4rem;
-        font-weight: 800;
-        color: var(--texto-principal);
-    }
-
-    .choice-subtitle {
-        font-size: 0.9rem;
-        color: var(--texto-secundario);
-        margin-top: -12px;
-    }
-
-    .choice-btns {
-        display: flex;
-        gap: 14px;
-    }
-
-    .choice-btn {
-        flex: 1;
-        padding: 20px 16px;
-        border-radius: 14px;
-        border: 1.5px solid var(--borda-padrao);
-        background-color: var(--bg-subpainel);
-        color: var(--texto-principal);
-        text-decoration: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 12px;
-        font-size: 1rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: border-color 0.15s, background-color 0.15s;
-        text-align: center;
-    }
-
-    .choice-btn:hover { background-color: var(--bg-modal); border-color: var(--borda-foco); }
-
-    .choice-btn svg { width: 36px; height: 36px; color: var(--texto-suave); }
-    .choice-btn:hover svg { color: var(--texto-principal); }
-
-    .choice-cancel {
-        background: none;
-        border: none;
-        color: var(--texto-auxiliar);
-        font-size: 0.85rem;
-        cursor: pointer;
-        align-self: center;
-        padding: 4px 8px;
-        transition: color 0.15s;
-    }
-    .choice-cancel:hover { color: var(--texto-suave); }
-
     /* ── Responsivo ───────────────────────── */
     @media (max-width: 1100px) {
         .funcionalidades-grid { grid-template-columns: repeat(3, 1fr); }
@@ -434,7 +357,7 @@ try {
     <div class="funcionalidades-grid">
 
         <!-- 1. Controlar dados -->
-        <button class="func-card" onclick="openDadosModal()">
+        <a href="./dados_pedido.php" class="func-card">
             <div class="func-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -445,7 +368,7 @@ try {
                 </svg>
             </div>
             <span class="func-label">Controlar<br>dados</span>
-        </button>
+        </a>
 
         <!-- 2. Relatórios omitidos pelo laboratorista -->
         <a href="./relatorios.php" class="func-card">
@@ -493,53 +416,6 @@ try {
     </div>
 </main>
 <?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
-
-
-<!-- ══════ MODAL: Controlar Dados ══════ -->
-<div class="choice-overlay" id="dadosModal" onclick="if(event.target===this)closeDadosModal()">
-    <div class="choice-modal" role="dialog" aria-modal="true">
-        <h2 class="choice-title">Controlar Dados</h2>
-        <p class="choice-subtitle">Escolha qual conjunto de dados deseja gerenciar:</p>
-
-        <div class="choice-btns" style="flex-direction:column;gap:10px;">
-            <a href="./dados_pedido.php" class="choice-btn" style="flex-direction:row;justify-content:flex-start;gap:16px;text-align:left;">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="18" rx="2"/>
-                    <line x1="16" y1="2" x2="16" y2="6"/>
-                    <line x1="8"  y1="2" x2="8"  y2="6"/>
-                    <line x1="3"  y1="10" x2="21" y2="10"/>
-                </svg>
-                Dados de Pedidos
-            </a>
-            <a href="./dados_itens.php" class="choice-btn" style="flex-direction:row;justify-content:flex-start;gap:16px;text-align:left;">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="2" y="7" width="20" height="14" rx="2"/>
-                    <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
-                </svg>
-                Dados de Itens
-            </a>
-            <a href="./dados_fotos.php" class="choice-btn" style="flex-direction:row;justify-content:flex-start;gap:16px;text-align:left;">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2"/>
-                    <circle cx="8.5" cy="8.5" r="1.5"/>
-                    <polyline points="21 15 16 10 5 21"/>
-                </svg>
-                Dados de Fotos
-            </a>
-        </div>
-
-        <button class="choice-cancel" onclick="closeDadosModal()">Cancelar</button>
-    </div>
-</div>
-
-<script>
-    function openDadosModal()  { document.getElementById('dadosModal').classList.add('open'); }
-    function closeDadosModal() { document.getElementById('dadosModal').classList.remove('open'); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDadosModal(); } });
-</script>
 
 </body>
 </html>
