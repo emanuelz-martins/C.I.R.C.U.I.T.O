@@ -2,6 +2,10 @@
 require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
+$urlPainelInicial = (($_SESSION['auth_user']['perfil'] ?? '') === 'admin' && ($_SESSION['admin_visualizacao'] ?? '') !== 'laboratorista')
+    ? '../pages_admin/index.php'
+    : './index.php';
+
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
 require_once '../../src/services/auditoria_admin.php';
@@ -490,7 +494,7 @@ require_once '../includes/header.php';
 <!-- ══════════════════ NAVBAR ══════════════════ -->
 <nav class="navbar">
 
-    <a href="./index.php" class="nav-logo">C.I.R.C.U.I.T.O.</a>
+    <a href="<?= htmlspecialchars($urlPainelInicial, ENT_QUOTES, 'UTF-8') ?>" class="nav-logo">C.I.R.C.U.I.T.O.</a>
 
     <div class="nav-actions">
         <div class="nav-user" id="navUser">
