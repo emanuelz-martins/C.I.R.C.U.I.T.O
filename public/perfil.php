@@ -667,21 +667,9 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         .admin-nav-barra {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            padding: 12px 16px;
-            margin-bottom: 14px;
-            border-radius: 12px;
-            background: var(--bg-subpainel);
-            border: 1px solid var(--borda-padrao);
-            color: var(--texto-secundario);
-            font-size: .84rem;
+            justify-content: flex-end;
+            margin-bottom: 12px;
             animation: adminPainelEntrar 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-        .admin-nav-barra span {
-            flex: 1;
-            min-width: 200px;
         }
         .admin-nav-barra button {
             padding: 7px 14px;
@@ -1504,22 +1492,17 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             function renderizarLista(itens, opcoes) {
                 const frag = document.createDocumentFragment();
 
-                if (opcoes && opcoes.barraNavegador) {
+                if (opcoes && opcoes.barraNavegador && itens.length > 0) {
                     const bar = document.createElement('div');
                     bar.className = 'admin-nav-barra';
-                    const txt = document.createElement('span');
-                    txt.textContent = 'Salvo apenas neste navegador (troca de tema, modo de visualização e consultas de lista). Não é enviado ao banco de dados.';
-                    bar.appendChild(txt);
-                    if (itens.length > 0) {
-                        const btnLimpar = document.createElement('button');
-                        btnLimpar.type = 'button';
-                        btnLimpar.textContent = 'Limpar navegador';
-                        btnLimpar.addEventListener('click', () => {
-                            window.circuitoHistoricoNavegador?.limpar();
-                            showToast('Histórico do navegador limpo.', 'ok');
-                        });
-                        bar.appendChild(btnLimpar);
-                    }
+                    const btnLimpar = document.createElement('button');
+                    btnLimpar.type = 'button';
+                    btnLimpar.textContent = 'Limpar navegador';
+                    btnLimpar.addEventListener('click', () => {
+                        window.circuitoHistoricoNavegador?.limpar();
+                        showToast('Histórico do navegador limpo.', 'ok');
+                    });
+                    bar.appendChild(btnLimpar);
                     frag.appendChild(bar);
                 }
 
@@ -1569,7 +1552,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 atualizarTotal(itens.length);
                 renderizarLista(itens, {
                     barraNavegador: true,
-                    vazioTexto: 'Nenhuma ação de navegador registrada ainda. Trocas de tema, modos de visualização e consultas de lista aparecerão aqui.',
+                    vazioTexto: 'Nenhuma ação registrada no navegador ainda.',
                 });
             }
 

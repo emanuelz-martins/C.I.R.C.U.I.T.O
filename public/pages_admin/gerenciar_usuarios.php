@@ -35,18 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 exit;
             }
             try {
-                $fixar = $_POST['fixado'] === '1';
-                $fixados = definirUsuarioFixadoAvisos($pdo, (int) ($authUser['id'] ?? 0), $id_user, $fixar);
-                $stmtAlvoPin = $pdo->prepare('SELECT nome FROM Usuario WHERE id_user = ? LIMIT 1');
-                $stmtAlvoPin->execute([$id_user]);
-                $nomeAlvoPin = (string) ($stmtAlvoPin->fetchColumn() ?: '');
-                registrarAuditoriaAdmin(
-                    $pdo,
-                    (int) ($authUser['id'] ?? 0),
-                    $fixar ? 'fixar_usuario' : 'desafixar_usuario',
-                    'Aviso_Usuario_Fixado',
-                    ['id_usuario' => $id_user, 'nome_usuario' => $nomeAlvoPin]
-                );
+                $fixados = definirUsuarioFixadoAvisos($pdo, (int) ($authUser['id'] ?? 0), $id_user, $_POST['fixado'] === '1');
                 echo json_encode(['ok' => true, 'fixados' => $fixados]);
             } catch (LengthException | InvalidArgumentException $e) {
                 http_response_code(422);
@@ -1869,6 +1858,13 @@ async function alternarFixacao(id) {
         const dados = await resposta.json();
         if (!dados.ok) { showToast(dados.error || 'Não foi possível salvar a fixação.', 'error'); return; }
         usuariosFixados = dados.fixados.map(Number);
+        const nomeFixado = document.getElementById('nome-' + id)?.textContent?.trim() || '';
+        window.circuitoHistoricoNavegador?.registrar({
+            titulo: fixar ? 'Fixou usuário na lista' : 'Desafixou usuário da lista',
+            descricao: nomeFixado,
+            categoria: 'Usuários',
+            tom: 'neutro',
+        });
         showToast(fixar ? 'Usuário fixado.' : 'Usuário desafixado.', 'success');
     } catch (_) {
         showToast('Falha de comunicação.', 'error');
