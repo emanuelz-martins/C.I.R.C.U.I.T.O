@@ -2,6 +2,10 @@
 require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
+$urlPainelInicial = (($_SESSION['auth_user']['perfil'] ?? '') === 'admin' && ($_SESSION['admin_visualizacao'] ?? '') !== 'laboratorista')
+    ? '../pages_admin/index.php'
+    : './index.php';
+
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
 require_once '../../src/services/auditoria_admin.php';
@@ -1388,7 +1392,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 <!-- ══════════════════ NAVBAR ══════════════════ -->
 <nav class="navbar">
 
-    <a href="./index.php" class="nav-logo">C.I.R.C.U.I.T.O.</a>
+    <a href="<?= htmlspecialchars($urlPainelInicial, ENT_QUOTES, 'UTF-8') ?>" class="nav-logo">C.I.R.C.U.I.T.O.</a>
 
     <div class="nav-actions">
         <div class="nav-user" id="navUser">
@@ -1645,7 +1649,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     <!-- Cabeçalho -->
     <div class="page-header">
         <h1 class="page-title">Gerenciar itens</h1>
-        <a href="./index.php" class="btn-back" aria-label="Voltar">
+        <a href="<?= htmlspecialchars($urlPainelInicial, ENT_QUOTES, 'UTF-8') ?>" class="btn-back" aria-label="Voltar">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="15 18 9 12 15 6"/>
