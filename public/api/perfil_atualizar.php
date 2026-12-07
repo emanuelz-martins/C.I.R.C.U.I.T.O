@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/auth_check.php';
 checkAccess(['estudante', 'laboratorista', 'admin']);
 require_once __DIR__ . '/../includes/perfil_pessoal.php';
 require_once __DIR__ . '/../../src/services/foto_perfil.php';
+require_once __DIR__ . '/../../src/services/auditoria_admin.php';
 
 header('Content-Type: application/json');
 
@@ -87,6 +88,21 @@ try {
     $dadosStmt->execute([$id_usuario]);
     $perfilSalvo = $dadosStmt->fetch(PDO::FETCH_ASSOC);
     $_SESSION['auth_user']['nome'] = $perfilSalvo['nome'];
+
+    $camposAuditados = [];
+    if (array_key_exists('nome', $_POST)) {
+        $camposAuditados[] = 'nome';
+    }
+    if (array_key_exists('matricula', $_POST)) {
+        $camposAuditados[] = 'matrícula';
+    }
+    if (array_key_exists('turma', $_POST) && in_array('turma', $cols, true)) {
+        $camposAuditados[] = 'turma';
+    }
+    if ($nova_foto) {
+        $camposAuditados[] = 'foto';
+    }
+    registrarAuditoriaSeAdmin($pdo, 'perfil_atualizado', 'Usuario', ['campos' => $camposAuditados]);
 
     echo json_encode(['ok' => true, 'foto' => $nova_foto, 'perfil' => $perfilSalvo]);
 

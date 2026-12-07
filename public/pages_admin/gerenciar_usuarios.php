@@ -7,6 +7,7 @@ require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/avisos_fixados.php';
 require_once '../../src/services/foto_perfil.php';
 require_once '../../src/services/usuarios.php';
+require_once '../../src/services/auditoria_admin.php';
 $_SESSION['csrf_avisos'] ??= bin2hex(random_bytes(32));
 
 /* ── Ações AJAX ─────────────────────────────────────────────── */
@@ -34,7 +35,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 exit;
             }
             try {
-                $fixados = definirUsuarioFixadoAvisos($pdo, (int) ($authUser['id'] ?? 0), $id_user, $_POST['fixado'] === '1');
+                $fixar = $_POST['fixado'] === '1';
+                $fixados = definirUsuarioFixadoAvisos($pdo, (int) ($authUser['id'] ?? 0), $id_user, $fixar);
+                $stmtAlvoPin = $pdo->prepare('SELECT nome FROM Usuario WHERE id_user = ? LIMIT 1');
+                $stmtAlvoPin->execute([$id_user]);
+                $nomeAlvoPin = (string) ($stmtAlvoPin->fetchColumn() ?: '');
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($authUser['id'] ?? 0),
+                    $fixar ? 'fixar_usuario' : 'desafixar_usuario',
+                    'Aviso_Usuario_Fixado',
+                    ['id_usuario' => $id_user, 'nome_usuario' => $nomeAlvoPin]
+                );
                 echo json_encode(['ok' => true, 'fixados' => $fixados]);
             } catch (LengthException | InvalidArgumentException $e) {
                 http_response_code(422);
@@ -100,6 +112,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $pdo->prepare('UPDATE Usuario SET bloqueado = 0 WHERE id_user = :id')
                     ->execute(['id' => $id_user]);
 
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($authUser['id'] ?? 0),
+                    'desbanir_usuario',
+                    'Usuario',
+                    ['id_usuario' => $id_user, 'nome_usuario' => $nomeAluno]
+                );
+
                 $mensagemNotif = sprintf(
                     'Prezado, %s. Seu banimento foi removido pelo %s: %s.',
                     $nomeAluno,
@@ -141,6 +161,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $pdo->prepare('UPDATE Usuario SET bloqueado = 1 WHERE id_user = :id')
                 ->execute(['id' => $id_user]);
 
+            registrarAuditoriaAdmin(
+                $pdo,
+                (int) ($authUser['id'] ?? 0),
+                'banir_usuario',
+                'Usuario',
+                ['id_usuario' => $id_user, 'nome_usuario' => $nomeAluno]
+            );
+
             $statusAuto = aluno_pre_bloqueio_status($pdo, $id_user);
             echo json_encode([
                 'ok' => true,
@@ -177,6 +205,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $pdo->prepare('UPDATE Usuario SET pre_bloqueado_manual = 0, pre_bloqueio_motivo = NULL, pre_bloqueado_por_nome = NULL, pre_bloqueado_por_tipo = NULL, pre_bloqueado_em = NULL WHERE id_user = :id')
                     ->execute(['id' => $id_user]);
 
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($authUser['id'] ?? 0),
+                    'desbloquear_usuario',
+                    'Usuario',
+                    ['id_usuario' => $id_user, 'nome_usuario' => $nomeAluno]
+                );
+
                 $statusAuto = aluno_pre_bloqueio_status($pdo, $id_user);
                 echo json_encode([
                     'ok' => true,
@@ -197,6 +233,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     'ator_tipo' => $atorPerfil,
                     'id' => $id_user,
                 ]);
+
+            registrarAuditoriaAdmin(
+                $pdo,
+                (int) ($authUser['id'] ?? 0),
+                'bloquear_usuario',
+                'Usuario',
+                ['id_usuario' => $id_user, 'nome_usuario' => $nomeAluno, 'motivo' => $motivo]
+            );
 
             $mensagemNotif = sprintf(
                 'Prezado, %s. Você foi bloqueado pelo %s: %s.',
@@ -261,6 +305,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo) VALUES (:u, :t, :m, :tp)')
                     ->execute(['u' => $id_user, 't' => $titulo, 'm' => $mensagemFormatada, 'tp' => 'aviso']);
             }
+
+            $stmtDestAviso = $pdo->prepare('SELECT nome FROM Usuario WHERE id_user = ? LIMIT 1');
+            $stmtDestAviso->execute([$id_user]);
+            $nomeDestAviso = (string) ($stmtDestAviso->fetchColumn() ?: '');
+            registrarAuditoriaAdmin(
+                $pdo,
+                (int) ($authUser['id'] ?? 0),
+                'enviar_aviso',
+                'Notificacao',
+                ['id_usuario' => $id_user, 'nome_usuario' => $nomeDestAviso, 'titulo' => $titulo, 'humor' => $humor]
+            );
 
             echo json_encode(['ok' => true]);
             exit;
@@ -370,6 +425,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $dadosStmt = $pdo->prepare('SELECT nome, email, matricula FROM Usuario WHERE id_user = ?');
             $dadosStmt->execute([$id_user]);
             $perfilSalvo = $dadosStmt->fetch(PDO::FETCH_ASSOC);
+
+            $camposAuditados = [];
+            if (array_key_exists('nome', $_POST)) {
+                $camposAuditados[] = 'nome';
+            }
+            if (array_key_exists('matricula', $_POST) && in_array('matricula', $userCols, true)) {
+                $camposAuditados[] = 'matrícula';
+            }
+            if (array_key_exists('turma', $_POST) && in_array('turma', $userCols, true)) {
+                $camposAuditados[] = 'turma';
+            }
+            if ($novaFoto !== null) {
+                $camposAuditados[] = 'foto';
+            }
+            registrarAuditoriaAdmin(
+                $pdo,
+                (int) ($authUser['id'] ?? 0),
+                'editar_usuario',
+                'Usuario',
+                [
+                    'id_usuario' => $id_user,
+                    'nome_usuario' => (string) ($perfilSalvo['nome'] ?? ''),
+                    'campos' => $camposAuditados,
+                ]
+            );
 
             if ($id_user === (int) ($_SESSION['auth_user']['id'] ?? 0)) {
                 if ($novaFoto !== null) {

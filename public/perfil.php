@@ -7,16 +7,73 @@ $csrfPerfil = tokenPerfilPessoal();
 require_once __DIR__ . '/../src/config/database.php';
 require_once __DIR__ . '/../src/services/pedidos_historico.php';
 require_once __DIR__ . '/../src/services/pedidos_limites.php';
+require_once __DIR__ . '/../src/services/auditoria_admin.php';
 require_once __DIR__ . '/includes/pre_bloqueio_aluno.php';
-
-$page_title = 'Perfil';
-require_once __DIR__ . '/includes/header.php';
 
 /* ── Dados do usuário: carregados da sessão ── */
 $perfilAtual = $_SESSION['auth_user']['perfil'];
 $ehEstudante = $perfilAtual === 'estudante';
+$ehAdmin = $perfilAtual === 'admin';
 $abaPedidos = ($_GET['aba'] ?? '') === 'vagas' ? 'vagas' : 'historico';
+$abaAdmin = ($_GET['aba'] ?? '') === 'historico' ? 'historico' : 'limite';
+$filtroHistoricoAdmin = (string) ($_GET['filtro'] ?? 'todos');
+if (!isset(AUDITORIA_ADMIN_FILTROS[$filtroHistoricoAdmin])) {
+    $filtroHistoricoAdmin = 'todos';
+}
+$paginaHistoricoAdmin = filter_var(
+    $_GET['pagina'] ?? null,
+    FILTER_VALIDATE_INT,
+    ['options' => ['min_range' => 1, 'max_range' => 100000]]
+) ?: 1;
 $vagasPerfil = null;
+$csrfLimitePedidos = $ehAdmin ? ($_SESSION['csrf_limite_pedidos'] ??= bin2hex(random_bytes(32))) : '';
+$limitePedidos = null;
+$erroLimitePedidos = '';
+$limiteSalvo = $ehAdmin && ($_GET['limite_pedidos'] ?? '') === 'salvo';
+$historicoAdmin = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar-limite-pedidos') {
+    if (!$ehAdmin) {
+        negarAcesso(403, 'Somente administradores podem alterar o limite de pedidos.');
+    }
+    if (!is_string($_POST['csrf'] ?? null) || !hash_equals($csrfLimitePedidos, $_POST['csrf'])) {
+        negarAcesso(403, 'Atualize a página para alterar o limite de pedidos.');
+    }
+    $novoLimite = filter_var(
+        $_POST['limite_ativos'] ?? null,
+        FILTER_VALIDATE_INT,
+        ['options' => ['min_range' => 1, 'max_range' => 2147483647]]
+    );
+    if ($novoLimite === false) {
+        $erroLimitePedidos = 'Informe um número inteiro maior que zero.';
+        $abaAdmin = 'limite';
+    } else {
+        try {
+            $pdoLimite = db();
+            $limiteAnterior = pedidoLimiteAtivos($pdoLimite);
+            $pdoLimite->prepare(
+                'INSERT INTO Configuracao_Pedidos (id_configuracao, limite_ativos) VALUES (1, ?)
+                 ON DUPLICATE KEY UPDATE limite_ativos = VALUES(limite_ativos)'
+            )->execute([$novoLimite]);
+            registrarAuditoriaAdmin(
+                $pdoLimite,
+                (int) ($_SESSION['auth_user']['id'] ?? 0),
+                'alterar_limite_pedidos',
+                'Configuracao_Pedidos',
+                ['limite_anterior' => $limiteAnterior, 'limite_novo' => $novoLimite]
+            );
+            header('Location: ./perfil.php?aba=limite&limite_pedidos=salvo#adminPerfil', true, 303);
+            exit;
+        } catch (Throwable $erro) {
+            error_log('Limite de pedidos: ' . $erro::class . ' (' . $erro->getCode() . ')');
+            $erroLimitePedidos = 'Não foi possível salvar o limite agora.';
+            $abaAdmin = 'limite';
+        }
+    }
+}
+
+$page_title = 'Perfil';
+require_once __DIR__ . '/includes/header.php';
 $usuario_role = match ($perfilAtual) {
     'admin' => 'Administrador',
     'laboratorista' => 'Laboratorista',
@@ -150,6 +207,22 @@ try {
                         'em_atraso' => $emAtraso,
                     ];
                 }
+            }
+        } elseif ($ehAdmin) {
+            try {
+                $limitePedidos = pedidoLimiteAtivos($pdo);
+            } catch (Throwable $erro) {
+                error_log('Limite de pedidos (perfil): ' . $erro::class . ' (' . $erro->getCode() . ')');
+            }
+            try {
+                $historicoAdmin = listarHistoricoAdmin(
+                    $pdo,
+                    (int) $id_usuario,
+                    $filtroHistoricoAdmin,
+                    $paginaHistoricoAdmin
+                );
+            } catch (Throwable $erro) {
+                error_log('Histórico admin (perfil): ' . $erro::class . ' (' . $erro->getCode() . ')');
             }
         }
     }
@@ -417,7 +490,9 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             transition: transform 180ms ease;
         }
 
-        .perfil-pedidos-tabs[data-aba="vagas"]::before { transform: translateX(100%); }
+        .perfil-pedidos-tabs[data-aba="vagas"]::before,
+        .perfil-pedidos-tabs.perfil-admin-tabs[data-aba="historico"]::before { transform: translateX(100%); }
+        .perfil-admin-tabs { grid-template-columns: repeat(2, minmax(126px, 1fr)); }
         .perfil-pedidos-tabs a {
             padding: 7px 14px;
             text-align: center;
@@ -426,11 +501,221 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             color: var(--texto-secundario);
             font-size: .86rem;
             font-weight: 650;
+            white-space: nowrap;
         }
 
         .perfil-pedidos-tabs a[aria-selected="true"] { color: var(--texto-acao-primaria); }
-        .perfil-pedidos-tabs a:focus-visible, .perfil-vagas a:focus-visible { outline: 2px solid var(--texto-info-icone); outline-offset: 2px; }
-        #pedidosPerfil [hidden] { display: none; }
+        .perfil-pedidos-tabs a:focus-visible,
+        .perfil-vagas a:focus-visible,
+        .admin-historico-filtros a:focus-visible,
+        .admin-historico-paginacao a:focus-visible { outline: 2px solid var(--texto-info-icone); outline-offset: 2px; }
+        #pedidosPerfil [hidden],
+        #adminPerfil [hidden] { display: none; }
+
+        /* ── Painel do administrador no perfil ─── */
+        .admin-limite-card {
+            display: grid;
+            gap: 18px;
+            padding: clamp(18px, 3vw, 26px);
+            border: 1px solid var(--borda-padrao);
+            border-radius: 16px;
+            background: var(--bg-superficie);
+        }
+        .admin-limite-form {
+            display: grid;
+            gap: 8px;
+        }
+        .admin-limite-form label {
+            color: var(--texto-secundario);
+            font-size: .88rem;
+            font-weight: 600;
+        }
+        .admin-limite-form-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .admin-limite-form input {
+            width: 140px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1.5px solid var(--borda-campo);
+            background: var(--bg-campo-interno);
+            color: var(--texto-principal);
+            font: 600 1rem/1.3 'Segoe UI', Arial, sans-serif;
+            outline: none;
+            transition: border-color .15s;
+        }
+        .admin-limite-form input:focus { border-color: var(--borda-foco); }
+        .admin-limite-form button {
+            padding: 11px 20px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            background: var(--bg-acao-primaria);
+            color: var(--texto-acao-primaria);
+            font: 650 .9rem/1.2 'Segoe UI', Arial, sans-serif;
+            cursor: pointer;
+            transition: background-color .15s;
+        }
+        .admin-limite-form button:hover { background: var(--bg-acao-primaria-hover); }
+        .admin-limite-status {
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: .88rem;
+            font-weight: 600;
+            margin: 0;
+        }
+        .admin-limite-status.ok {
+            background: var(--bg-sucesso-sutil);
+            border: 1px solid var(--borda-sucesso);
+            color: var(--cor-sucesso);
+        }
+        .admin-limite-status.erro {
+            background: var(--bg-erro-sutil);
+            border: 1px solid var(--borda-erro);
+            color: var(--cor-erro-claro);
+        }
+        .admin-limite-hint {
+            margin: 0;
+            color: var(--texto-secundario);
+            font-size: .86rem;
+            line-height: 1.5;
+        }
+
+        .admin-historico-topo {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .admin-historico-topo .section-title { margin-bottom: 0; }
+        .admin-historico-total {
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: var(--bg-controle);
+            border: 1px solid var(--borda-controle);
+            color: var(--texto-secundario);
+            font-size: .8rem;
+            font-weight: 650;
+        }
+        .admin-historico-filtros {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+        .admin-historico-filtros a {
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: var(--bg-controle);
+            border: 1px solid var(--borda-controle);
+            color: var(--texto-secundario);
+            font-size: .82rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: background-color .15s, color .15s, border-color .15s;
+        }
+        .admin-historico-filtros a:hover {
+            background: var(--bg-controle-hover);
+            color: var(--texto-principal);
+        }
+        .admin-historico-filtros a.ativo {
+            background: var(--bg-acao-primaria);
+            border-color: var(--bg-acao-primaria);
+            color: var(--texto-acao-primaria);
+        }
+        .admin-log-card {
+            background-color: var(--bg-superficie);
+            border: 1px solid var(--borda-padrao);
+            border-radius: 16px;
+            padding: 18px 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .admin-log-info {
+            flex: 1;
+            min-width: 0;
+            display: grid;
+            gap: 4px;
+        }
+        .admin-log-titulo {
+            font-size: .98rem;
+            font-weight: 700;
+            color: var(--texto-principal);
+            overflow-wrap: anywhere;
+        }
+        .admin-log-desc {
+            font-size: .88rem;
+            color: var(--texto-secundario);
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+        .admin-log-badge {
+            padding: 6px 13px;
+            border-radius: 999px;
+            font-size: .76rem;
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+            border: 1px solid transparent;
+        }
+        .admin-log-badge.tom-info {
+            background: var(--bg-info-badge);
+            color: var(--texto-info);
+            border-color: var(--borda-info);
+        }
+        .admin-log-badge.tom-sucesso {
+            background: var(--bg-sucesso-badge);
+            color: var(--texto-sucesso);
+            border-color: var(--borda-sucesso);
+        }
+        .admin-log-badge.tom-alerta {
+            background: var(--bg-alerta-badge);
+            color: var(--texto-alerta);
+            border-color: var(--borda-alerta);
+        }
+        .admin-log-badge.tom-erro {
+            background: var(--bg-erro-badge);
+            color: var(--texto-erro);
+            border-color: var(--borda-erro);
+        }
+        .admin-log-badge.tom-neutro {
+            background: var(--bg-controle);
+            color: var(--texto-secundario);
+            border-color: var(--borda-controle);
+        }
+        .admin-historico-paginacao {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 18px;
+        }
+        .admin-historico-paginacao a {
+            padding: 8px 14px;
+            border-radius: 10px;
+            background: var(--bg-controle);
+            border: 1px solid var(--borda-controle);
+            color: var(--texto-principal);
+            font-size: .84rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: background-color .15s;
+        }
+        .admin-historico-paginacao a:hover { background: var(--bg-controle-hover); }
+        .admin-historico-paginacao span {
+            color: var(--texto-secundario);
+            font-size: .84rem;
+            font-weight: 600;
+        }
+        @media (max-width: 640px) {
+            .admin-log-card { flex-direction: column; align-items: flex-start; gap: 10px; }
+        }
 
         .perfil-vagas {
             display: grid;
@@ -871,6 +1156,154 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             }
 
             selecionar(abas.find(aba => aba.getAttribute('aria-selected') === 'true'));
+        })();
+    </script>
+
+    <?php elseif ($ehAdmin): ?>
+    <section id="adminPerfil" aria-label="Configurações e histórico do administrador">
+        <div class="perfil-pedidos-nav">
+            <div class="perfil-pedidos-tabs perfil-admin-tabs" role="tablist" aria-label="Limite ativo e histórico da conta" data-aba="<?= htmlspecialchars($abaAdmin) ?>">
+                <a id="adminTabLimite" href="?aba=limite#adminPerfil" role="tab" aria-controls="adminPainelLimite" aria-selected="<?= $abaAdmin === 'limite' ? 'true' : 'false' ?>">Limite ativo</a>
+                <a id="adminTabHistorico" href="?aba=historico<?= $filtroHistoricoAdmin !== 'todos' ? '&amp;filtro=' . urlencode($filtroHistoricoAdmin) : '' ?>#adminPerfil" role="tab" aria-controls="adminPainelHistorico" aria-selected="<?= $abaAdmin === 'historico' ? 'true' : 'false' ?>">Histórico</a>
+            </div>
+        </div>
+
+        <div id="adminPainelLimite" role="tabpanel" aria-labelledby="adminTabLimite" tabindex="0"<?= $abaAdmin !== 'limite' ? ' hidden' : '' ?>>
+            <h2 class="section-title">Limite ativo por estudante</h2>
+            <div class="admin-limite-card" id="configPedidos">
+                <?php if ($limitePedidos !== null): ?>
+                    <dl class="perfil-vagas-resumo">
+                        <div>
+                            <dt>Limite atual</dt>
+                            <dd><?= $limitePedidos ?> <?= $limitePedidos === 1 ? 'pedido ativo' : 'pedidos ativos' ?></dd>
+                        </div>
+                        <div>
+                            <dt>Aplicação</dt>
+                            <dd>Todos os estudantes</dd>
+                        </div>
+                    </dl>
+
+                    <?php if ($limiteSalvo): ?>
+                        <p class="admin-limite-status ok" role="status">Limite atualizado com sucesso.</p>
+                    <?php elseif ($erroLimitePedidos !== ''): ?>
+                        <p class="admin-limite-status erro" role="alert"><?= htmlspecialchars($erroLimitePedidos) ?></p>
+                    <?php endif; ?>
+
+                    <form class="admin-limite-form" method="post" action="./perfil.php?aba=limite#adminPerfil">
+                        <input type="hidden" name="acao" value="salvar-limite-pedidos">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrfLimitePedidos) ?>">
+                        <label for="inputLimiteAtivos">Pedidos ativos permitidos por estudante</label>
+                        <div class="admin-limite-form-row">
+                            <input id="inputLimiteAtivos" type="number" name="limite_ativos" min="1" max="2147483647" step="1" value="<?= $limitePedidos ?>" required>
+                            <button type="submit">Salvar limite</button>
+                        </div>
+                    </form>
+
+                    <p class="admin-limite-hint">Pedidos pendentes de aprovação e empréstimos em andamento ocupam vaga até a devolução registrada, cancelamento ou negação.</p>
+                <?php else: ?>
+                    <p class="admin-limite-hint">Não foi possível carregar a configuração do limite de pedidos agora.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div id="adminPainelHistorico" role="tabpanel" aria-labelledby="adminTabHistorico" tabindex="0"<?= $abaAdmin !== 'historico' ? ' hidden' : '' ?>>
+            <div class="admin-historico-topo">
+                <h2 class="section-title">Histórico de ações</h2>
+                <?php if (is_array($historicoAdmin)): ?>
+                    <span class="admin-historico-total">
+                        <?= $historicoAdmin['total'] ?> <?= $historicoAdmin['total'] === 1 ? 'registro' : 'registros' ?>
+                    </span>
+                <?php endif; ?>
+            </div>
+
+            <div class="admin-historico-filtros" aria-label="Filtrar histórico de ações">
+                <?php foreach (AUDITORIA_ADMIN_FILTROS as $chaveFiltro => $rotuloFiltro): ?>
+                    <a href="?aba=historico<?= $chaveFiltro !== 'todos' ? '&amp;filtro=' . urlencode($chaveFiltro) : '' ?>#adminPerfil"
+                       class="<?= $filtroHistoricoAdmin === $chaveFiltro ? 'ativo' : '' ?>"
+                       <?= $filtroHistoricoAdmin === $chaveFiltro ? 'aria-current="true"' : '' ?>>
+                        <?= htmlspecialchars($rotuloFiltro) ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+
+            <?php if (!$db_ok || !is_array($historicoAdmin)): ?>
+                <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-erro-sutil); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-secundario);">
+                    <h3 style="color: var(--cor-erro); margin-bottom: 8px;">Histórico indisponível</h3>
+                    <p>Não foi possível carregar o histórico de ações da sua conta no momento.</p>
+                </div>
+            <?php elseif (empty($historicoAdmin['itens'])): ?>
+                <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave);">
+                    <p><?= $filtroHistoricoAdmin === 'todos'
+                        ? 'Nenhuma ação registrada na sua conta até o momento.'
+                        : 'Nenhuma ação encontrada para este filtro.' ?></p>
+                </div>
+            <?php else: ?>
+                <div class="orders-list">
+                    <?php foreach ($historicoAdmin['itens'] as $ev): ?>
+                        <article class="admin-log-card">
+                            <div class="admin-log-info">
+                                <p class="admin-log-titulo"><?= htmlspecialchars($ev['titulo']) ?></p>
+                                <?php if ($ev['descricao'] !== ''): ?>
+                                    <p class="admin-log-desc"><?= htmlspecialchars($ev['descricao']) ?></p>
+                                <?php endif; ?>
+                                <p class="order-date"><?= htmlspecialchars($ev['data_hora_fmt']) ?></p>
+                            </div>
+                            <span class="admin-log-badge tom-<?= htmlspecialchars($ev['tom']) ?>">
+                                <?= htmlspecialchars($ev['categoria']) ?>
+                            </span>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+
+                <?php if ($historicoAdmin['pagina'] > 1 || $historicoAdmin['tem_mais']):
+                    $baseFiltro = $filtroHistoricoAdmin !== 'todos' ? '&filtro=' . urlencode($filtroHistoricoAdmin) : '';
+                ?>
+                    <nav class="admin-historico-paginacao" aria-label="Paginação do histórico">
+                        <?php if ($historicoAdmin['pagina'] > 1): ?>
+                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] - 1 ?>#adminPerfil">← Anterior</a>
+                        <?php endif; ?>
+                        <span>Página <?= $historicoAdmin['pagina'] ?></span>
+                        <?php if ($historicoAdmin['tem_mais']): ?>
+                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] + 1 ?>#adminPerfil">Próxima →</a>
+                        <?php endif; ?>
+                    </nav>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+    <script>
+        (() => {
+            const seletor = document.querySelector('#adminPerfil [role="tablist"]');
+            if (!seletor) return;
+            const abas = [...seletor.querySelectorAll('[role="tab"]')];
+
+            function selecionar(aba) {
+                for (const atual of abas) {
+                    const ativa = atual === aba;
+                    atual.setAttribute('aria-selected', String(ativa));
+                    atual.tabIndex = ativa ? 0 : -1;
+                    document.getElementById(atual.getAttribute('aria-controls')).hidden = !ativa;
+                }
+                seletor.dataset.aba = new URL(aba.href).searchParams.get('aba') || 'limite';
+            }
+
+            for (const [indice, aba] of abas.entries()) {
+                aba.addEventListener('click', evento => {
+                    if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
+                    evento.preventDefault();
+                    selecionar(aba);
+                    history.replaceState(null, '', aba.href);
+                });
+                aba.addEventListener('keydown', evento => {
+                    const destino = { ArrowLeft: 1 - indice, ArrowRight: 1 - indice, Home: 0, End: 1, ' ': indice }[evento.key];
+                    if (destino === undefined) return;
+                    evento.preventDefault();
+                    abas[destino].focus();
+                    abas[destino].click();
+                });
+            }
+
+            selecionar(abas.find(aba => aba.getAttribute('aria-selected') === 'true') || abas[0]);
         })();
     </script>
 

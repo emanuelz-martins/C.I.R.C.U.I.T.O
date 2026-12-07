@@ -4,6 +4,7 @@ checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
+require_once '../../src/services/auditoria_admin.php';
 
 // Invalida o rascunho após cadastrar, mantendo-o durante atualizações e erros.
 $_SESSION['catalogo_rascunho_versao'] ??= bin2hex(random_bytes(16));
@@ -200,6 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
 
             $pdo->prepare($sql)->execute($params);
+
+            registrarAuditoriaSeAdmin($pdo, 'componente_criado', 'Componente', [
+                'id_comp' => (int) $pdo->lastInsertId(),
+                'nome' => $nome,
+                'qtd_disponivel' => $qtd_disponivel,
+            ]);
 
             $_SESSION['catalogo_rascunho_versao'] = bin2hex(random_bytes(16));
             header('Location: ./catalogo.php?cadastro=ok');

@@ -82,10 +82,31 @@ try {
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
     ══════════════════════════════════════════ */
+    html, body {
+        height: 100%;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+    }
+
+    .navbar {
+        flex-shrink: 0;
+    }
+
     .main {
-        padding: 60px 48px 80px;
+        flex: 1;
+        width: 100%;
+        padding: 24px 48px;
         max-width: 1300px;
         margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
     }
 
     /* ── Seção: Pedidos em ocorrência ─────── */
@@ -100,7 +121,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: 64px;
+        margin-bottom: clamp(32px, 5vh, 56px);
     }
 
     /* Card esquerdo — empréstimos em andamento */
@@ -280,8 +301,18 @@ try {
     }
 
     /* ── Responsivo ───────────────────────── */
+    @media (max-width: 900px), (max-height: 560px) {
+        body {
+            height: auto;
+            overflow-y: auto;
+        }
+        .main {
+            justify-content: flex-start;
+            padding: 36px 20px 48px;
+        }
+    }
+
     @media (max-width: 900px) {
-        .main { padding: 40px 20px 60px; }
         .ocorrencia-row { flex-direction: column; }
         .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
         .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
@@ -440,7 +471,6 @@ try {
     </div>
 
 </main>
-<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 
 </body>

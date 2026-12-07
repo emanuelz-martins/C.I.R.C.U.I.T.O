@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/auditoria_admin.php';
 
 /* ══════════════════════════════════════════
    Verifica se a coluna `descricao` existe na
@@ -47,6 +48,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         INSERT INTO Categoria (nome) VALUES (:nome)
                     ')->execute(['nome' => $nome]);
                 }
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'categoria_item_criada',
+                    'Categoria',
+                    ['id_cat' => (int) $pdo->lastInsertId(), 'nome' => $nome]
+                );
                 header('Location: ./categoria_itens.php?cadastro=ok');
                 exit;
             }
@@ -58,6 +66,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $descricao = trim($_POST['descricao']     ?? '');
 
             if ($id_cat > 0 && $nome !== '') {
+                $stmtAnt = $pdo->prepare('SELECT nome FROM Categoria WHERE id_cat = :id');
+                $stmtAnt->execute(['id' => $id_cat]);
+                $nomeAnterior = (string) ($stmtAnt->fetchColumn() ?: '');
+
                 if ($has_descricao_col) {
                     $pdo->prepare('
                         UPDATE Categoria SET nome = :nome, descricao = :descricao WHERE id_cat = :id
@@ -67,6 +79,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         UPDATE Categoria SET nome = :nome WHERE id_cat = :id
                     ')->execute(['nome' => $nome, 'id' => $id_cat]);
                 }
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'categoria_item_editada',
+                    'Categoria',
+                    ['id_cat' => $id_cat, 'nome' => $nome, 'nome_anterior' => $nomeAnterior]
+                );
             }
             header('Location: ./categoria_itens.php?editado=ok');
             exit;
@@ -85,7 +104,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
 
+                $stmtNomeCat = $pdo->prepare('SELECT nome FROM Categoria WHERE id_cat = :id');
+                $stmtNomeCat->execute(['id' => $id_cat]);
+                $nomeCatExcluida = (string) ($stmtNomeCat->fetchColumn() ?: '');
+
                 $pdo->prepare('DELETE FROM Categoria WHERE id_cat = :id')->execute(['id' => $id_cat]);
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'categoria_item_excluida',
+                    'Categoria',
+                    ['id_cat' => $id_cat, 'nome' => $nomeCatExcluida]
+                );
             }
             header('Location: ./categoria_itens.php?excluido=ok');
             exit;

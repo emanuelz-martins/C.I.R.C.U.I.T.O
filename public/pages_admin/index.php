@@ -5,36 +5,6 @@ unset($_SESSION['admin_visualizacao'], $_SESSION['carrinho_demonstracao']);
 $_SESSION['csrf_visualizacao_admin'] ??= bin2hex(random_bytes(32));
 
 require_once '../../src/config/database.php';
-require_once '../../src/services/pedidos_limites.php';
-
-$csrfLimitePedidos = $_SESSION['csrf_limite_pedidos'] ??= bin2hex(random_bytes(32));
-$limitePedidos = null;
-$erroLimitePedidos = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar-limite-pedidos') {
-    if (!is_string($_POST['csrf'] ?? null) || !hash_equals($csrfLimitePedidos, $_POST['csrf'])) {
-        negarAcesso(403, 'Atualize a página para alterar o limite de pedidos.');
-    }
-    $novoLimite = filter_var($_POST['limite_ativos'] ?? null, FILTER_VALIDATE_INT,
-        ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
-    if ($novoLimite === false) {
-        $erroLimitePedidos = 'Informe um número inteiro maior que zero.';
-    } else {
-        try {
-            db()->prepare('INSERT INTO Configuracao_Pedidos (id_configuracao, limite_ativos) VALUES (1, ?)
-                ON DUPLICATE KEY UPDATE limite_ativos = VALUES(limite_ativos)')->execute([$novoLimite]);
-            header('Location: ./index.php?limite_pedidos=salvo#configPedidos', true, 303);
-            exit;
-        } catch (Throwable $erro) {
-            error_log('Limite de pedidos: ' . $erro::class . ' (' . $erro->getCode() . ')');
-            $erroLimitePedidos = 'Não foi possível salvar o limite agora.';
-        }
-    }
-}
-try {
-    $limitePedidos = pedidoLimiteAtivos(db());
-} catch (Throwable $erro) {
-    error_log('Limite de pedidos: ' . $erro::class . ' (' . $erro->getCode() . ')');
-}
 
 $page_title = 'Admin';
 require_once '../includes/header.php';
@@ -111,17 +81,61 @@ try {
 ?>
 
 <style>
-    .config-pedidos { margin-top: 28px; padding: 16px 20px; background: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 14px; }
-    .config-pedidos summary { cursor: pointer; font-weight: 700; }
-    .config-pedidos form { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-    .config-pedidos label { display: grid; gap: 7px; color: var(--texto-secundario); }
-    .config-pedidos input, .config-pedidos button { padding: 9px 12px; border-radius: 8px; border: 1px solid var(--borda-controle); }
-    .config-pedidos input { width: 9ch; background: var(--bg-controle); color: var(--texto-principal); }
-    .config-pedidos button { cursor: pointer; background: var(--bg-acao-primaria); color: var(--texto-acao-primaria); font-weight: 650; }
+    html, body {
+        height: 100%;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+    }
+
+    .navbar {
+        flex-shrink: 0;
+    }
+
     .main {
-        padding: 60px 48px 80px;
+        flex: 1;
+        width: 100%;
+        padding: 24px 48px;
         max-width: 1300px;
         margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    .dropdown-form {
+        margin: 0;
+        border-bottom: 1px solid var(--borda-padrao);
+    }
+
+    .dropdown-item-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 20px;
+        background: none;
+        border: none;
+        color: var(--texto-principal);
+        font: 400 0.9rem/1.3 'Segoe UI', Arial, sans-serif;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.15s;
+    }
+
+    .dropdown-item-btn:hover { background-color: var(--bg-hover-menu); }
+
+    .dropdown-item-btn svg {
+        width: 18px;
+        height: 18px;
+        color: var(--texto-secundario);
+        flex-shrink: 0;
     }
 
     /* ── Seção de estatísticas ─────────────── */
@@ -136,7 +150,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: 64px;
+        margin-bottom: clamp(32px, 5vh, 56px);
     }
 
     /* Card esquerdo — usuários ativos */
@@ -156,12 +170,14 @@ try {
     .card-emprestimos-pattern {
         position: absolute;
         inset: 0;
+        background-image: url('../assets/img/sempre/circuito-padrao.svg?v=2');
+        background-repeat: repeat;
+        background-size: 52px 48px;
+        background-position: 50% calc(50% - 24px);
         filter: var(--filtro-padrao-circuito);
         opacity: var(--opacidade-padrao-circuito);
         pointer-events: none;
     }
-
-    .card-emprestimos-pattern img { position: absolute; height: auto; }
 
     .card-emprestimos-num {
         font-size: 3.2rem;
@@ -228,10 +244,10 @@ try {
 
     /* ── Seção: Acessar funcionalidades ───── */
     .section-title {
-        font-size: 2.8rem;
+        font-size: clamp(2.1rem, 3.6vw, 2.8rem);
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 32px;
+        margin-bottom: clamp(20px, 3vh, 32px);
     }
 
     .funcionalidades-grid {
@@ -364,12 +380,18 @@ try {
     .choice-cancel:hover { color: var(--texto-suave); }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 1100px) {
-        .funcionalidades-grid { grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 900px), (max-height: 560px) {
+        body {
+            height: auto;
+            overflow-y: auto;
+        }
+        .main {
+            justify-content: flex-start;
+            padding: 36px 20px 48px;
+        }
     }
 
     @media (max-width: 900px) {
-        .main { padding: 40px 20px 60px; }
         .ocorrencia-row { flex-direction: column; }
         .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
         .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
@@ -405,6 +427,20 @@ try {
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php foreach (['estudante' => 'Entrar como Estudante', 'laboratorista' => 'Entrar como Laboratorista'] as $modo => $rotulo): ?>
+                <form method="POST" action="./visualizar.php" class="dropdown-form">
+                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="visualizacao" value="<?= $modo ?>">
+                    <button type="submit" class="dropdown-item-btn" role="menuitem">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                        <?= $rotulo ?>
+                    </button>
+                </form>
+                <?php endforeach; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -439,14 +475,7 @@ try {
 
         <!-- Usuários ativos -->
         <div class="card-emprestimos">
-            <div class="card-emprestimos-pattern" aria-hidden="true">
-                <?php for ($linha = -1; $linha <= 2; $linha++): ?>
-                    <?php for ($coluna = -1; $coluna <= 5; $coluna++): ?>
-                        <img src="../assets/img/sempre/circuito-padrao.svg" alt=""
-                             style="left:calc(<?= $coluna * 20 ?>% + <?= random_int(-9, 9) ?>px);top:<?= $linha * 48 + 12 + random_int(-6, 6) ?>px;width:<?= random_int(34, 46) ?>px;transform:rotate(<?= random_int(-50, 50) ?>deg)">
-                    <?php endfor; ?>
-                <?php endfor; ?>
-            </div>
+            <div class="card-emprestimos-pattern" aria-hidden="true"></div>
             <span class="card-emprestimos-num"><?= (int) $usuarios_ativos ?></span>
             <span class="card-emprestimos-label">usuários<br>ativos</span>
         </div>
@@ -534,26 +563,7 @@ try {
         </a>
 
     </div>
-
-    <?php $limiteSalvo = ($_GET['limite_pedidos'] ?? '') === 'salvo'; ?>
-    <?php if ($limitePedidos !== null): ?>
-        <details class="config-pedidos" id="configPedidos" <?= $limiteSalvo || $erroLimitePedidos !== '' ? 'open' : '' ?>>
-            <summary>Limite de pedidos ativos por estudante</summary>
-            <?php if ($limiteSalvo || $erroLimitePedidos !== ''): ?>
-                <p role="status"><?= htmlspecialchars($erroLimitePedidos ?: 'Limite atualizado.') ?></p>
-            <?php endif; ?>
-            <form method="post" action="./index.php#configPedidos">
-                <input type="hidden" name="acao" value="salvar-limite-pedidos">
-                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrfLimitePedidos) ?>">
-                <label>Pedidos ativos
-                    <input type="number" name="limite_ativos" min="1" max="2147483647" step="1" value="<?= $limitePedidos ?>" required>
-                </label>
-                <button type="submit">Salvar limite</button>
-            </form>
-        </details>
-    <?php endif; ?>
 </main>
-<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 
 <!-- ══════ MODAL: Controlar Dados ══════ -->

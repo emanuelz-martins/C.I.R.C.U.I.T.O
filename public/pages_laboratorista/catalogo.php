@@ -4,6 +4,7 @@ checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
+require_once '../../src/services/auditoria_admin.php';
 
 $ajudaAptas = 'Unidades em condições de uso, contando as que ficam no mínimo protegido.';
 $ajudaDisponiveis = 'Unidades que podem ser emprestadas agora, acima do estoque mínimo.';
@@ -227,6 +228,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                registrarAuditoriaSeAdmin($pdo, 'componente_editado', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => $nome,
+                ]);
+
                 /* Apagar imagem antiga após commit */
                 if ($imagem_url_nova !== null && !empty($atual['imagem_url'])) {
                     $imgAntigaPath = ltrim((string) $atual['imagem_url'], '/');
@@ -271,6 +277,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $registrarMov($pdo, $id_comp, $atorId, 'conserto', 1, $hojeEstoque, '1 unidade consertada e retornada ao estoque disponível');
                 $pdo->commit();
 
+                registrarAuditoriaSeAdmin($pdo, 'componente_consertado', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => (string) $row['nome'],
+                ]);
+
                 $feedback = '1 unidade de "' . $row['nome'] . '" retornou de manutenção para disponível.';
                 $feedbackType = 'sucesso';
             }
@@ -286,6 +297,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                 }
 
+                $stmtNomeComp = $pdo->prepare('SELECT nome FROM Componente WHERE id_comp = :id');
+                $stmtNomeComp->execute(['id' => $id_comp]);
+                $nomeCompExcluido = (string) ($stmtNomeComp->fetchColumn() ?: '');
+
                 $pdo->beginTransaction();
                 if ($temMovTable) {
                     $pdo->prepare('DELETE FROM Movimentacao_Estoque WHERE id_comp = :id')->execute(['id' => $id_comp]);
@@ -297,6 +312,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Item não encontrado.');
                 }
                 $pdo->commit();
+
+                registrarAuditoriaSeAdmin($pdo, 'componente_excluido', 'Componente', [
+                    'id_comp' => $id_comp,
+                    'nome' => $nomeCompExcluido,
+                ]);
 
                 $feedback = 'Item excluído com sucesso.';
                 $feedbackType = 'sucesso';

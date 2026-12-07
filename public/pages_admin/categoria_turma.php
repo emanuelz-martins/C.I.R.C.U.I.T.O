@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/auditoria_admin.php';
 
 /* ══════════════════════════════════════════
    HANDLER DE AÇÕES (POST — PRG pattern)
@@ -31,6 +32,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     INSERT INTO Turma (nome, descricao) VALUES (:nome, :descricao)
                 ')->execute(['nome' => $nome, 'descricao' => ($descricao !== '' ? $descricao : null)]);
 
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'turma_criada',
+                    'Turma',
+                    ['id_turma' => (int) $pdo->lastInsertId(), 'nome' => $nome]
+                );
+
                 header('Location: ./categoria_turma.php?cadastro=ok');
                 exit;
             }
@@ -55,6 +64,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare('UPDATE Usuario SET turma = :novo WHERE turma = :antigo')
                         ->execute(['novo' => $nome, 'antigo' => $nome_antigo]);
                 }
+
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'turma_editada',
+                    'Turma',
+                    ['id_turma' => $id_turma, 'nome' => $nome, 'nome_anterior' => (string) ($nome_antigo ?: '')]
+                );
             }
             header('Location: ./categoria_turma.php?editado=ok');
             exit;
@@ -77,7 +94,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
 
+                $stmtNomeTurma = $pdo->prepare('SELECT nome FROM Turma WHERE id_turma = :id');
+                $stmtNomeTurma->execute(['id' => $id_turma]);
+                $nomeTurmaExcluida = (string) ($stmtNomeTurma->fetchColumn() ?: '');
+
                 $pdo->prepare('DELETE FROM Turma WHERE id_turma = :id')->execute(['id' => $id_turma]);
+                registrarAuditoriaAdmin(
+                    $pdo,
+                    (int) ($_SESSION['auth_user']['id'] ?? 0),
+                    'turma_excluida',
+                    'Turma',
+                    ['id_turma' => $id_turma, 'nome' => $nomeTurmaExcluida]
+                );
             }
             header('Location: ./categoria_turma.php?excluido=ok');
             exit;
