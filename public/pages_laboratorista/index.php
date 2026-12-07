@@ -208,12 +208,14 @@ try {
     .func-card {
         background-color: var(--bg-modal);
         border-radius: 16px;
-        padding: 28px 24px 36px;
+        min-height: 210px;
+        padding: 32px 26px 38px;
         text-decoration: none;
         color: var(--texto-principal);
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        justify-content: space-between;
+        gap: 28px;
         transition: background-color 0.18s;
         cursor: pointer;
     }
