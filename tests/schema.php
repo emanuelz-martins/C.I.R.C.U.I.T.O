@@ -56,7 +56,7 @@ try {
             'Email_Limite' => ['chave','janela','usos','atualizado_em'],
             'Notificacao' => ['tipo','humor','id_pedido','id_nota_atraso','requer_resposta','resposta_pendente'],
             'Pedido' => ['id_laboratorista_responsavel','nome_laboratorista_responsavel','fluxo_livre_laboratoristas'],
-            'Componente' => ['qtd_disponivel','qtd_manutencao','qtd_indisponivel','qtd_max_user','status_atual','descricao'],
+            'Componente' => ['qtd_disponivel','qtd_manutencao','qtd_indisponivel','qtd_max_user','status_atual','descricao','especificacoes'],
         ];
         foreach ($esperados as $tabela => $colunas) {
             $existentes = $pdo->query("SHOW COLUMNS FROM `$tabela`")->fetchAll(PDO::FETCH_COLUMN);

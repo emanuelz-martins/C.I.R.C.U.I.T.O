@@ -7,6 +7,7 @@ require_once '../../src/services/pedidos_historico.php';
 require_once '../../src/services/pedidos_limites.php';
 require_once '../../src/services/carrinho.php';
 require_once '../../src/services/estoque.php';
+require_once '../../src/services/componente_descricao.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 
 header('Cache-Control: no-store');
@@ -398,8 +399,9 @@ try {
     }
     $componentes = [];
     if ($quantidades) {
+        garantirColunaEspecificacoes($pdo);
         $ph = implode(',', array_fill(0, count($quantidades), '?'));
-        $stmt = $pdo->prepare("SELECT c.id_comp, c.nome, c.descricao, c.imagem_url, c.qtd_disponivel, c.qtd_max_user,
+        $stmt = $pdo->prepare("SELECT c.id_comp, c.nome, c.descricao, c.especificacoes, c.imagem_url, c.qtd_disponivel, c.qtd_max_user,
             c.status_atual, c.nivel_minimo, cat.nome AS categoria
             FROM Componente c JOIN Categoria cat ON cat.id_cat = c.id_cat
             WHERE c.id_comp IN ({$ph}) ORDER BY c.id_comp");
@@ -410,7 +412,7 @@ try {
         $estoque = estoqueEmprestavel($comp);
         $maximo = (int) $comp['qtd_max_user'];
         $itens[] = [
-            'id' => (int) $comp['id_comp'], 'nome' => $comp['nome'], 'descricao' => mb_substr((string) $comp['descricao'], 0, 80),
+            'id' => (int) $comp['id_comp'], 'nome' => $comp['nome'], 'descricao' => resumoDescricaoComponente($comp['descricao'] ?? '', $comp['especificacoes'] ?? '', 90),
             'imagem' => $comp['imagem_url'], 'categoria' => $comp['categoria'], 'quantidade' => $quantidades[(int) $comp['id_comp']],
             'qtd_max' => $maximo > 0 ? min($maximo, $estoque) : $estoque,
             'disponivel' => $estoque > 0,

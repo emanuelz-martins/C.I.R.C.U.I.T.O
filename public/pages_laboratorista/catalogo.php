@@ -9,6 +9,7 @@ $urlPainelInicial = (($_SESSION['auth_user']['perfil'] ?? '') === 'admin' && ($_
 require_once '../../src/config/database.php';
 require_once '../../src/services/estoque.php';
 require_once '../../src/services/auditoria_admin.php';
+require_once '../../src/services/componente_descricao.php';
 
 $ajudaAptas = 'Unidades em condições de uso, contando as que ficam no mínimo protegido.';
 $ajudaDisponiveis = 'Unidades que podem ser emprestadas agora, acima do estoque mínimo.';
@@ -54,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($id_comp > 0) {
         try {
             $pdo = db();
+            garantirColunaEspecificacoes($pdo);
             $compCols = $getCols($pdo, 'Componente');
             $temManutCol = in_array('qtd_manutencao', $compCols, true);
             $temIndispCol = in_array('qtd_indisponivel', $compCols, true);
@@ -78,7 +80,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($action === 'editar') {
                 $nome = trim((string) ($_POST['nome'] ?? ''));
-                $descricao = trim((string) ($_POST['descricao'] ?? ''));
+                $especificacoesLista = especificacoesParaLista($_POST['especificacoes'] ?? '');
+                $errosSpec = validarEspecificacoes($especificacoesLista);
+                if (!empty($errosSpec)) {
+                    throw new RuntimeException($errosSpec[0]);
+                }
+                $especificacoes = implode("\n", $especificacoesLista);
+                $descricao = normalizarDescricaoCompleta($_POST['descricao'] ?? '');
+                if (mb_strlen($descricao) > DESCRICAO_COMPLETA_MAX_CARACTERES) {
+                    throw new RuntimeException('Descrição completa deve ter no máximo ' . DESCRICAO_COMPLETA_MAX_CARACTERES . ' caracteres.');
+                }
                 $motivoAjuste = trim((string) ($_POST['motivo_ajuste'] ?? ''));
 
                 if ($nome === '') {
@@ -164,6 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'id_cat = :id_cat',
                     'nome = :nome',
                     'descricao = :descricao',
+                    'especificacoes = :especificacoes',
                     'qtd_disponivel = :qtd_disponivel',
                     'qtd_max_user = :qtd_max_user',
                     'nivel_minimo = :nivel_minimo',
@@ -173,6 +185,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'id_cat' => $idCatNovo,
                     'nome' => $nome,
                     'descricao' => $descricao,
+                    'especificacoes' => $especificacoes,
                     'qtd_disponivel' => $qtdDispNova,
                     'qtd_max_user' => $qtdMaxUserNovo,
                     'nivel_minimo' => $minimoNovo,
@@ -376,6 +389,7 @@ $resumoEstoque = [
 
 try {
     $pdo = db();
+    garantirColunaEspecificacoes($pdo);
     $compCols = $getCols($pdo, 'Componente');
     $temManutCol = in_array('qtd_manutencao', $compCols, true);
     $temIndispCol = in_array('qtd_indisponivel', $compCols, true);
@@ -411,10 +425,11 @@ try {
     }
 
     if ($busca !== '') {
-        $whereParts[] = '(c.nome LIKE :busca OR cat.nome LIKE :busca2 OR c.descricao LIKE :busca3)';
+        $whereParts[] = '(c.nome LIKE :busca OR cat.nome LIKE :busca2 OR c.descricao LIKE :busca3 OR c.especificacoes LIKE :busca4)';
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
         $params['busca3'] = '%' . $busca . '%';
+        $params['busca4'] = '%' . $busca . '%';
     }
     if ($filtroCat > 0) {
         $whereParts[] = 'c.id_cat = :cat';
@@ -436,6 +451,7 @@ try {
             c.id_cat,
             c.nome,
             c.descricao,
+            c.especificacoes,
             c.qtd_disponivel,
             {$manutSql} AS qtd_manutencao,
             {$indispSql} AS qtd_indisponivel,
@@ -475,6 +491,7 @@ try {
 $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $destaqueId > 0);
 ?>
 
+<link rel="stylesheet" href="<?= htmlspecialchars($basePath . '/assets/css/especificacoes-editor.css?v=1', ENT_QUOTES, 'UTF-8') ?>">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -1063,6 +1080,94 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         flex: 1;
     }
 
+    /* ── Chave de abas do modal (Características | Estoque) ── */
+    .modal-tabs-bar {
+        display: flex;
+        justify-content: center;
+        padding: 14px 26px;
+        border-bottom: 1px solid var(--borda-card);
+        background-color: var(--bg-subpainel);
+        flex-shrink: 0;
+    }
+
+    .modal-tabs-switch {
+        position: relative;
+        isolation: isolate;
+        display: inline-grid;
+        grid-template-columns: repeat(2, minmax(150px, 1fr));
+        padding: 4px;
+        border: 1px solid var(--borda-controle);
+        border-radius: 999px;
+        background-color: var(--bg-controle);
+        width: min(100%, 400px);
+    }
+
+    .modal-tabs-switch::before {
+        content: '';
+        position: absolute;
+        z-index: -1;
+        inset: 4px auto 4px 4px;
+        width: calc((100% - 8px) / 2);
+        border-radius: 999px;
+        background-color: var(--bg-acao-primaria);
+        transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-tabs-switch[data-aba="estoque"]::before {
+        transform: translateX(100%);
+    }
+
+    .modal-tabs-switch button {
+        border: none;
+        background: transparent;
+        padding: 8px 16px;
+        border-radius: 999px;
+        color: var(--texto-secundario);
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 180ms ease;
+    }
+
+    .modal-tabs-switch button[aria-selected="true"] {
+        color: var(--texto-acao-primaria);
+    }
+
+    .modal-tabs-switch button:focus-visible {
+        outline: 2px solid var(--texto-info-icone);
+        outline-offset: 2px;
+    }
+
+    .modal-tab-panel[hidden] { display: none; }
+
+    .modal-tab-panel:not([hidden]) {
+        animation: modalTabEntrar 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes modalTabEntrar {
+        from { opacity: 0; transform: translateY(6px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .modal-tabs-switch::before,
+        .modal-tab-panel:not([hidden]) { animation: none; transition: none; }
+    }
+
+    .modal-desc-meta {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 5px;
+    }
+
+    .modal-desc-contador {
+        font-size: 0.74rem;
+        color: var(--texto-auxiliar);
+        font-variant-numeric: tabular-nums;
+    }
+
     .modal-body {
         padding: 22px 26px;
         overflow-y: auto;
@@ -1379,7 +1484,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
     @media (max-width: 600px) {
         .modal-overlay { padding: 12px; }
-        .modal-head, .modal-body, .modal-footer { padding-left: 18px; padding-right: 18px; }
+        .modal-head, .modal-tabs-bar, .modal-body, .modal-footer { padding-left: 18px; padding-right: 18px; }
+        .modal-tabs-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .modal-tabs-switch button { padding: 8px 10px; font-size: 0.8rem; }
         .modal-grid-2, .estoque-grid-3 { grid-template-columns: 1fr; }
         .estoque-resumo-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .foto-edit-wrap { flex-direction: column; align-items: stretch; }
@@ -1443,127 +1550,200 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             <input type="hidden" name="ret_cat" value="<?= $filtroCat > 0 ? (int) $filtroCat : '' ?>">
             <input type="hidden" name="ret_situacao" value="<?= htmlspecialchars($filtroSit) ?>">
 
+            <div class="modal-tabs-bar">
+                <div class="modal-tabs-switch" id="editarTabsSwitch" role="tablist" aria-label="Seções de edição do item" data-aba="caracteristicas">
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tabEditarCaracteristicas"
+                        aria-selected="true"
+                        aria-controls="painelEditarCaracteristicas"
+                        onclick="trocarAbaEditar('caracteristicas')"
+                    >Características do item</button>
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tabEditarEstoque"
+                        aria-selected="false"
+                        aria-controls="painelEditarEstoque"
+                        onclick="trocarAbaEditar('estoque')"
+                    >Estoque</button>
+                </div>
+            </div>
+
             <div class="modal-body">
-                <!-- Seção 1: Identificação -->
-                <section class="modal-section">
-                    <h3 class="modal-section-title">Informações do item</h3>
+                <!-- Aba 1: Características do item -->
+                <div class="modal-tab-panel" id="painelEditarCaracteristicas" role="tabpanel" aria-labelledby="tabEditarCaracteristicas">
+                    <section class="modal-section">
+                        <h3 class="modal-section-title">Identificação e descrições</h3>
 
-                    <div class="modal-field">
-                        <label class="modal-label" for="editarNome">Nome do item *</label>
-                        <input
-                            type="text"
-                            class="modal-input"
-                            id="editarNome"
-                            name="nome"
-                            maxlength="200"
-                            placeholder="Ex.: Placa Uno R3 + Cabo USB para Arduino"
-                        >
-                        <p class="modal-hint-error" id="editarNomeErro">Informe o nome do item.</p>
-                    </div>
-
-                    <div class="modal-grid-2 modal-field">
-                        <div>
-                            <label class="modal-label" for="editarCategoria">Categoria</label>
-                            <select class="modal-select" id="editarCategoria" name="id_cat">
-                                <?php foreach ($categorias as $cat): ?>
-                                    <option value="<?= (int) $cat['id_cat'] ?>"><?= htmlspecialchars($cat['nome']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                        <div class="modal-grid-2 modal-field">
+                            <div>
+                                <label class="modal-label" for="editarNome">Nome do item *</label>
+                                <input
+                                    type="text"
+                                    class="modal-input"
+                                    id="editarNome"
+                                    name="nome"
+                                    maxlength="200"
+                                    placeholder="Ex.: Placa Uno R3 + Cabo USB para Arduino"
+                                >
+                                <p class="modal-hint-error" id="editarNomeErro">Informe o nome do item.</p>
+                            </div>
+                            <div>
+                                <label class="modal-label" for="editarCategoria">Categoria</label>
+                                <select class="modal-select" id="editarCategoria" name="id_cat">
+                                    <?php foreach ($categorias as $cat): ?>
+                                        <option value="<?= (int) $cat['id_cat'] ?>"><?= htmlspecialchars($cat['nome']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
                         </div>
-                        <div>
-                            <label class="modal-label" for="editarMaxUser">Máximo por usuário</label>
-                            <input
-                                type="number"
-                                class="modal-input"
-                                id="editarMaxUser"
-                                name="qtd_max_user"
-                                min="0"
-                                value="1"
+
+                        <div class="modal-field">
+                            <label class="modal-label">Especificações técnicas</label>
+                            <div
+                                class="spec-editor"
+                                data-spec-editor
+                                data-max-linhas="<?= ESPECIFICACOES_MAX_LINHAS ?>"
+                                data-max-caracteres="<?= ESPECIFICACAO_MAX_CARACTERES ?>"
                             >
-                            <p class="modal-help">Use 0 para não limitar por pedido.</p>
-                        </div>
-                    </div>
-
-                    <div class="modal-field">
-                        <label class="modal-label" for="editarDescricao">Descrição e especificações</label>
-                        <textarea
-                            class="modal-textarea"
-                            id="editarDescricao"
-                            name="descricao"
-                            maxlength="2000"
-                            placeholder="Breve descrição e observações técnicas do componente..."
-                        ></textarea>
-                    </div>
-                </section>
-
-                <!-- Seção 2: Controle de estoque por unidade -->
-                <section class="modal-section">
-                    <h3 class="modal-section-title">Estoque por unidade</h3>
-
-                    <dl class="estoque-resumo-bar">
-                        <div class="estoque-resumo-metrica">
-                            <dt>Em estoque</dt>
-                            <dd id="editarTotalGeral">0</dd>
-                        </div>
-                        <div class="estoque-resumo-metrica disponiveis stock-help">
-                            <dt>Disponíveis <?php $ajudaEstoque('ajudaEditarDisponiveis', 'O que são unidades disponíveis?', $ajudaDisponiveis); ?></dt>
-                            <dd id="editarEmprestavel">0</dd>
-                        </div>
-                        <div class="estoque-resumo-metrica">
-                            <dt>Reservadas</dt>
-                            <dd id="editarReservados">0</dd>
-                        </div>
-                        <div class="estoque-resumo-metrica">
-                            <dt>Emprestadas</dt>
-                            <dd id="editarEmprestados">0</dd>
-                        </div>
-                    </dl>
-
-                    <div class="estoque-grid-3">
-                        <div class="estoque-box disp">
-                            <div class="estoque-rotulo-ajuda stock-help">
-                                <label class="estoque-box-label" for="editarQtdDisponivel">Unidades aptas</label>
-                                <?php $ajudaEstoque('ajudaEditarAptas', 'O que são unidades aptas?', $ajudaAptas); ?>
+                                <textarea id="editarEspecificacoes" name="especificacoes" hidden></textarea>
                             </div>
-                            <div class="stepper">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', -1)" aria-label="Diminuir disponíveis">−</button>
-                                <input type="number" id="editarQtdDisponivel" name="qtd_disponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', 1)" aria-label="Aumentar disponíveis">+</button>
+                            <p class="modal-hint-error" id="editarSpecErro"></p>
+                        </div>
+
+                        <div class="modal-field">
+                            <label class="modal-label" for="editarDescricao">Descrição completa</label>
+                            <textarea
+                                class="modal-textarea"
+                                id="editarDescricao"
+                                name="descricao"
+                                maxlength="<?= DESCRICAO_COMPLETA_MAX_CARACTERES ?>"
+                                placeholder="Descreva o item de forma geral, para que serve e observações importantes..."
+                                oninput="atualizarContadorDescricaoModal()"
+                            ></textarea>
+                            <div class="modal-desc-meta">
+                                <span class="modal-desc-contador" id="editarDescricaoContador">0/<?= DESCRICAO_COMPLETA_MAX_CARACTERES ?></span>
                             </div>
                         </div>
+                    </section>
 
-                        <div class="estoque-box manut">
-                            <span class="estoque-box-label">Em manutenção</span>
-                            <div class="stepper">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', -1)" aria-label="Diminuir em manutenção">−</button>
-                                <input type="number" id="editarQtdManutencao" name="qtd_manutencao" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', 1)" aria-label="Aumentar em manutenção">+</button>
+                    <section class="modal-section">
+                        <h3 class="modal-section-title">Foto do item</h3>
+                        <div class="foto-edit-wrap">
+                            <div class="foto-preview-box">
+                                <img id="editarImagemPreview" src="" alt="Pré-visualização do componente">
+                                <span id="editarImagemSemPreview">Sem foto atual</span>
                             </div>
-                            <button type="button" class="btn-mover-disp" id="btnConsertarModal" onclick="moverParaDisponivel('editarQtdManutencao')">
-                                Consertar 1 → Disponível
-                            </button>
-                        </div>
-
-                        <div class="estoque-box indisp">
-                            <span class="estoque-box-label">Indisponíveis</span>
-                            <div class="stepper">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', -1)" aria-label="Diminuir indisponíveis">−</button>
-                                <input type="number" id="editarQtdIndisponivel" name="qtd_indisponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                                <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', 1)" aria-label="Aumentar indisponíveis">+</button>
+                            <div class="foto-edit-controls">
+                                <label for="editarImagem" class="btn-escolher-foto">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
+                                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                        <polyline points="17 8 12 3 7 8"/>
+                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                    </svg>
+                                    Escolher nova foto
+                                </label>
+                                <input
+                                    type="file"
+                                    class="foto-file-input"
+                                    id="editarImagem"
+                                    name="imagem"
+                                    accept="image/jpeg,image/png,image/gif,image/webp"
+                                    onchange="previewImagemEdicao(this)"
+                                >
+                                <span class="foto-file-name" id="editarImagemNome">Nenhum arquivo selecionado</span>
+                                <span class="modal-help">Formatos aceitos: JPG, PNG, GIF ou WebP (até 5 MB).</span>
                             </div>
-                            <button type="button" class="btn-mover-disp" id="btnRecuperarModal" onclick="moverParaDisponivel('editarQtdIndisponivel')">
-                                Recuperar 1 → Disponível
-                            </button>
                         </div>
-                    </div>
+                    </section>
+                </div>
 
-                    <div class="modal-grid-2">
-                        <div>
-                            <label class="modal-label" for="editarNivelMinimo">Estoque mínimo de unidades aptas</label>
-                            <input type="number" class="modal-input" id="editarNivelMinimo" name="nivel_minimo" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                            <p class="modal-help">Só as unidades acima do mínimo podem ser emprestadas.</p>
+                <!-- Aba 2: Estoque -->
+                <div class="modal-tab-panel" id="painelEditarEstoque" role="tabpanel" aria-labelledby="tabEditarEstoque" hidden>
+                    <section class="modal-section">
+                        <h3 class="modal-section-title">Estoque por unidade</h3>
+
+                        <dl class="estoque-resumo-bar">
+                            <div class="estoque-resumo-metrica">
+                                <dt>Em estoque</dt>
+                                <dd id="editarTotalGeral">0</dd>
+                            </div>
+                            <div class="estoque-resumo-metrica disponiveis stock-help">
+                                <dt>Disponíveis <?php $ajudaEstoque('ajudaEditarDisponiveis', 'O que são unidades disponíveis?', $ajudaDisponiveis); ?></dt>
+                                <dd id="editarEmprestavel">0</dd>
+                            </div>
+                            <div class="estoque-resumo-metrica">
+                                <dt>Reservadas</dt>
+                                <dd id="editarReservados">0</dd>
+                            </div>
+                            <div class="estoque-resumo-metrica">
+                                <dt>Emprestadas</dt>
+                                <dd id="editarEmprestados">0</dd>
+                            </div>
+                        </dl>
+
+                        <div class="estoque-grid-3">
+                            <div class="estoque-box disp">
+                                <div class="estoque-rotulo-ajuda stock-help">
+                                    <label class="estoque-box-label" for="editarQtdDisponivel">Unidades aptas</label>
+                                    <?php $ajudaEstoque('ajudaEditarAptas', 'O que são unidades aptas?', $ajudaAptas); ?>
+                                </div>
+                                <div class="stepper">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', -1)" aria-label="Diminuir disponíveis">−</button>
+                                    <input type="number" id="editarQtdDisponivel" name="qtd_disponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', 1)" aria-label="Aumentar disponíveis">+</button>
+                                </div>
+                            </div>
+
+                            <div class="estoque-box manut">
+                                <span class="estoque-box-label">Em manutenção</span>
+                                <div class="stepper">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', -1)" aria-label="Diminuir em manutenção">−</button>
+                                    <input type="number" id="editarQtdManutencao" name="qtd_manutencao" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', 1)" aria-label="Aumentar em manutenção">+</button>
+                                </div>
+                                <button type="button" class="btn-mover-disp" id="btnConsertarModal" onclick="moverParaDisponivel('editarQtdManutencao')">
+                                    Consertar 1 → Disponível
+                                </button>
+                            </div>
+
+                            <div class="estoque-box indisp">
+                                <span class="estoque-box-label">Indisponíveis</span>
+                                <div class="stepper">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', -1)" aria-label="Diminuir indisponíveis">−</button>
+                                    <input type="number" id="editarQtdIndisponivel" name="qtd_indisponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', 1)" aria-label="Aumentar indisponíveis">+</button>
+                                </div>
+                                <button type="button" class="btn-mover-disp" id="btnRecuperarModal" onclick="moverParaDisponivel('editarQtdIndisponivel')">
+                                    Recuperar 1 → Disponível
+                                </button>
+                            </div>
                         </div>
-                        <div>
+
+                        <div class="modal-grid-2 modal-field">
+                            <div>
+                                <label class="modal-label" for="editarMaxUser">Máximo por usuário</label>
+                                <input
+                                    type="number"
+                                    class="modal-input"
+                                    id="editarMaxUser"
+                                    name="qtd_max_user"
+                                    min="0"
+                                    value="1"
+                                >
+                                <p class="modal-help">Use 0 para não limitar por pedido.</p>
+                            </div>
+                            <div>
+                                <label class="modal-label" for="editarNivelMinimo">Estoque mínimo de unidades aptas</label>
+                                <input type="number" class="modal-input" id="editarNivelMinimo" name="nivel_minimo" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
+                                <p class="modal-help">Só as unidades acima do mínimo podem ser emprestadas.</p>
+                            </div>
+                        </div>
+
+                        <div class="modal-field">
                             <label class="modal-label" for="editarMotivoAjuste">Motivo da alteração (opcional)</label>
                             <input
                                 type="text"
@@ -1574,40 +1754,8 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                                 placeholder="Ex.: compra nova, placa reparada..."
                             >
                         </div>
-                    </div>
-                </section>
-
-                <!-- Seção 3: Foto do item -->
-                <section class="modal-section">
-                    <h3 class="modal-section-title">Foto do item</h3>
-                    <div class="foto-edit-wrap">
-                        <div class="foto-preview-box">
-                            <img id="editarImagemPreview" src="" alt="Pré-visualização do componente">
-                            <span id="editarImagemSemPreview">Sem foto atual</span>
-                        </div>
-                        <div class="foto-edit-controls">
-                            <label for="editarImagem" class="btn-escolher-foto">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="17 8 12 3 7 8"/>
-                                    <line x1="12" y1="3" x2="12" y2="15"/>
-                                </svg>
-                                Escolher nova foto
-                            </label>
-                            <input
-                                type="file"
-                                class="foto-file-input"
-                                id="editarImagem"
-                                name="imagem"
-                                accept="image/jpeg,image/png,image/gif,image/webp"
-                                onchange="previewImagemEdicao(this)"
-                            >
-                            <span class="foto-file-name" id="editarImagemNome">Nenhum arquivo selecionado</span>
-                            <span class="modal-help">Formatos aceitos: JPG, PNG, GIF ou WebP (até 5 MB).</span>
-                        </div>
-                    </div>
-                </section>
+                    </section>
+                </div>
             </div>
 
             <div class="modal-footer">
@@ -1776,7 +1924,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             $minimo = (int) $item['nivel_minimo'];
             $emprestavel = estoqueEmprestavel($item);
             $totalEmEstoque = $qtdDisp + $qtdManut + $qtdIndisp + $qtdRes;
-            $descLinha = trim(preg_replace('/\s+/', ' ', (string) ($item['descricao'] ?? '')) ?? '');
+            $descLinha = resumoDescricaoComponente($item['descricao'] ?? '', $item['especificacoes'] ?? '');
 
             $dadosJson = htmlspecialchars(json_encode([
                 'id_comp' => (int) $item['id_comp'],
@@ -1784,6 +1932,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                 'cat_nome' => (string) $item['cat_nome'],
                 'nome' => (string) $item['nome'],
                 'descricao' => (string) ($item['descricao'] ?? ''),
+                'especificacoes' => (string) ($item['especificacoes'] ?? ''),
                 'qtd_disponivel' => $qtdDisp,
                 'qtd_manutencao' => $qtdManut,
                 'qtd_indisponivel' => $qtdIndisp,
@@ -2028,6 +2177,43 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         atualizarResumoEstoqueModal();
     }
 
+    const MAX_SPEC_LINHAS = <?= ESPECIFICACOES_MAX_LINHAS ?>;
+    const MAX_SPEC_CHARS = <?= ESPECIFICACAO_MAX_CARACTERES ?>;
+    const MAX_DESC_CHARS = <?= DESCRICAO_COMPLETA_MAX_CARACTERES ?>;
+
+    function trocarAbaEditar(aba) {
+        const destino = aba === 'estoque' ? 'estoque' : 'caracteristicas';
+        const sw = document.getElementById('editarTabsSwitch');
+        const tabCar = document.getElementById('tabEditarCaracteristicas');
+        const tabEst = document.getElementById('tabEditarEstoque');
+        const painelCar = document.getElementById('painelEditarCaracteristicas');
+        const painelEst = document.getElementById('painelEditarEstoque');
+        if (sw) sw.dataset.aba = destino;
+        if (tabCar) tabCar.setAttribute('aria-selected', destino === 'caracteristicas' ? 'true' : 'false');
+        if (tabEst) tabEst.setAttribute('aria-selected', destino === 'estoque' ? 'true' : 'false');
+        if (painelCar) painelCar.hidden = destino !== 'caracteristicas';
+        if (painelEst) painelEst.hidden = destino !== 'estoque';
+        const body = document.querySelector('#modalEditar .modal-body');
+        if (body) body.scrollTop = 0;
+    }
+
+    document.getElementById('editarTabsSwitch')?.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            const atual = this.dataset.aba === 'estoque' ? 'caracteristicas' : 'estoque';
+            trocarAbaEditar(atual);
+            document.getElementById(atual === 'estoque' ? 'tabEditarEstoque' : 'tabEditarCaracteristicas')?.focus();
+        }
+    });
+
+    function atualizarContadorDescricaoModal() {
+        const campo = document.getElementById('editarDescricao');
+        const contador = document.getElementById('editarDescricaoContador');
+        if (campo && contador) {
+            contador.textContent = campo.value.length + '/' + MAX_DESC_CHARS;
+        }
+    }
+
     function abrirModalEditarCard(card) {
         if (!card) return;
         const d = JSON.parse(card.getAttribute('data-item') || '{}');
@@ -2040,7 +2226,13 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         document.getElementById('editarNome').value = d.nome || '';
         document.getElementById('editarCategoria').value = String(d.id_cat || '');
         document.getElementById('editarMaxUser').value = String(d.qtd_max_user != null ? d.qtd_max_user : 1);
+
+        const specCampo = document.getElementById('editarEspecificacoes');
+        specCampo.value = d.especificacoes || '';
+        specCampo.dispatchEvent(new Event('especificacoes:sincronizar'));
+
         document.getElementById('editarDescricao').value = d.descricao || '';
+        atualizarContadorDescricaoModal();
         document.getElementById('editarQtdDisponivel').value = String(d.qtd_disponivel != null ? d.qtd_disponivel : 0);
         document.getElementById('editarQtdManutencao').value = String(d.qtd_manutencao != null ? d.qtd_manutencao : 0);
         document.getElementById('editarQtdIndisponivel').value = String(d.qtd_indisponivel != null ? d.qtd_indisponivel : 0);
@@ -2067,6 +2259,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         }
 
         document.getElementById('editarNomeErro').style.display = 'none';
+        const specErroEl = document.getElementById('editarSpecErro');
+        if (specErroEl) { specErroEl.textContent = ''; specErroEl.style.display = 'none'; }
+        trocarAbaEditar('caracteristicas');
         const modal = document.getElementById('modalEditar');
         modal.classList.add('open');
         modal.querySelector('.modal-body').scrollTop = 0;
@@ -2134,15 +2329,42 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     document.getElementById('formEditar').addEventListener('submit', function (e) {
         const nome = document.getElementById('editarNome').value.trim();
         const erroEl = document.getElementById('editarNomeErro');
+        const specErroEl = document.getElementById('editarSpecErro');
+        const specLinhas = (document.getElementById('editarEspecificacoes').value || '')
+            .split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+
         if (nome === '') {
             e.preventDefault();
+            trocarAbaEditar('caracteristicas');
             erroEl.style.display = 'block';
             document.getElementById('editarNome').focus();
-        } else {
-            erroEl.style.display = 'none';
+            return;
         }
+        erroEl.style.display = 'none';
+
+        let erroSpec = '';
+        if (specLinhas.length > MAX_SPEC_LINHAS) {
+            erroSpec = 'Especificações técnicas aceitam no máximo ' + MAX_SPEC_LINHAS + ' linhas.';
+        } else {
+            for (let i = 0; i < specLinhas.length; i++) {
+                if (specLinhas[i].length > MAX_SPEC_CHARS) {
+                    erroSpec = 'A linha ' + (i + 1) + ' das especificações técnicas deve ter no máximo ' + MAX_SPEC_CHARS + ' caracteres.';
+                    break;
+                }
+            }
+        }
+        if (erroSpec !== '') {
+            e.preventDefault();
+            trocarAbaEditar('caracteristicas');
+            specErroEl.textContent = erroSpec;
+            specErroEl.style.display = 'block';
+            return;
+        }
+        specErroEl.textContent = '';
+        specErroEl.style.display = 'none';
     });
 </script>
+<script src="<?= htmlspecialchars($basePath . '/assets/js/especificacoes-editor.js?v=1', ENT_QUOTES, 'UTF-8') ?>"></script>
 
 </body>
 </html>

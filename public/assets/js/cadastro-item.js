@@ -5,7 +5,18 @@
     const form = document.getElementById('formCadastro');
     const input = document.getElementById('inputImagem');
     const area = document.getElementById('uploadArea');
-    const campos = ['nome', 'id_cat', 'descricao_curta', 'descricao_completa', 'qtd_disponivel', 'qtd_max_user', 'qtd_minima'];
+    const campos = ['nome', 'id_cat', 'especificacoes', 'descricao_completa', 'qtd_disponivel', 'qtd_max_user', 'qtd_minima'];
+    const maxSpecLinhas = Number(config.maxSpecLinhas || 4);
+    const maxSpecChars = Number(config.maxSpecChars || 60);
+    const maxDescChars = Number(config.maxDescChars || 1000);
+    const descCompletaInput = form.elements.namedItem('descricao_completa');
+    const descCompletaContador = document.getElementById('descCompletaContador');
+    const atualizarContadorDesc = () => {
+        if (!descCompletaInput || !descCompletaContador) return;
+        descCompletaContador.textContent = descCompletaInput.value.length + '/' + maxDescChars;
+    };
+    descCompletaInput?.addEventListener('input', atualizarContadorDesc);
+    atualizarContadorDesc();
     const chave = 'item:' + config.usuario;
     const tipos = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     let imagem = null;
@@ -110,9 +121,14 @@
                 campos.forEach(nome => {
                     if (typeof salvo.valores?.[nome] !== 'string') return;
                     const campo = form.elements.namedItem(nome);
+                    if (!campo) return;
                     if (campo.tagName === 'SELECT' && !Array.from(campo.options).some(opcao => opcao.value === salvo.valores[nome])) return;
                     campo.value = salvo.valores[nome];
+                    if (nome === 'especificacoes') {
+                        campo.dispatchEvent(new Event('especificacoes:sincronizar'));
+                    }
                 });
+                atualizarContadorDesc();
             }
             if (salvo.imagem instanceof Blob && tipos.includes(salvo.imagem.type) && salvo.imagem.size <= 5 * 1024 * 1024) {
                 imagem = new File([salvo.imagem], salvo.nomeImagem || 'imagem', { type: salvo.imagem.type });
@@ -169,8 +185,19 @@
         const erros = [];
         if (!form.elements.namedItem('nome').value.trim()) erros.push('Nome do item é obrigatório.');
         if (!form.elements.namedItem('id_cat').value) erros.push('Selecione uma categoria.');
-        if (form.elements.namedItem('descricao_curta').value.trim().length > 500) erros.push('Especificações Técnicas devem ter no máximo 500 caracteres.');
-        if (form.elements.namedItem('descricao_completa').value.trim().length > 500) erros.push('Descrição completa deve ter no máximo 500 caracteres.');
+        const specsLinhas = (form.elements.namedItem('especificacoes')?.value || '')
+            .split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (specsLinhas.length > maxSpecLinhas) {
+            erros.push('Especificações técnicas aceitam no máximo ' + maxSpecLinhas + ' linhas.');
+        }
+        specsLinhas.forEach((linha, idx) => {
+            if (linha.length > maxSpecChars) {
+                erros.push('A linha ' + (idx + 1) + ' das especificações técnicas deve ter no máximo ' + maxSpecChars + ' caracteres.');
+            }
+        });
+        if (form.elements.namedItem('descricao_completa').value.trim().length > maxDescChars) {
+            erros.push('Descrição completa deve ter no máximo ' + maxDescChars + ' caracteres.');
+        }
         if (erros.length) { alert(erros.join('\n')); return; }
         enviando = true;
         const botao = form.querySelector('[type="submit"]');

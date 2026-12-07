@@ -1,0 +1,120 @@
+/* Editor de especificações técnicas — uma linha por especificação (máx. 4). */
+.spec-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.spec-lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.spec-linha {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px 4px 12px;
+    background-color: var(--bg-subpainel);
+    border: 1.5px solid var(--borda-padrao);
+    border-radius: 10px;
+    transition: border-color 0.2s;
+    animation: specEntrar 0.18s ease;
+}
+
+.spec-linha:focus-within { border-color: var(--borda-foco); }
+.spec-linha.excedeu { border-color: var(--borda-erro); }
+
+.spec-seta {
+    color: var(--texto-auxiliar);
+    font-weight: 700;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.spec-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--texto-principal);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.spec-input::placeholder { color: var(--texto-placeholder); }
+
+.spec-chars {
+    font-size: 0.72rem;
+    color: var(--texto-auxiliar);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.spec-linha.excedeu .spec-chars { color: var(--cor-erro-claro); font-weight: 700; }
+
+.spec-remover {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--texto-suave);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.spec-remover:hover { background-color: var(--bg-controle-hover); color: var(--texto-principal); }
+
+.spec-rodape {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.spec-adicionar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px dashed var(--borda-forte);
+    background: transparent;
+    color: var(--texto-secundario);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+}
+
+.spec-adicionar:hover:not(:disabled) { border-color: var(--borda-destaque); color: var(--texto-principal); }
+.spec-adicionar:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.spec-dica {
+    font-size: 0.75rem;
+    color: var(--texto-auxiliar);
+}
+
+@keyframes specEntrar {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spec-linha { animation: none; }
+}
