@@ -81,61 +81,10 @@ try {
 ?>
 
 <style>
-    html, body {
-        height: 100%;
-    }
-
-    body {
-        display: flex;
-        flex-direction: column;
-        height: 100dvh;
-        min-height: 100dvh;
-        overflow: hidden;
-    }
-
-    .navbar {
-        flex-shrink: 0;
-    }
-
     .main {
-        flex: 1;
-        width: 100%;
-        padding: 24px 48px;
+        padding: 60px 48px 80px;
         max-width: 1300px;
         margin: 0 auto;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-    }
-
-    .dropdown-form {
-        margin: 0;
-        border-bottom: 1px solid var(--borda-padrao);
-    }
-
-    .dropdown-item-btn {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 14px 20px;
-        background: none;
-        border: none;
-        color: var(--texto-principal);
-        font: 400 0.9rem/1.3 'Segoe UI', Arial, sans-serif;
-        text-align: left;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: background-color 0.15s;
-    }
-
-    .dropdown-item-btn:hover { background-color: var(--bg-hover-menu); }
-
-    .dropdown-item-btn svg {
-        width: 18px;
-        height: 18px;
-        color: var(--texto-secundario);
-        flex-shrink: 0;
     }
 
     /* ── Seção de estatísticas ─────────────── */
@@ -150,7 +99,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: clamp(32px, 5vh, 56px);
+        margin-bottom: 64px;
     }
 
     /* Card esquerdo — usuários ativos */
@@ -244,10 +193,10 @@ try {
 
     /* ── Seção: Acessar funcionalidades ───── */
     .section-title {
-        font-size: clamp(2.1rem, 3.6vw, 2.8rem);
+        font-size: 2.8rem;
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: clamp(20px, 3vh, 32px);
+        margin-bottom: 32px;
     }
 
     .funcionalidades-grid {
@@ -380,18 +329,12 @@ try {
     .choice-cancel:hover { color: var(--texto-suave); }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 900px), (max-height: 560px) {
-        body {
-            height: auto;
-            overflow-y: auto;
-        }
-        .main {
-            justify-content: flex-start;
-            padding: 36px 20px 48px;
-        }
+    @media (max-width: 1100px) {
+        .funcionalidades-grid { grid-template-columns: repeat(3, 1fr); }
     }
 
     @media (max-width: 900px) {
+        .main { padding: 40px 20px 60px; }
         .ocorrencia-row { flex-direction: column; }
         .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
         .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
@@ -427,20 +370,6 @@ try {
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
-                <?php foreach (['estudante' => 'Entrar como Estudante', 'laboratorista' => 'Entrar como Laboratorista'] as $modo => $rotulo): ?>
-                <form method="POST" action="./visualizar.php" class="dropdown-form">
-                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
-                    <input type="hidden" name="visualizacao" value="<?= $modo ?>">
-                    <button type="submit" class="dropdown-item-btn" role="menuitem">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                            <circle cx="12" cy="12" r="3"/>
-                        </svg>
-                        <?= $rotulo ?>
-                    </button>
-                </form>
-                <?php endforeach; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -564,6 +493,7 @@ try {
 
     </div>
 </main>
+<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 
 <!-- ══════ MODAL: Controlar Dados ══════ -->
