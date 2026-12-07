@@ -100,7 +100,7 @@ try {
     .main {
         flex: 1;
         width: 100%;
-        padding: 24px 48px;
+        padding: 16px 48px 56px;
         max-width: 1300px;
         margin: 0 auto;
         display: flex;
@@ -259,13 +259,15 @@ try {
     .func-card {
         background-color: var(--bg-modal);
         border-radius: 16px;
-        padding: 28px 24px 36px;
+        min-height: 210px;
+        padding: 32px 26px 38px;
         border: none;
         text-decoration: none;
         color: var(--texto-principal);
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        justify-content: space-between;
+        gap: 28px;
         transition: background-color 0.18s;
         cursor: pointer;
         width: 100%;
@@ -380,7 +382,7 @@ try {
     .choice-cancel:hover { color: var(--texto-suave); }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 900px), (max-height: 560px) {
+    @media (max-width: 900px), (max-height: 600px) {
         body {
             height: auto;
             overflow-y: auto;
