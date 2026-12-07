@@ -346,6 +346,38 @@ require_once 'includes/header.php';
 
             .how-to-title { font-size: 1.9rem; }
         }
+
+        .site-footer {
+            border-top: 1px solid var(--borda-sutil);
+            padding: 18px 40px 22px;
+            color: var(--texto-auxiliar);
+            font-size: 0.85rem;
+            letter-spacing: 0.04em;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .site-footer .github-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--texto-auxiliar);
+            transition: color 0.15s;
+        }
+
+        .site-footer .github-link:hover {
+            color: var(--texto-principal);
+        }
+
+        .site-footer .github-link svg {
+            width: 17px;
+            height: 17px;
+        }
+
+        @media (max-width: 860px) {
+            .site-footer { padding: 16px 20px 20px; }
+        }
     </style>
 </head>
 <body>
@@ -566,6 +598,16 @@ require_once 'includes/header.php';
     <?php endif; ?>
 
 </main>
+
+<footer class="site-footer">
+    <span>C.I.R.C.U.I.T.O.</span>
+    <span style="color: var(--texto-auxiliar); font-size: 0.8rem;">• <?= htmlspecialchars($usuario_tipo_conta) ?></span>
+    <a class="github-link" href="https://github.com/" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.71.5.1.68-.22.68-.5 0-.24-.01-1.03-.01-1.87-2.78.62-3.37-1.2-3.37-1.2-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.58 2.36 1.12 2.94.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.09 0-1.13.39-2.06 1.03-2.79-.1-.26-.45-1.31.1-2.74 0 0 .84-.28 2.75 1.07A9.3 9.3 0 0 1 12 6.98c.85 0 1.71.12 2.51.35 1.9-1.35 2.74-1.07 2.74-1.07.55 1.43.2 2.48.1 2.74.64.73 1.03 1.66 1.03 2.79 0 3.96-2.34 4.82-4.57 5.08.36.32.69.95.69 1.93 0 1.39-.01 2.5-.01 2.85 0 .27.18.6.69.5A10.24 10.24 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"/>
+        </svg>
+    </a>
+</footer>
 
 <script>
     function scrollCarousel(id, direction) {

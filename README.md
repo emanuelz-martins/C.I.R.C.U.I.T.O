@@ -35,7 +35,7 @@
 |---|---|---|
 | **Google** | ID token RS256 assinado pelo Google; domínio e formato do e-mail institucional IFFar validados no servidor | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
 | **SIGAA** | Serviço institucional do IFFar (`tipo=S`) com confirmação obrigatória de nome e e-mail no primeiro acesso | Novos usuários começam como `estudante`; mantém o perfil atribuído pelo administrador |
-| **Local** | Login e senha com hash (`password_verify`) armazenados no banco local | Mantém o perfil salvo no banco |
+| **Local** *(somente branch `local`)* | Login e senha com hash (`password_verify`) armazenados no banco local para testes | Mantém o perfil salvo no banco |
 
 ---
 
@@ -53,6 +53,7 @@ C.I.R.C.U.I.T.O/
 │   └── painel-estudante.png
 ├── docs/                             # Documentações, guias de configuração e regras de negócio
 │   ├── ATUALIZACAO_PHPMYADMIN.md
+│   ├── BRANCH_LOCAL.md
 │   ├── EMAIL_CONTA.md
 │   ├── LOGIN_GOOGLE.md
 │   ├── PAINEL_LABORATORISTA.md
@@ -144,4 +145,5 @@ python scripts/requirements.py
 | [`docs/EMAIL_CONTA.md`](docs/EMAIL_CONTA.md) | Obrigatoriedade de nome e confirmação de e-mail no primeiro acesso SIGAA, troca de e-mail por código e configuração SMTP |
 | [`docs/REGRAS_IMAGENS.md`](docs/REGRAS_IMAGENS.md) | Diretórios, validação de formato/tamanho e substituição de fotos de perfil e imagens de componentes |
 | [`docs/ATUALIZACAO_PHPMYADMIN.md`](docs/ATUALIZACAO_PHPMYADMIN.md) | Procedimento seguro de backup e importação do `schema.sql` no phpMyAdmin antes de publicar alterações |
+| [`docs/BRANCH_LOCAL.md`](docs/BRANCH_LOCAL.md) | Funcionamento da branch `local` para testes, diferenças em relação à `main` (login Local e rodapés nos painéis admin/laboratorista) e regra de atualização contínua |
 | [`src/database/README.md`](src/database/README.md) | Referência rápida do modelo físico MySQL e importação do schema |
