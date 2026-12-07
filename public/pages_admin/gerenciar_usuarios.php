@@ -1138,6 +1138,18 @@ require_once '../includes/header.php';
         flex-shrink: 0;
     }
     .edit-aviso-icon svg { width: 20px; height: 20px; }
+    .auto-block-icon {
+        background: var(--bg-alerta-icone);
+        color: var(--cor-alerta);
+    }
+    .auto-block-link {
+        color: var(--link-cor);
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        transition: opacity 0.15s;
+    }
+    .auto-block-link:hover { opacity: 0.82; }
 
     .edit-user-summary {
         display: flex;
@@ -1337,7 +1349,10 @@ require_once '../includes/header.php';
             $preBadgeTitle = $preBloqueadoManual
                 ? (string) ($u['pre_bloqueio_motivo'] ?? '')
                 : ($motivoAuto !== '' ? $motivoAuto : ((int) ($u['bloqueado'] ?? 0) === 1 ? 'Usuário bloqueado' : ''));
-            $mostrarOpcaoPreblock = $preBloqueadoManual || !$preBloqueadoAuto;
+            $preBlockMode = $preBloqueadoManual
+                ? 'remover_manual'
+                : ($preBloqueadoAuto ? 'auto' : 'bloquear');
+            $preBlockIsUnblock = ($preBlockMode !== 'bloquear');
         ?>
         <div class="user-card <?= trim($cardClass) ?>" id="card-<?= $u['id_user'] ?>" data-user-id="<?= (int) $u['id_user'] ?>" data-ordem-nome="<?= (int) $u['ordem_nome'] ?>">
 
@@ -1452,9 +1467,9 @@ require_once '../includes/header.php';
                     </button>
 
                     <button
-                        class="<?= $preBloqueadoManual ? 'unblock' : 'danger' ?>"
+                        class="<?= $preBlockIsUnblock ? 'unblock' : 'danger' ?>"
                         id="btn-preblock-<?= $u['id_user'] ?>"
-                        style="<?= $mostrarOpcaoPreblock ? '' : 'display:none' ?>"
+                        data-pre-mode="<?= $preBlockMode ?>"
                         onclick="togglePreBlock(<?= $u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>')"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -1463,7 +1478,7 @@ require_once '../includes/header.php';
                             <line x1="12" y1="8" x2="12" y2="12"/>
                             <line x1="12" y1="16" x2="12.01" y2="16"/>
                         </svg>
-                        <?= $preBloqueadoManual ? 'Remover bloqueio' : 'Bloquear' ?>
+                        <?= $preBlockIsUnblock ? 'Remover bloqueio' : 'Bloquear' ?>
                     </button>
 
                     <button
@@ -1596,6 +1611,40 @@ require_once '../includes/header.php';
         <div class="modal-actions">
             <button class="btn-cancel" onclick="closeNoticeModal()">Cancelar</button>
             <button class="btn-send" id="btnSend" onclick="sendNotice()">Enviar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════ MODAL BLOQUEIO AUTOMÁTICO ══════════════════ -->
+<div class="perfil-overlay" id="autoBlockModal" onclick="if (event.target === this) closeAutoBlockModal()">
+    <div class="perfil-modal perfil-modal-sm" role="dialog" aria-modal="true" aria-labelledby="autoBlockTitle">
+        <div class="perfil-modal-header">
+            <div>
+                <h2 id="autoBlockTitle">Bloqueio automático</h2>
+                <p>Usuário: <strong id="autoBlockUserName">—</strong></p>
+            </div>
+            <button type="button" class="perfil-close" onclick="closeAutoBlockModal()" aria-label="Fechar aviso">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+
+        <div class="edit-aviso-box">
+            <span class="edit-aviso-icon auto-block-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="8" x2="12" y2="12"/>
+                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+            </span>
+            <div>
+                <p>O desbloqueio só acontece quando o usuário devolver o produto — assim que a devolução for confirmada, ele será desbloqueado automaticamente.</p>
+                <p style="margin-top:8px;">Caso ele já tenha devolvido, <a href="./dados_pedido.php" class="auto-block-link">clique aqui</a>.</p>
+            </div>
+        </div>
+
+        <div class="perfil-modal-actions">
+            <button type="button" class="perfil-btn-save" id="btnAutoBlockOk" onclick="closeAutoBlockModal()">Entendi</button>
         </div>
     </div>
 </div>
@@ -1894,7 +1943,7 @@ function toggleBlock(id) {
 
         const preBadge = document.getElementById('prebadge-' + id);
         const btnPre = document.getElementById('btn-preblock-' + id);
-        const preManualAtivo = (data.pre_manual_ativo ?? false) === true || (data.pre_manual_ativo ?? 0) === 1 || (btnPre && btnPre.textContent.toLowerCase().includes('remover'));
+        const preManualAtivo = (data.pre_manual_ativo ?? false) === true || (data.pre_manual_ativo ?? 0) === 1;
         const preManualLabel = (data.pre_manual_label || '').trim();
         const preAutoAtivo = (data.pre_bloqueado_auto ?? false) === true || (data.pre_bloqueado_auto ?? 0) === 1;
         const motivoAuto = (data.motivo_auto || '').trim();
@@ -1908,7 +1957,7 @@ function toggleBlock(id) {
                 preBadge.textContent = preManualAtivo ? (preManualLabel || 'Bloqueado') : (preAutoAtivo ? 'Bloqueado, automaticamente.' : 'Bloqueado');
                 if (!preManualAtivo) preBadge.title = motivoAuto || 'Usuário bloqueado';
             }
-            if (btnPre && !preManualAtivo && preAutoAtivo) btnPre.style.display = 'none';
+            atualizarBotaoPreBlock(btnPre, preManualAtivo, preAutoAtivo);
             btn.className = 'ban';
             btn.style.display = '';
             btn.innerHTML = svgLockOpen() + ' Remover banimento';
@@ -1922,7 +1971,6 @@ function toggleBlock(id) {
                     preBadge.textContent = 'Bloqueado';
                     preBadge.title = '';
                 }
-                if (btnPre) btnPre.style.display = '';
             } else if (!preManualAtivo && preAutoAtivo) {
                 card.classList.add('prebloqueado');
                 if (preBadge) {
@@ -1930,11 +1978,10 @@ function toggleBlock(id) {
                     preBadge.textContent = 'Bloqueado, automaticamente.';
                     preBadge.title = motivoAuto || 'Bloqueado automático';
                 }
-                if (btnPre) btnPre.style.display = 'none';
             } else if (preManualAtivo) {
-                if (btnPre) btnPre.style.display = '';
                 if (preBadge) preBadge.textContent = preManualLabel || 'Bloqueado';
             }
+            atualizarBotaoPreBlock(btnPre, preManualAtivo, preAutoAtivo);
             badge.style.display = 'none';
             btn.className = 'ban';
             btn.style.display = preManualAtivo || preAutoAtivo ? '' : 'none';
@@ -1946,11 +1993,51 @@ function toggleBlock(id) {
     .catch(() => showToast('Falha de comunicação.', 'error'));
 }
 
+function svgAlertCircle() {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+}
+
+function atualizarBotaoPreBlock(botao, preManualAtivo, preAutoAtivo) {
+    if (!botao) return;
+    botao.style.display = '';
+    if (preManualAtivo) {
+        botao.className = 'unblock';
+        botao.dataset.preMode = 'remover_manual';
+        botao.innerHTML = svgAlertCircle() + ' Remover bloqueio';
+    } else if (preAutoAtivo) {
+        botao.className = 'unblock';
+        botao.dataset.preMode = 'auto';
+        botao.innerHTML = svgAlertCircle() + ' Remover bloqueio';
+    } else {
+        botao.className = 'danger';
+        botao.dataset.preMode = 'bloquear';
+        botao.innerHTML = svgAlertCircle() + ' Bloquear';
+    }
+}
+
+function openAutoBlockModal(nome) {
+    const nomeEl = document.getElementById('autoBlockUserName');
+    if (nomeEl) nomeEl.textContent = nome || 'Usuário';
+    const modal = document.getElementById('autoBlockModal');
+    if (!modal) return;
+    modal.classList.add('open');
+    setTimeout(() => document.getElementById('btnAutoBlockOk')?.focus(), 50);
+}
+
+function closeAutoBlockModal() {
+    document.getElementById('autoBlockModal')?.classList.remove('open');
+}
+
 function togglePreBlock(id, nome) {
     closeAllMenus();
 
     const btn = document.getElementById('btn-preblock-' + id);
-    const removendo = btn && btn.textContent.toLowerCase().includes('remover');
+    const modo = btn?.dataset.preMode || 'bloquear';
+    if (modo === 'auto') {
+        openAutoBlockModal(nome);
+        return;
+    }
+    const removendo = modo === 'remover_manual';
 
     let motivo = '';
     if (!removendo) {
@@ -1991,11 +2078,7 @@ function togglePreBlock(id, nome) {
                 badge.textContent = preManualLabel || 'Bloqueado';
                 badge.title = data.motivo || '';
             }
-            if (botao) {
-                botao.style.display = '';
-                botao.className = 'unblock';
-                botao.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Remover bloqueio`;
-            }
+            atualizarBotaoPreBlock(botao, true, preAutoAtivo);
             showToast('Usuário bloqueado e notificado.', 'error');
         } else {
             const badgeBloqueado = document.getElementById('badge-' + id);
@@ -2007,7 +2090,6 @@ function togglePreBlock(id, nome) {
                     badge.textContent = preAutoAtivo ? 'Bloqueado, automaticamente.' : 'Bloqueado';
                     badge.title = motivoAuto || (aindaBloqueado ? 'Usuário bloqueado' : 'Bloqueado automático');
                 }
-                if (botao && preAutoAtivo) botao.style.display = 'none';
             } else {
                 card.classList.remove('prebloqueado');
                 if (badge) {
@@ -2015,14 +2097,8 @@ function togglePreBlock(id, nome) {
                     badge.textContent = 'Bloqueado';
                     badge.title = '';
                 }
-                if (botao) botao.style.display = '';
             }
-            if (botao) {
-                if (!(preAutoAtivo && !aindaBloqueado)) {
-                    botao.className = 'danger';
-                    botao.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Bloquear`;
-                }
-            }
+            atualizarBotaoPreBlock(botao, false, preAutoAtivo);
             showToast('Bloqueio removido.', 'success');
         }
         const banir = document.getElementById('btn-block-' + id);
@@ -2449,6 +2525,7 @@ document.addEventListener('keydown', e => {
             closeEditFieldModal();
             return;
         }
+        if (document.getElementById('autoBlockModal').classList.contains('open')) closeAutoBlockModal();
         if (document.getElementById('editAvisoModal').classList.contains('open')) closeEditAvisoModal();
         if (document.getElementById('filterModal').classList.contains('open'))    fecharFiltroAvisos();
         if (document.getElementById('noticeModal').classList.contains('open'))    closeNoticeModal();
