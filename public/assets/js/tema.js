@@ -56,7 +56,17 @@
     }
 
     window.setTheme = function (tema) {
-        aplicarTema(tema, true);
+        var anterior = temaAtual;
+        var novo = normalizarTema(tema);
+        aplicarTema(novo, true);
+        if (novo !== anterior && window.circuitoHistoricoNavegador && typeof window.circuitoHistoricoNavegador.registrar === 'function') {
+            window.circuitoHistoricoNavegador.registrar({
+                titulo: novo === 'claro' ? 'Trocou tema para Claro' : 'Trocou tema para Escuro',
+                descricao: 'Preferência de aparência salva no navegador.',
+                categoria: 'Aparência',
+                tom: 'info',
+            });
+        }
     };
 
     aplicarTema(lerTemaSalvo(), false);

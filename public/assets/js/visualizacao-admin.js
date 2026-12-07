@@ -30,6 +30,14 @@
         const voltar = document.createElement('a');
         voltar.href = config.voltar;
         voltar.textContent = 'Voltar ao administrador';
+        voltar.addEventListener('click', () => {
+            window.circuitoHistoricoNavegador?.registrar({
+                titulo: 'Voltou ao painel do Administrador',
+                descricao: 'Encerrou a visualização de ' + config.modo + '.',
+                categoria: 'Visualização',
+                tom: 'neutro',
+            });
+        });
         faixa.append(rotulo, voltar);
         document.body.prepend(faixa);
     }

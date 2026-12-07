@@ -127,7 +127,7 @@ try {
         $opcoes = relatorioOpcoes($pdo, $tipo);
     } elseif (in_array($view, ['historico', 'recebidos', 'arquivados'], true)) {
         $historico = relatorioHistorico($pdo, $autor, $view, $tipo, $pagina, $admin);
-        if ($metodo === 'GET') {
+        if ($metodo === 'GET' && !$admin) {
             relatorioAuditar($pdo, $autor, 'relatorio_listado', ['lista' => $view, 'tipo' => $tipo, 'pagina' => $pagina]);
         }
     } else {

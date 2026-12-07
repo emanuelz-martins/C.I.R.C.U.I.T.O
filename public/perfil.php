@@ -72,6 +72,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar-
     }
 }
 
+if ($ehAdmin && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && ($_GET['formato'] ?? '') === 'json_historico') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        $idAdmin = (int) ($_SESSION['auth_user']['id'] ?? 0);
+        $dadosHist = listarHistoricoAdmin(db(), $idAdmin, $filtroHistoricoAdmin, $paginaHistoricoAdmin);
+        echo json_encode(['ok' => true] + $dadosHist, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (Throwable $erro) {
+        error_log('Histórico admin JSON: ' . $erro::class . ' (' . $erro->getCode() . ')');
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Não foi possível carregar o histórico agora.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
 $page_title = 'Perfil';
 require_once __DIR__ . '/includes/header.php';
 $usuario_role = match ($perfilAtual) {
@@ -602,30 +617,108 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             font-weight: 650;
         }
         .admin-historico-filtros {
-            display: flex;
+            position: relative;
+            isolation: isolate;
+            display: inline-flex;
             flex-wrap: wrap;
-            gap: 8px;
+            align-items: center;
+            gap: 6px;
+            padding: 5px;
             margin-bottom: 18px;
-        }
-        .admin-historico-filtros a {
-            padding: 6px 14px;
             border-radius: 999px;
             background: var(--bg-controle);
             border: 1px solid var(--borda-controle);
+        }
+        .admin-filtro-indicador {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 0;
+            border-radius: 999px;
+            background: var(--bg-acao-primaria);
+            pointer-events: none;
+            opacity: 0;
+            transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+        }
+        .admin-historico-filtros a {
+            position: relative;
+            z-index: 1;
+            padding: 7px 14px;
+            border-radius: 999px;
+            background: transparent;
+            border: 1px solid transparent;
             color: var(--texto-secundario);
             font-size: .82rem;
-            font-weight: 600;
+            font-weight: 650;
             text-decoration: none;
-            transition: background-color .15s, color .15s, border-color .15s;
+            transition: color 200ms ease, background-color 180ms ease;
+            white-space: nowrap;
         }
-        .admin-historico-filtros a:hover {
-            background: var(--bg-controle-hover);
+        .admin-historico-filtros a:hover:not(.ativo) {
             color: var(--texto-principal);
+            background: var(--bg-controle-hover);
         }
         .admin-historico-filtros a.ativo {
-            background: var(--bg-acao-primaria);
-            border-color: var(--bg-acao-primaria);
             color: var(--texto-acao-primaria);
+        }
+        .admin-historico-filtros.sem-indicador a.ativo {
+            background: var(--bg-acao-primaria);
+        }
+        .admin-nav-barra {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 12px 16px;
+            margin-bottom: 14px;
+            border-radius: 12px;
+            background: var(--bg-subpainel);
+            border: 1px solid var(--borda-padrao);
+            color: var(--texto-secundario);
+            font-size: .84rem;
+            animation: adminPainelEntrar 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .admin-nav-barra span {
+            flex: 1;
+            min-width: 200px;
+        }
+        .admin-nav-barra button {
+            padding: 7px 14px;
+            border-radius: 8px;
+            background: var(--bg-controle);
+            border: 1px solid var(--borda-controle);
+            color: var(--texto-principal);
+            font-size: .8rem;
+            font-weight: 600;
+            white-space: nowrap;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: background-color .15s, border-color .15s, color .15s;
+        }
+        .admin-nav-barra button:hover {
+            background: var(--bg-erro-hover);
+            border-color: var(--borda-erro);
+            color: var(--cor-erro-claro);
+        }
+        .admin-historico-conteudo {
+            transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .admin-historico-conteudo.carregando {
+            opacity: .42;
+            transform: translateY(4px);
+            pointer-events: none;
+        }
+        @keyframes adminPainelEntrar {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes adminCardEntrar {
+            from { opacity: 0; transform: translateY(10px) scale(0.99); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        #adminPerfil [role="tabpanel"]:not([hidden]) {
+            animation: adminPainelEntrar 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
         .admin-log-card {
             background-color: var(--bg-superficie);
@@ -636,6 +729,26 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             align-items: center;
             justify-content: space-between;
             gap: 16px;
+            animation: adminCardEntrar 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation-delay: var(--card-delay, 0ms);
+            transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease;
+        }
+        .admin-log-card:hover {
+            transform: translateY(-1px);
+            border-color: var(--borda-forte);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .admin-filtro-indicador,
+            .admin-historico-conteudo,
+            .admin-log-card,
+            .admin-nav-barra,
+            #adminPerfil [role="tabpanel"]:not([hidden]) {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
+        @media (max-width: 640px) {
+            .admin-historico-filtros { border-radius: 16px; }
         }
         .admin-log-info {
             flex: 1;
@@ -1171,16 +1284,18 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
         <div id="adminPainelHistorico" role="tabpanel" aria-labelledby="adminTabHistorico" tabindex="0"<?= $abaAdmin !== 'historico' ? ' hidden' : '' ?>>
             <div class="admin-historico-topo">
                 <h2 class="section-title">Histórico de ações</h2>
-                <?php if (is_array($historicoAdmin)): ?>
-                    <span class="admin-historico-total">
+                <span class="admin-historico-total" id="adminHistoricoTotal">
+                    <?php if (is_array($historicoAdmin)): ?>
                         <?= $historicoAdmin['total'] ?> <?= $historicoAdmin['total'] === 1 ? 'registro' : 'registros' ?>
-                    </span>
-                <?php endif; ?>
+                    <?php endif; ?>
+                </span>
             </div>
 
-            <div class="admin-historico-filtros" aria-label="Filtrar histórico de ações">
+            <div class="admin-historico-filtros sem-indicador" id="adminHistoricoFiltros" aria-label="Filtrar histórico de ações">
+                <span class="admin-filtro-indicador" id="adminFiltroIndicador" aria-hidden="true"></span>
                 <?php foreach (AUDITORIA_ADMIN_FILTROS as $chaveFiltro => $rotuloFiltro): ?>
                     <a href="?aba=historico<?= $chaveFiltro !== 'todos' ? '&amp;filtro=' . urlencode($chaveFiltro) : '' ?>#adminPerfil"
+                       data-filtro="<?= htmlspecialchars($chaveFiltro) ?>"
                        class="<?= $filtroHistoricoAdmin === $chaveFiltro ? 'ativo' : '' ?>"
                        <?= $filtroHistoricoAdmin === $chaveFiltro ? 'aria-current="true"' : '' ?>>
                         <?= htmlspecialchars($rotuloFiltro) ?>
@@ -1188,10 +1303,15 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 <?php endforeach; ?>
             </div>
 
+            <div class="admin-historico-conteudo" id="adminHistoricoConteudo">
             <?php if (!$db_ok || !is_array($historicoAdmin)): ?>
                 <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-erro-sutil); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-secundario);">
                     <h3 style="color: var(--cor-erro); margin-bottom: 8px;">Histórico indisponível</h3>
                     <p>Não foi possível carregar o histórico de ações da sua conta no momento.</p>
+                </div>
+            <?php elseif ($filtroHistoricoAdmin === 'navegador'): ?>
+                <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave);">
+                    <p>Carregando histórico salvo neste navegador…</p>
                 </div>
             <?php elseif (empty($historicoAdmin['itens'])): ?>
                 <div style="background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave);">
@@ -1201,8 +1321,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 </div>
             <?php else: ?>
                 <div class="orders-list">
-                    <?php foreach ($historicoAdmin['itens'] as $ev): ?>
-                        <article class="admin-log-card">
+                    <?php foreach ($historicoAdmin['itens'] as $indiceEv => $ev): ?>
+                        <article class="admin-log-card" style="--card-delay: <?= min($indiceEv * 32, 260) ?>ms">
                             <div class="admin-log-info">
                                 <p class="admin-log-titulo"><?= htmlspecialchars($ev['titulo']) ?></p>
                                 <?php if ($ev['descricao'] !== ''): ?>
@@ -1222,15 +1342,16 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 ?>
                     <nav class="admin-historico-paginacao" aria-label="Paginação do histórico">
                         <?php if ($historicoAdmin['pagina'] > 1): ?>
-                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] - 1 ?>#adminPerfil">← Anterior</a>
+                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] - 1 ?>#adminPerfil" data-pagina="<?= $historicoAdmin['pagina'] - 1 ?>">← Anterior</a>
                         <?php endif; ?>
                         <span>Página <?= $historicoAdmin['pagina'] ?></span>
                         <?php if ($historicoAdmin['tem_mais']): ?>
-                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] + 1 ?>#adminPerfil">Próxima →</a>
+                            <a href="?aba=historico<?= htmlspecialchars($baseFiltro) ?>&amp;pagina=<?= $historicoAdmin['pagina'] + 1 ?>#adminPerfil" data-pagina="<?= $historicoAdmin['pagina'] + 1 ?>">Próxima →</a>
                         <?php endif; ?>
                     </nav>
                 <?php endif; ?>
             <?php endif; ?>
+            </div>
         </div>
 
         <div id="adminPainelLimite" role="tabpanel" aria-labelledby="adminTabLimite" tabindex="0"<?= $abaAdmin !== 'limite' ? ' hidden' : '' ?>>
@@ -1304,6 +1425,248 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             }
 
             selecionar(abas.find(aba => aba.getAttribute('aria-selected') === 'true') || abas[0]);
+
+            /* ── Filtros animados + Histórico do Navegador (localStorage) ── */
+            const barraFiltros = document.getElementById('adminHistoricoFiltros');
+            const indicador = document.getElementById('adminFiltroIndicador');
+            const conteudo = document.getElementById('adminHistoricoConteudo');
+            const totalBadge = document.getElementById('adminHistoricoTotal');
+            const tabHistorico = document.getElementById('adminTabHistorico');
+            if (!barraFiltros || !conteudo) return;
+
+            const linksFiltro = [...barraFiltros.querySelectorAll('a[data-filtro]')];
+            let filtroAtual = <?= json_encode($filtroHistoricoAdmin, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            let reqSeq = 0;
+
+            function posicionarIndicador(link, imediato) {
+                if (!indicador || !link || !link.offsetWidth) return;
+                if (imediato) indicador.style.transition = 'none';
+                indicador.style.width = link.offsetWidth + 'px';
+                indicador.style.height = link.offsetHeight + 'px';
+                indicador.style.transform = 'translate(' + link.offsetLeft + 'px, ' + link.offsetTop + 'px)';
+                indicador.style.opacity = '1';
+                barraFiltros.classList.remove('sem-indicador');
+                if (imediato) {
+                    void indicador.offsetWidth;
+                    indicador.style.transition = '';
+                }
+            }
+
+            function atualizarTotal(n) {
+                if (!totalBadge) return;
+                const qtd = Number(n) || 0;
+                totalBadge.textContent = qtd + ' ' + (qtd === 1 ? 'registro' : 'registros');
+            }
+
+            function criarCard(ev, idx) {
+                const art = document.createElement('article');
+                art.className = 'admin-log-card';
+                art.style.setProperty('--card-delay', Math.min(idx * 32, 260) + 'ms');
+
+                const info = document.createElement('div');
+                info.className = 'admin-log-info';
+
+                const titulo = document.createElement('p');
+                titulo.className = 'admin-log-titulo';
+                titulo.textContent = ev.titulo || 'Ação registrada';
+                info.appendChild(titulo);
+
+                if (ev.descricao) {
+                    const desc = document.createElement('p');
+                    desc.className = 'admin-log-desc';
+                    desc.textContent = ev.descricao;
+                    info.appendChild(desc);
+                }
+
+                const dataEl = document.createElement('p');
+                dataEl.className = 'order-date';
+                dataEl.textContent = ev.data_hora_fmt || '—';
+                info.appendChild(dataEl);
+
+                const badge = document.createElement('span');
+                const tomValido = ['info', 'sucesso', 'alerta', 'erro', 'neutro'].includes(ev.tom) ? ev.tom : 'neutro';
+                badge.className = 'admin-log-badge tom-' + tomValido;
+                badge.textContent = ev.categoria || 'Sistema';
+
+                art.append(info, badge);
+                return art;
+            }
+
+            function criarCaixaVazia(texto) {
+                const box = document.createElement('div');
+                box.style.cssText = 'background-color: var(--bg-superficie); border: 1px solid var(--borda-padrao); border-radius: 16px; padding: 40px; text-align: center; color: var(--texto-suave); animation: adminPainelEntrar 260ms cubic-bezier(0.22, 1, 0.36, 1) both;';
+                const p = document.createElement('p');
+                p.textContent = texto;
+                box.appendChild(p);
+                return box;
+            }
+
+            function renderizarLista(itens, opcoes) {
+                const frag = document.createDocumentFragment();
+
+                if (opcoes && opcoes.barraNavegador) {
+                    const bar = document.createElement('div');
+                    bar.className = 'admin-nav-barra';
+                    const txt = document.createElement('span');
+                    txt.textContent = 'Salvo apenas neste navegador (troca de tema, modo de visualização e consultas de lista). Não é enviado ao banco de dados.';
+                    bar.appendChild(txt);
+                    if (itens.length > 0) {
+                        const btnLimpar = document.createElement('button');
+                        btnLimpar.type = 'button';
+                        btnLimpar.textContent = 'Limpar navegador';
+                        btnLimpar.addEventListener('click', () => {
+                            window.circuitoHistoricoNavegador?.limpar();
+                            showToast('Histórico do navegador limpo.', 'ok');
+                        });
+                        bar.appendChild(btnLimpar);
+                    }
+                    frag.appendChild(bar);
+                }
+
+                if (!itens.length) {
+                    frag.appendChild(criarCaixaVazia(opcoes.vazioTexto));
+                } else {
+                    const lista = document.createElement('div');
+                    lista.className = 'orders-list';
+                    itens.forEach((ev, idx) => lista.appendChild(criarCard(ev, idx)));
+                    frag.appendChild(lista);
+
+                    if (opcoes.paginacao && (opcoes.paginacao.pagina > 1 || opcoes.paginacao.tem_mais)) {
+                        const nav = document.createElement('nav');
+                        nav.className = 'admin-historico-paginacao';
+                        nav.setAttribute('aria-label', 'Paginação do histórico');
+                        const baseFiltro = opcoes.filtro !== 'todos' ? '&filtro=' + encodeURIComponent(opcoes.filtro) : '';
+
+                        if (opcoes.paginacao.pagina > 1) {
+                            const ant = document.createElement('a');
+                            const pAnt = opcoes.paginacao.pagina - 1;
+                            ant.href = '?aba=historico' + baseFiltro + '&pagina=' + pAnt + '#adminPerfil';
+                            ant.dataset.pagina = String(pAnt);
+                            ant.textContent = '← Anterior';
+                            nav.appendChild(ant);
+                        }
+                        const spanPag = document.createElement('span');
+                        spanPag.textContent = 'Página ' + opcoes.paginacao.pagina;
+                        nav.appendChild(spanPag);
+
+                        if (opcoes.paginacao.tem_mais) {
+                            const prox = document.createElement('a');
+                            const pProx = opcoes.paginacao.pagina + 1;
+                            prox.href = '?aba=historico' + baseFiltro + '&pagina=' + pProx + '#adminPerfil';
+                            prox.dataset.pagina = String(pProx);
+                            prox.textContent = 'Próxima →';
+                            nav.appendChild(prox);
+                        }
+                        frag.appendChild(nav);
+                    }
+                }
+
+                conteudo.replaceChildren(frag);
+            }
+
+            function renderizarNavegador() {
+                const itens = window.circuitoHistoricoNavegador ? window.circuitoHistoricoNavegador.listar() : [];
+                atualizarTotal(itens.length);
+                renderizarLista(itens, {
+                    barraNavegador: true,
+                    vazioTexto: 'Nenhuma ação de navegador registrada ainda. Trocas de tema, modos de visualização e consultas de lista aparecerão aqui.',
+                });
+            }
+
+            async function carregarFiltro(filtro, pagina, atualizarUrl) {
+                filtroAtual = filtro;
+                const seq = ++reqSeq;
+
+                for (const link of linksFiltro) {
+                    const ativo = link.dataset.filtro === filtro;
+                    link.classList.toggle('ativo', ativo);
+                    if (ativo) link.setAttribute('aria-current', 'true');
+                    else link.removeAttribute('aria-current');
+                    if (ativo) posicionarIndicador(link, false);
+                }
+
+                const qsFiltro = filtro !== 'todos' ? '&filtro=' + encodeURIComponent(filtro) : '';
+                const qsPagina = pagina > 1 ? '&pagina=' + pagina : '';
+                const novaUrl = '?aba=historico' + qsFiltro + qsPagina + '#adminPerfil';
+                if (tabHistorico) tabHistorico.href = '?aba=historico' + qsFiltro + '#adminPerfil';
+                if (atualizarUrl) history.replaceState(null, '', novaUrl);
+
+                if (filtro === 'navegador') {
+                    conteudo.classList.remove('carregando');
+                    renderizarNavegador();
+                    return;
+                }
+
+                conteudo.classList.add('carregando');
+                try {
+                    const res = await fetch('?aba=historico' + qsFiltro + qsPagina + '&formato=json_historico', {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    const data = await res.json();
+                    if (seq !== reqSeq) return;
+                    if (!data.ok) throw new Error(data.erro || 'Erro');
+                    atualizarTotal(data.total);
+                    renderizarLista(data.itens || [], {
+                        filtro: filtro,
+                        paginacao: { pagina: data.pagina || 1, tem_mais: !!data.tem_mais },
+                        vazioTexto: filtro === 'todos'
+                            ? 'Nenhuma ação registrada na sua conta até o momento.'
+                            : 'Nenhuma ação encontrada para este filtro.',
+                    });
+                } catch {
+                    if (seq !== reqSeq) return;
+                    conteudo.replaceChildren(criarCaixaVazia('Não foi possível carregar este filtro agora. Tente novamente.'));
+                } finally {
+                    if (seq === reqSeq) conteudo.classList.remove('carregando');
+                }
+            }
+
+            linksFiltro.forEach(link => {
+                link.addEventListener('click', ev => {
+                    if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+                    ev.preventDefault();
+                    carregarFiltro(link.dataset.filtro || 'todos', 1, true);
+                });
+            });
+
+            conteudo.addEventListener('click', ev => {
+                const a = ev.target instanceof Element ? ev.target.closest('.admin-historico-paginacao a[data-pagina]') : null;
+                if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+                ev.preventDefault();
+                const pag = Number(a.dataset.pagina || 1);
+                carregarFiltro(filtroAtual, pag, true);
+            });
+
+            window.addEventListener('circuito:nav-historico-atualizado', () => {
+                if (filtroAtual === 'navegador') renderizarNavegador();
+            });
+
+            window.addEventListener('resize', () => {
+                const ativo = barraFiltros.querySelector('a.ativo');
+                if (ativo) posicionarIndicador(ativo, true);
+            });
+
+            const iniciar = () => {
+                const ativo = barraFiltros.querySelector('a.ativo') || linksFiltro[0];
+                if (ativo) posicionarIndicador(ativo, true);
+                if (filtroAtual === 'navegador') renderizarNavegador();
+            };
+
+            /* Reposiciona indicador quando volta para a aba Histórico vindo de Limite ativo */
+            if (tabHistorico) {
+                tabHistorico.addEventListener('click', () => {
+                    requestAnimationFrame(() => {
+                        const ativo = barraFiltros.querySelector('a.ativo');
+                        if (ativo) posicionarIndicador(ativo, true);
+                    });
+                });
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', iniciar);
+            } else {
+                iniciar();
+            }
         })();
     </script>
 
@@ -1318,7 +1681,9 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
                 <h2 id="perfilModalTitulo">Editar meu perfil</h2>
                 <p>Suas informações pessoais, em um só lugar.</p>
             </div>
-            <button type="button" class="perfil-close" onclick="closePerfilModal()" aria-label="Fechar edição de perfil">×</button>
+            <button type="button" class="perfil-close" onclick="closePerfilModal()" aria-label="Fechar edição de perfil">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
         <input type="hidden" id="csrfPerfil" name="csrf_perfil" value="<?= htmlspecialchars($csrfPerfil) ?>">
         <input type="file" id="perfilFotoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden onchange="onPerfilFoto(this)">
@@ -1391,7 +1756,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     .perfil-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
     .perfil-modal h2 { font-size: 1.5rem; font-weight: 800; color: var(--texto-principal); margin: 0 0 6px; }
     .perfil-modal-header p { font-size: .875rem; line-height: 1.5; color: var(--texto-secundario); }
-    .perfil-close { width: 32px; height: 32px; border-radius: 50%; font-size: 22px; line-height: 1; flex-shrink: 0; }
+    .perfil-close { width: 34px; height: 34px; border-radius: 50%; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .perfil-close svg { width: 16px; height: 16px; display: block; }
     .perfil-foto-row { display: flex; align-items: center; gap: 18px; padding-bottom: 22px; border-bottom: 1px solid var(--borda-sutil); }
     .perfil-avatar-preview { width: 80px; height: 80px; border-radius: 16px; background: var(--bg-controle); border: 1px solid var(--borda-controle); overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
     .perfil-avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
