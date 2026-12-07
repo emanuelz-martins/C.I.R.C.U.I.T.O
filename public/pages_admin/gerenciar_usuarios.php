@@ -1076,7 +1076,17 @@ require_once '../includes/header.php';
     .perfil-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
     .perfil-modal h2 { font-size: 1.5rem; font-weight: 800; color: var(--texto-principal); margin: 0 0 6px; }
     .perfil-modal-header p { font-size: .875rem; line-height: 1.5; color: var(--texto-secundario); }
-    .perfil-close { width: 32px; height: 32px; border-radius: 50%; font-size: 22px; line-height: 1; flex-shrink: 0; }
+    .perfil-close {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .perfil-close svg { width: 16px; height: 16px; display: block; }
     .perfil-foto-row { display: flex; align-items: center; gap: 18px; padding-bottom: 22px; border-bottom: 1px solid var(--borda-sutil); }
     .perfil-avatar-preview { width: 80px; height: 80px; border-radius: 16px; background: var(--bg-controle); border: 1px solid var(--borda-controle); overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
     .perfil-avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
@@ -1609,7 +1619,9 @@ require_once '../includes/header.php';
                 <h2 id="editAvisoTitle">Editar Perfil do Usuário</h2>
                 <p>Aviso antes de continuar.</p>
             </div>
-            <button type="button" class="perfil-close" onclick="closeEditAvisoModal()" aria-label="Fechar aviso">×</button>
+            <button type="button" class="perfil-close" onclick="closeEditAvisoModal()" aria-label="Fechar aviso">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
 
         <div class="edit-aviso-box">
@@ -1642,7 +1654,9 @@ require_once '../includes/header.php';
                 <h2 id="editModalTitle">Editar Perfil do Usuário</h2>
                 <p>Clique no lápis para alterar nome ou matrícula, ou no ícone de e-mail para conversar diretamente.</p>
             </div>
-            <button type="button" class="perfil-close" onclick="closeEditModal()" aria-label="Fechar edição de perfil">×</button>
+            <button type="button" class="perfil-close" onclick="closeEditModal()" aria-label="Fechar edição de perfil">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
 
         <div class="edit-user-summary">
@@ -1716,7 +1730,9 @@ require_once '../includes/header.php';
                 <h2 id="editFieldTitle">Editar campo</h2>
                 <p id="editFieldSubtitle">Atualize a informação do usuário.</p>
             </div>
-            <button type="button" class="perfil-close" onclick="closeEditFieldModal()" aria-label="Fechar edição">×</button>
+            <button type="button" class="perfil-close" onclick="closeEditFieldModal()" aria-label="Fechar edição">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
 
         <div>

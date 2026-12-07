@@ -39,7 +39,8 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
         $previewAluno = $previewArquivo !== 'perfil.php' && (str_contains($previewScript, '/pages_aluno/') || (($_SESSION['admin_visualizacao'] ?? '') === 'estudante' && !$previewLab && !str_contains($previewScript, '/pages_admin/')));
         $previewAtivo = $previewLab || $previewAluno;
     ?>
-    <script id="adminPreviewConfig" type="application/json"><?= json_encode(['labRestrito' => $previewRestrito, 'aluno' => $previewAluno, 'ativo' => $previewAtivo, 'modo' => $previewLab ? 'Laboratorista' : 'Estudante', 'mensagem' => AVISO_PERMISSAO_ADMIN, 'voltar' => $basePath . '/pages_admin/index.php'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script id="adminPreviewConfig" type="application/json"><?= json_encode(['adminId' => (int) ($authUser['id'] ?? 0), 'labRestrito' => $previewRestrito, 'aluno' => $previewAluno, 'ativo' => $previewAtivo, 'modo' => $previewLab ? 'Laboratorista' : 'Estudante', 'mensagem' => AVISO_PERMISSAO_ADMIN, 'voltar' => $basePath . '/pages_admin/index.php'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script src="<?= htmlspecialchars($basePath . '/assets/js/historico-navegador-admin.js?v=1', ENT_QUOTES, 'UTF-8') ?>" defer></script>
     <script src="<?= htmlspecialchars($basePath . '/assets/js/visualizacao-admin.js', ENT_QUOTES, 'UTF-8') ?>" defer></script>
     <?php endif; ?>
     <style>

@@ -8,8 +8,8 @@ const AUDITORIA_ADMIN_FILTROS = [
     'alteracoes' => 'Alterações',
     'usuarios' => 'Usuários',
     'relatorios' => 'Relatórios',
-    'sistema' => 'Sistema',
     'conta' => 'Conta',
+    'navegador' => 'Navegador',
 ];
 
 const AUDITORIA_ADMIN_GRUPOS = [
@@ -25,30 +25,14 @@ const AUDITORIA_ADMIN_GRUPOS = [
         'desafixar_usuario',
     ],
     'relatorios' => [
+        'relatorio_consultado',
         'relatorio_marcado_como_visto',
         'relatorio_arquivado',
         'relatorio_desarquivado',
         'relatorio_exportado',
-        'relatorio_consultado',
-        'relatorio_listado',
         'relatorio_gerado',
         'relatorio_enviado',
         'relatorio_excluido',
-    ],
-    'sistema' => [
-        'alterar_limite_pedidos',
-        'categoria_item_criada',
-        'categoria_item_editada',
-        'categoria_item_excluida',
-        'turma_criada',
-        'turma_editada',
-        'turma_excluida',
-        'pedido_apagado',
-        'componente_criado',
-        'componente_editado',
-        'componente_consertado',
-        'componente_excluido',
-        'visualizacao_iniciada',
     ],
     'conta' => [
         'perfil_atualizado',
@@ -57,9 +41,16 @@ const AUDITORIA_ADMIN_GRUPOS = [
     ],
 ];
 
+/** Eventos de navegação/consulta de lista que pertencem somente ao histórico do navegador (não exibidos no BD). */
+const AUDITORIA_ADMIN_OCULTOS_BD = [
+    'relatorio_listado',
+    'visualizacao_iniciada',
+];
+
 const AUDITORIA_ADMIN_CONSULTAS = [
     'relatorio_listado',
     'relatorio_consultado',
+    'visualizacao_iniciada',
 ];
 
 /** Registra uma ação do administrador em Log_Auditoria sem interromper o fluxo principal em caso de erro. */
@@ -414,10 +405,10 @@ function formatarEventoAuditoriaAdmin(array $row, array $mapaUsuarios = []): arr
 
         case 'relatorio_consultado':
             $categoria = 'Relatórios';
-            $tom = 'neutro';
+            $tom = 'info';
             $idRel = (int) ($detalhes['id'] ?? 0);
-            $titulo = 'Consultou relatório';
-            $descricao = $idRel > 0 ? 'Relatório #' . $idRel : '';
+            $titulo = 'Visualizou relatório';
+            $descricao = $idRel > 0 ? 'Abriu o relatório #' . $idRel : 'Abriu um relatório.';
             break;
 
         case 'relatorio_listado':
@@ -491,6 +482,15 @@ function listarHistoricoAdmin(
     if (!isset(AUDITORIA_ADMIN_FILTROS[$filtro])) {
         $filtro = 'todos';
     }
+    if ($filtro === 'navegador') {
+        return [
+            'itens' => [],
+            'total' => 0,
+            'pagina' => 1,
+            'tem_mais' => false,
+            'filtro' => 'navegador',
+        ];
+    }
     $pagina = max(1, $pagina);
     $porPagina = max(1, min(100, $porPagina));
     $offset = ($pagina - 1) * $porPagina;
@@ -508,6 +508,10 @@ function listarHistoricoAdmin(
         $placeholders = implode(',', array_fill(0, count($acoes), '?'));
         $where[] = "acao IN ($placeholders)";
         $params = array_merge($params, $acoes);
+    } else {
+        $placeholders = implode(',', array_fill(0, count(AUDITORIA_ADMIN_OCULTOS_BD), '?'));
+        $where[] = "acao NOT IN ($placeholders)";
+        $params = array_merge($params, AUDITORIA_ADMIN_OCULTOS_BD);
     }
 
     $whereSql = implode(' AND ', $where);
