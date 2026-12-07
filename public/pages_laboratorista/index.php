@@ -101,12 +101,12 @@ try {
     .main {
         flex: 1;
         width: 100%;
-        padding: 16px 48px 56px;
+        padding: clamp(28px, 4.5vh, 46px) 48px 32px;
         max-width: 1300px;
         margin: 0 auto;
         display: flex;
         flex-direction: column;
-        justify-content: center;
+        justify-content: flex-start;
     }
 
     /* ── Seção: Pedidos em ocorrência ─────── */
@@ -121,7 +121,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: clamp(32px, 5vh, 56px);
+        margin-bottom: clamp(26px, 4vh, 44px);
     }
 
     /* Card esquerdo — empréstimos em andamento */
