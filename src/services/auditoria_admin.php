@@ -21,8 +21,6 @@ const AUDITORIA_ADMIN_GRUPOS = [
         'desbanir_usuario',
         'enviar_aviso',
         'editar_usuario',
-        'fixar_usuario',
-        'desafixar_usuario',
     ],
     'relatorios' => [
         'relatorio_consultado',
@@ -41,16 +39,20 @@ const AUDITORIA_ADMIN_GRUPOS = [
     ],
 ];
 
-/** Eventos de navegação/consulta de lista que pertencem somente ao histórico do navegador (não exibidos no BD). */
+/** Eventos de navegação/consulta de lista/fixação que pertencem somente ao histórico do navegador (não exibidos no BD). */
 const AUDITORIA_ADMIN_OCULTOS_BD = [
     'relatorio_listado',
     'visualizacao_iniciada',
+    'fixar_usuario',
+    'desafixar_usuario',
 ];
 
 const AUDITORIA_ADMIN_CONSULTAS = [
     'relatorio_listado',
     'relatorio_consultado',
     'visualizacao_iniciada',
+    'fixar_usuario',
+    'desafixar_usuario',
 ];
 
 /** Registra uma ação do administrador em Log_Auditoria sem interromper o fluxo principal em caso de erro. */
