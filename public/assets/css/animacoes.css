@@ -55,7 +55,7 @@ main,
 .main,
 .reports,
 .container {
-    animation: circuitoFadeUp 340ms var(--anim-ease) both;
+    animation: circuitoFadeUp 340ms var(--anim-ease) backwards;
 }
 
 /* ── Entrada em cascata (stagger) para cards, KPIs e linhas ── */
@@ -75,7 +75,7 @@ main,
 .relatorio-card,
 .cart-item,
 .admin-log-card {
-    animation: circuitoFadeUp 320ms var(--anim-ease) both;
+    animation: circuitoFadeUp 320ms var(--anim-ease) backwards;
 }
 
 .func-card:nth-child(2),
@@ -271,18 +271,41 @@ button:active:not(:disabled):not([aria-disabled="true"]),
     transform: scale(0.97);
 }
 
+/* ── Garante que dropdowns/tooltips dentro de cards sempre fiquem acima dos vizinhos ── */
+.pedido-card:has(.menu-dropdown.open),
+.pedido-card:has(.menu-wrap.open),
+.item-card:has(.menu-dropdown.open),
+.item-card:has(.menu-wrap.open),
+.user-card:has(.menu-wrap.open),
+.user-card:has(.action-dropdown.open),
+.card:has(.dot-dropdown.open),
+.notif-card:has(.btn-email-wrap:hover),
+.notif-card:has(.btn-email-wrap:focus-within),
+.pedido-card.menu-aberto,
+.item-card.menu-aberto,
+.user-card.menu-aberto {
+    position: relative;
+    z-index: 80 !important;
+}
+
 /* ── Dropdowns animados ── */
 .nav-user.open .dropdown,
 .report-profile[open] .dropdown,
 .menu-wrap.open .action-dropdown,
+.menu-dropdown.open,
 .dot-dropdown.open {
     transform-origin: top right;
-    animation: circuitoDropdownIn 200ms var(--anim-ease) both;
+    animation: circuitoDropdownIn 200ms var(--anim-ease) backwards;
+}
+
+.menu-dropdown.open.open-up {
+    transform-origin: bottom right;
 }
 
 .dropdown a,
 .dropdown-item-btn,
 .action-dropdown button,
+.menu-dropdown .menu-item,
 .dot-dropdown button {
     transition: background-color 160ms ease, color 160ms ease, padding-left 180ms var(--anim-ease);
 }
@@ -290,6 +313,7 @@ button:active:not(:disabled):not([aria-disabled="true"]),
 .dropdown a:hover,
 .dropdown-item-btn:hover,
 .action-dropdown button:hover,
+.menu-dropdown .menu-item:hover:not(:disabled),
 .dot-dropdown button:hover {
     padding-left: 22px;
 }
@@ -298,22 +322,25 @@ button:active:not(:disabled):not([aria-disabled="true"]),
 .modal-overlay.open,
 .overlay.open,
 .perfil-overlay.open,
-.preview-overlay.open {
-    animation: circuitoFadeIn 190ms ease both;
+.preview-overlay.open,
+.nota-overlay.open {
+    animation: circuitoFadeIn 190ms ease backwards;
 }
 
 .modal-overlay.open > .modal,
 .modal-overlay.open > .modal-box,
 .overlay.open > .modal,
 .perfil-overlay.open > .perfil-modal,
-.preview-overlay.open > .preview-box {
-    animation: circuitoScaleIn 260ms var(--anim-ease) both;
+.preview-overlay.open > .preview-box,
+.nota-overlay.open > .nota-box {
+    animation: circuitoScaleIn 260ms var(--anim-ease) backwards;
 }
 
 /* ── Painéis de abas e troca de visualizações ── */
 .notif-panel:not([hidden]),
+.preview-tab-panel:not([hidden]),
 #pedidosPanel[style*="block"] {
-    animation: circuitoFadeUp 240ms var(--anim-ease) both;
+    animation: circuitoFadeUp 240ms var(--anim-ease) backwards;
 }
 
 /* ── Abas com indicador deslizante (Notificações do aluno) ── */

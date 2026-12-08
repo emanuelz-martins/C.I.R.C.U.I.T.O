@@ -11,7 +11,7 @@ if ($basePath === '' && isset($_SERVER['SCRIPT_NAME'])) {
 $faviconUrl = $basePath . '/assets/img/sempre/circuito.svg?v=2';
 $temaJsUrl = $basePath . '/assets/js/tema.js';
 $temaCssUrl = $basePath . '/assets/css/tema.css?v=2';
-$animCssUrl = $basePath . '/assets/css/animacoes.css?v=1';
+$animCssUrl = $basePath . '/assets/css/animacoes.css?v=2';
 $animJsUrl = $basePath . '/assets/js/animacoes.js?v=1';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
