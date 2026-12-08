@@ -455,7 +455,7 @@ if ($db_ok) {
 }
 ?>
 
-<link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=5">
+<link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=6">
 <style>
     .cart-item-alerta {
         color: var(--texto-erro);
@@ -1007,7 +1007,7 @@ if ($db_ok) {
     <?php $temIndisponivel = in_array(false, array_column($itens, 'disponivel'), true); ?>
     <button type="button" class="btn-enviar" id="btnEnviar" data-bloqueado="<?= $alunoPreBloqueado ? '1' : '0' ?>"
         <?= $alunoPreBloqueado || $temIndisponivel ? 'disabled' : '' ?>>
-        <?= $alunoPreBloqueado ? 'Bloqueado para novos pedidos' : 'Escolher datas do pedido' ?>
+        <?= $alunoPreBloqueado ? 'Bloqueado para novos pedidos' : 'Finalizar pedido' ?>
     </button>
     <?php if ($temIndisponivel): ?>
         <p id="cartAvisoIndisponivel" class="cart-item-alerta">Remova os itens indisponíveis para continuar.</p>
@@ -1124,7 +1124,7 @@ if ($db_ok) {
     }
 
 </script>
-<script src="../assets/js/calendario-pedidos.js?v=5" defer></script>
+<script src="../assets/js/calendario-pedidos.js?v=6" defer></script>
 
 </body>
 </html>
