@@ -105,17 +105,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $atorTipoLabel = $atorPerfil === 'admin' ? 'Adm.' : 'Lab.';
             $preManualLabel = 'Bloqueado, por ' . $atorTipoLabel . ': ' . $atorNome;
 
-            $notCols = $pdo->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t');
-            $notCols->execute(['t' => 'Notificacao']);
-            $cols = $notCols->fetchAll(PDO::FETCH_COLUMN);
+            garantirColunasTabela($pdo, 'Notificacao', [
+                'tipo'         => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
+                'humor'        => 'VARCHAR(10) NULL DEFAULT NULL',
+                'id_remetente' => 'INT NULL',
+            ]);
 
-            if (in_array('humor', $cols, true)) {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo, humor) VALUES (:u, :t, :m, :tp, :h)')
-                    ->execute(['u' => $id_user, 't' => 'Bloqueio aplicado', 'm' => $mensagemNotif, 'tp' => 'aviso', 'h' => 'neutro']);
-            } else {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo) VALUES (:u, :t, :m, :tp)')
-                    ->execute(['u' => $id_user, 't' => 'Bloqueio aplicado', 'm' => $mensagemNotif, 'tp' => 'aviso']);
-            }
+            $atorIdRemetente = (int) ($authUser['id'] ?? 0) ?: null;
+            $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, humor) VALUES (:u, :rem, :t, :m, :tp, :h)')
+                ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => 'Bloqueio aplicado', 'm' => $mensagemNotif, 'tp' => 'aviso', 'h' => 'neutro']);
 
             $statusAuto = aluno_pre_bloqueio_status($pdo, $id_user);
             echo json_encode([
@@ -130,8 +128,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
         }
 
-        /* ── Mandar aviso ── */
+        /* ── Mandar aviso (hierarquia: Laboratorista envia somente para Estudante) ── */
         if ($_POST['action'] === 'send_notice') {
+            $stmtDestLab = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id LIMIT 1');
+            $stmtDestLab->execute(['id' => $id_user]);
+            $perfilDestLab = $stmtDestLab->fetchColumn();
+            if ($perfilDestLab === false) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'error' => 'Usuário não encontrado.']);
+                exit;
+            }
+            if ((string) $perfilDestLab !== 'estudante') {
+                http_response_code(403);
+                echo json_encode(['ok' => false, 'error' => 'Laboratoristas só podem enviar avisos para estudantes.']);
+                exit;
+            }
+
             $titulo   = mb_substr(trim($_POST['titulo'] ?? ''), 0, 150, 'UTF-8');
             $mensagem = mb_substr(trim($_POST['mensagem'] ?? ''), 0, 500, 'UTF-8');
             $humor    = trim($_POST['humor']    ?? '');
@@ -145,18 +157,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
 
             $mensagem = 'Laboratorista ' . (string) $_SESSION['auth_user']['nome'] . " te enviou:\n\n" . $mensagem;
+            $atorIdRemetente = (int) ($authUser['id'] ?? 0) ?: null;
 
-            /* verifica se coluna humor existe */
-            $notCols = $pdo->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t');
-            $notCols->execute(['t' => 'Notificacao']);
-            $cols = $notCols->fetchAll(PDO::FETCH_COLUMN);
+            garantirColunasTabela($pdo, 'Notificacao', [
+                'tipo'         => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
+                'humor'        => 'VARCHAR(10) NULL DEFAULT NULL',
+                'id_remetente' => 'INT NULL',
+            ]);
 
-            if ($humor !== '' && in_array('humor', $cols, true)) {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo, humor) VALUES (:u, :t, :m, :tp, :h)')
-                    ->execute(['u' => $id_user, 't' => $titulo, 'm' => $mensagem, 'tp' => 'aviso', 'h' => $humor]);
+            if ($humor !== '') {
+                $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, humor) VALUES (:u, :rem, :t, :m, :tp, :h)')
+                    ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => $titulo, 'm' => $mensagem, 'tp' => 'aviso', 'h' => $humor]);
             } else {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo) VALUES (:u, :t, :m, :tp)')
-                    ->execute(['u' => $id_user, 't' => $titulo, 'm' => $mensagem, 'tp' => 'aviso']);
+                $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo) VALUES (:u, :rem, :t, :m, :tp)')
+                    ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => $titulo, 'm' => $mensagem, 'tp' => 'aviso']);
             }
 
             echo json_encode(['ok' => true]);

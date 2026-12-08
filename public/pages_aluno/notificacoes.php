@@ -37,6 +37,7 @@ try {
     garantirColunasTabela($pdo, 'Notificacao', [
         'id_pedido' => 'INT NULL',
         'id_nota_atraso' => 'INT NULL',
+        'id_remetente' => 'INT NULL',
         'requer_resposta' => 'TINYINT(1) NOT NULL DEFAULT 0',
         'resposta_pendente' => 'TINYINT(1) NOT NULL DEFAULT 0',
     ]);
@@ -46,21 +47,60 @@ try {
         $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
 
         $stmt = $pdo->prepare('
-            SELECT id_not, titulo, mensagem, tipo, humor, lida, data, id_pedido, id_nota_atraso, requer_resposta, resposta_pendente
-            FROM   Notificacao
-            WHERE  id_user = :id_user
-            ORDER  BY data DESC
+            SELECT n.id_not, n.titulo, n.mensagem, n.tipo, n.humor, n.lida, n.data,
+                   n.id_pedido, n.id_nota_atraso, n.id_remetente,
+                   n.requer_resposta, n.resposta_pendente,
+                   rem.nome AS remetente_nome,
+                   rem.email AS remetente_email,
+                   rem.tipo_perfil AS remetente_perfil
+            FROM   Notificacao n
+            LEFT JOIN Usuario rem ON rem.id_user = n.id_remetente
+            WHERE  n.id_user = :id_user
+            ORDER  BY n.data DESC
         ');
         $stmt->execute(['id_user' => $id_usuario]);
         $todas = $stmt->fetchAll();
 
-        foreach ($todas as $n) {
+        /* Fallback para avisos legados (sem id_remetente) enviados por laboratoristas */
+        $cacheLabPorNome = [];
+        $stmtLabNome = $pdo->prepare("SELECT nome, email FROM Usuario WHERE tipo_perfil = 'laboratorista' AND LOWER(TRIM(nome)) = LOWER(TRIM(:nome)) LIMIT 1");
+        foreach ($todas as &$n) {
+            $n['lab_remetente'] = false;
+            $n['lab_nome'] = '';
+            $n['lab_email'] = '';
+
+            if (!empty($n['id_remetente']) && (string) ($n['remetente_perfil'] ?? '') === 'laboratorista') {
+                $n['lab_remetente'] = true;
+                $n['lab_nome'] = trim((string) ($n['remetente_nome'] ?? 'Laboratorista'));
+                $n['lab_email'] = trim((string) ($n['remetente_email'] ?? ''));
+            } elseif (empty($n['id_remetente'])) {
+                $msgBruta = (string) ($n['mensagem'] ?? '');
+                $nomeLabExtraido = '';
+                if (preg_match('/\A\s*Laboratorista\s+([^\r\n]+?)\s+te enviou:/iu', $msgBruta, $mLab)) {
+                    $nomeLabExtraido = trim($mLab[1]);
+                } elseif (preg_match('/bloqueado pelo Laboratorista:\s*([^\r\n.]+)\.?/iu', $msgBruta, $mLab)) {
+                    $nomeLabExtraido = trim($mLab[1]);
+                }
+                if ($nomeLabExtraido !== '') {
+                    $n['lab_remetente'] = true;
+                    $chaveNome = mb_strtolower($nomeLabExtraido, 'UTF-8');
+                    if (!array_key_exists($chaveNome, $cacheLabPorNome)) {
+                        $stmtLabNome->execute(['nome' => $nomeLabExtraido]);
+                        $cacheLabPorNome[$chaveNome] = $stmtLabNome->fetch(PDO::FETCH_ASSOC) ?: null;
+                    }
+                    $labRow = $cacheLabPorNome[$chaveNome];
+                    $n['lab_nome'] = trim((string) ($labRow['nome'] ?? $nomeLabExtraido));
+                    $n['lab_email'] = trim((string) ($labRow['email'] ?? ''));
+                }
+            }
+
             if (in_array($n['tipo'], ['aviso', 'aviso_adm'], true)) {
                 $notificacoes['avisos'][]     = $n;
             } else {
                 $notificacoes['automaticas'][] = $n;
             }
         }
+        unset($n);
     }
     $db_ok = true;
 } catch (Throwable) {
@@ -143,13 +183,45 @@ function formatarMensagemNotificacao(string $mensagem): string {
     .notif-remetente { margin:0 0 8px; color:var(--texto-secundario); font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
     .notif-mensagem { margin:0; color:var(--texto-principal); font-size:.9rem; line-height:1.7; overflow-wrap:anywhere; }
     .notif-data { display:block; margin-top:14px; color:var(--texto-secundario); font-size:.75rem; }
-    .notif-actions { display:flex; gap:8px; }
-    .btn-notif { display:grid; place-items:center; width:36px; height:36px; border-radius:10px; border:1px solid var(--borda-controle); background:var(--bg-controle); color:var(--texto-secundario); cursor:pointer; }
+    .notif-actions { display:flex; align-items:center; gap:8px; }
+    .btn-notif { display:grid; place-items:center; width:36px; height:36px; border-radius:10px; border:1px solid var(--borda-controle); background:var(--bg-controle); color:var(--texto-secundario); cursor:pointer; text-decoration:none; }
     .btn-notif svg { width:18px; height:18px; }
     .btn-notif:hover { color:var(--texto-principal); }
     .btn-notif.active { color:var(--cor-primaria); }
     .btn-excluir:hover { color:var(--cor-erro); }
     .btn-notif:disabled { cursor:default; }
+    .btn-email-wrap { position:relative; display:inline-flex; align-items:center; }
+    .btn-email-lab { background:var(--bg-info-icone); border-color:var(--borda-info); color:var(--texto-info-icone); }
+    .btn-email-lab:hover { background:var(--bg-info-hover); border-color:var(--cor-primaria); color:var(--texto-info); transform:translateY(-1px); }
+    .btn-email-lab-indisponivel { background:var(--bg-controle); border-color:var(--borda-sutil); color:var(--texto-placeholder); opacity:.52; cursor:not-allowed; }
+    .btn-email-lab-indisponivel:hover { color:var(--texto-placeholder); }
+    .notif-email-tooltip {
+        position:absolute;
+        right:0;
+        bottom:calc(100% + 10px);
+        width:max-content;
+        max-width:min(260px, calc(100vw - 40px));
+        padding:8px 12px;
+        border-radius:10px;
+        border:1px solid var(--borda-controle);
+        background:var(--bg-modal);
+        color:var(--texto-principal);
+        font-size:.76rem;
+        font-weight:500;
+        line-height:1.45;
+        text-align:left;
+        box-shadow:var(--sombra-dropdown);
+        opacity:0;
+        transform:translateY(5px);
+        pointer-events:none;
+        transition:opacity .18s ease, transform .18s cubic-bezier(0.22, 1, 0.36, 1);
+        z-index:40;
+    }
+    .btn-email-wrap:hover .notif-email-tooltip,
+    .btn-email-wrap:focus-within .notif-email-tooltip {
+        opacity:1;
+        transform:translateY(0);
+    }
     .btn-notif:focus-visible, .notif-tab:focus-visible { outline:2px solid var(--cor-primaria); outline-offset:3px; }
     .notif-empty { padding:48px 24px; text-align:center; color:var(--texto-secundario); background:var(--bg-superficie); border:1px solid var(--borda-card); border-radius:16px; font-size:.9rem; }
     .alert-fluxo, .notif-error { padding:16px 20px; margin-bottom:24px; border-radius:12px; border:1px solid var(--borda-erro-sutil); color:var(--cor-erro); background:var(--bg-superficie); }
@@ -256,7 +328,7 @@ function formatarMensagemNotificacao(string $mensagem): string {
 <main class="main" data-notificacoes-page data-action-url="../api/notificacao_action.php">
     <div class="page-header">
         <h1 class="page-title">Notificações</h1>
-        <a href="javascript:history.back()" class="btn-back" aria-label="Voltar">
+        <a href="../index.php" class="btn-back" aria-label="Voltar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         </a>
     </div>
@@ -303,6 +375,42 @@ function formatarMensagemNotificacao(string $mensagem): string {
                     <time class="notif-data" datetime="<?= date('c', strtotime($n['data'])) ?>"><?= date('d/m/Y', strtotime($n['data'])) ?> às <?= date('H:i', strtotime($n['data'])) ?></time>
                 </div>
                 <div class="notif-actions">
+                    <?php if (!empty($n['lab_remetente'])):
+                        $emailLab = trim((string) ($n['lab_email'] ?? ''));
+                        if ($emailLab !== '' && filter_var($emailLab, FILTER_VALIDATE_EMAIL) === false) {
+                            $emailLab = '';
+                        }
+                        $nomeLab = trim((string) ($n['lab_nome'] ?? '')) ?: 'Laboratorista';
+                        if ($emailLab !== ''):
+                            $assuntoMail = 'Re: ' . (string) ($n['titulo'] ?? 'Aviso') . ' — C.I.R.C.U.I.T.O.';
+                            $mailtoHref = 'mailto:' . $emailLab . '?subject=' . rawurlencode($assuntoMail);
+                    ?>
+                    <span class="btn-email-wrap">
+                        <a href="<?= htmlspecialchars($mailtoHref, ENT_QUOTES, 'UTF-8') ?>"
+                           class="btn-notif btn-email-lab"
+                           aria-label="Enviar e-mail para <?= htmlspecialchars($nomeLab, ENT_QUOTES, 'UTF-8') ?>">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                            </svg>
+                        </a>
+                        <span class="notif-email-tooltip" role="tooltip">Enviar e-mail para <?= htmlspecialchars($nomeLab, ENT_QUOTES, 'UTF-8') ?></span>
+                    </span>
+                    <?php else: ?>
+                    <span class="btn-email-wrap">
+                        <button type="button"
+                                class="btn-notif btn-email-lab-indisponivel"
+                                aria-disabled="true"
+                                aria-label="Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI."
+                                onclick="event.preventDefault()">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                            </svg>
+                        </button>
+                        <span class="notif-email-tooltip" role="tooltip">Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.</span>
+                    </span>
+                    <?php endif; endif; ?>
                     <button type="button" class="btn-notif btn-excluir" data-acao="excluir" data-id="<?= $idNot ?>" title="Excluir notificação" aria-label="Excluir notificação">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/></svg>
                     </button>

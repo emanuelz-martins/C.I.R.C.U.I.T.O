@@ -8,6 +8,7 @@ require_once '../../src/services/avisos_fixados.php';
 require_once '../../src/services/foto_perfil.php';
 require_once '../../src/services/usuarios.php';
 require_once '../../src/services/auditoria_admin.php';
+require_once '../../src/services/schema_compat.php';
 $_SESSION['csrf_avisos'] ??= bin2hex(random_bytes(32));
 
 /* ── Ações AJAX ─────────────────────────────────────────────── */
@@ -265,8 +266,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
         }
 
-        /* ── Mandar aviso ── */
+        /* ── Mandar aviso (hierarquia: Administrador envia somente para Laboratorista) ── */
         if ($_POST['action'] === 'send_notice') {
+            $stmtDestAviso = $pdo->prepare('SELECT nome, tipo_perfil FROM Usuario WHERE id_user = ? LIMIT 1');
+            $stmtDestAviso->execute([$id_user]);
+            $destAvisoRow = $stmtDestAviso->fetch(PDO::FETCH_ASSOC);
+            if (!$destAvisoRow) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'error' => 'Usuário não encontrado.']);
+                exit;
+            }
+            if ((string) ($destAvisoRow['tipo_perfil'] ?? '') !== 'laboratorista') {
+                http_response_code(403);
+                echo json_encode(['ok' => false, 'error' => 'Administradores só podem enviar avisos para laboratoristas.']);
+                exit;
+            }
+
             $titulo   = mb_substr(trim($_POST['titulo'] ?? ''), 0, 150, 'UTF-8');
             $mensagem = mb_substr(trim($_POST['mensagem'] ?? ''), 0, 500, 'UTF-8');
             $humor    = trim($_POST['humor']    ?? '');
@@ -281,23 +296,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
             $remetente        = 'Admin ' . ($_SESSION['auth_user']['nome'] ?? 'Administrador');
             $mensagemFormatada = $remetente . " te enviou:\n\n" . $mensagem;
+            $atorIdRemetente = (int) ($authUser['id'] ?? 0) ?: null;
 
-            /* verifica se coluna humor existe */
-            $notCols = $pdo->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t');
-            $notCols->execute(['t' => 'Notificacao']);
-            $cols = $notCols->fetchAll(PDO::FETCH_COLUMN);
+            garantirColunasTabela($pdo, 'Notificacao', [
+                'tipo'         => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
+                'humor'        => 'VARCHAR(10) NULL DEFAULT NULL',
+                'id_remetente' => 'INT NULL',
+            ]);
 
-            if ($humor !== '' && in_array('humor', $cols, true)) {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo, humor) VALUES (:u, :t, :m, :tp, :h)')
-                    ->execute(['u' => $id_user, 't' => $titulo, 'm' => $mensagemFormatada, 'tp' => 'aviso', 'h' => $humor]);
+            if ($humor !== '') {
+                $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, humor) VALUES (:u, :rem, :t, :m, :tp, :h)')
+                    ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => $titulo, 'm' => $mensagemFormatada, 'tp' => 'aviso_adm', 'h' => $humor]);
             } else {
-                $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo) VALUES (:u, :t, :m, :tp)')
-                    ->execute(['u' => $id_user, 't' => $titulo, 'm' => $mensagemFormatada, 'tp' => 'aviso']);
+                $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo) VALUES (:u, :rem, :t, :m, :tp)')
+                    ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => $titulo, 'm' => $mensagemFormatada, 'tp' => 'aviso_adm']);
             }
 
-            $stmtDestAviso = $pdo->prepare('SELECT nome FROM Usuario WHERE id_user = ? LIMIT 1');
-            $stmtDestAviso->execute([$id_user]);
-            $nomeDestAviso = (string) ($stmtDestAviso->fetchColumn() ?: '');
+            $nomeDestAviso = (string) ($destAvisoRow['nome'] ?? '');
             registrarAuditoriaAdmin(
                 $pdo,
                 (int) ($authUser['id'] ?? 0),
@@ -1515,6 +1530,7 @@ require_once '../includes/header.php';
                         type="button"
                         id="btn-notice-<?= (int) $u['id_user'] ?>"
                         data-funcao="<?= htmlspecialchars($funcaoNotice, ENT_QUOTES, 'UTF-8') ?>"
+                        style="<?= ($u['tipo_perfil'] ?? '') === 'laboratorista' ? '' : 'display:none' ?>"
                         onclick="openNoticeModal(<?= (int) $u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>', '<?= htmlspecialchars(addslashes($funcaoNotice)) ?>')"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -1620,7 +1636,7 @@ require_once '../includes/header.php';
             <label for="noticeMensagem">Mensagem</label>
             <textarea
                 id="noticeMensagem"
-                placeholder="Escreva a mensagem para o estudante…"
+                placeholder="Escreva a mensagem para o laboratorista…"
                 maxlength="500"
             ></textarea>
             <span class="notice-contador" id="noticeContador">0/500</span>
@@ -2570,7 +2586,10 @@ function saveRoleModal() {
                 if (usuario.forma_login !== undefined) btnRole.dataset.formaLogin = usuario.forma_login || '';
             }
             const btnNotice = document.getElementById('btn-notice-' + roleUserId);
-            if (btnNotice) btnNotice.dataset.funcao = rotulosNoticeMap[perfilSalvo] || 'Estudante';
+            if (btnNotice) {
+                btnNotice.dataset.funcao = rotulosNoticeMap[perfilSalvo] || 'Estudante';
+                btnNotice.style.display = perfilSalvo === 'laboratorista' ? '' : 'none';
+            }
             roleOriginal = perfilSalvo;
             btn.textContent = 'Salvar perfil';
             closeRoleModal();

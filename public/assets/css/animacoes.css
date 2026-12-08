@@ -1,0 +1,359 @@
+/* ══════════════════════════════════════════════════════════════
+   ANIMAÇÕES GLOBAIS PROFISSIONAIS — C.I.R.C.U.I.T.O.
+   Curvas suaves GPU-accelerated (opacity + transform) com
+   respeito integral a prefers-reduced-motion.
+══════════════════════════════════════════════════════════════ */
+
+:root {
+    --anim-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --anim-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
+    --anim-fast: 170ms;
+    --anim-base: 260ms;
+    --anim-slow: 360ms;
+}
+
+@keyframes circuitoFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes circuitoFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes circuitoScaleIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.965);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes circuitoDropdownIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* ── Entrada suave de páginas e contêineres principais ── */
+main,
+.main,
+.reports,
+.container {
+    animation: circuitoFadeUp 340ms var(--anim-ease) both;
+}
+
+/* ── Entrada em cascata (stagger) para cards, KPIs e linhas ── */
+.func-card,
+.kpi-card,
+.card-emprestimos,
+.card-stats,
+.cat-card,
+.item-card,
+.component-card,
+.card,
+.pedido-card,
+.user-card,
+.notif-card,
+.report-list-row,
+.report-panel,
+.relatorio-card,
+.cart-item,
+.admin-log-card {
+    animation: circuitoFadeUp 320ms var(--anim-ease) both;
+}
+
+.func-card:nth-child(2),
+.kpi-card:nth-child(2),
+.cat-card:nth-child(2),
+.item-card:nth-child(2),
+.card:nth-child(2),
+.pedido-card:nth-child(2),
+.user-card:nth-child(2),
+.notif-card:nth-child(2),
+.report-list-row:nth-child(2),
+.relatorio-card:nth-child(2),
+.cart-item:nth-child(2),
+.card-stats { animation-delay: 35ms; }
+
+.func-card:nth-child(3),
+.kpi-card:nth-child(3),
+.cat-card:nth-child(3),
+.item-card:nth-child(3),
+.card:nth-child(3),
+.pedido-card:nth-child(3),
+.user-card:nth-child(3),
+.notif-card:nth-child(3),
+.report-list-row:nth-child(3),
+.cart-item:nth-child(3) { animation-delay: 70ms; }
+
+.func-card:nth-child(4),
+.kpi-card:nth-child(4),
+.cat-card:nth-child(4),
+.item-card:nth-child(4),
+.card:nth-child(4),
+.pedido-card:nth-child(4),
+.user-card:nth-child(4),
+.notif-card:nth-child(4),
+.report-list-row:nth-child(4),
+.cart-item:nth-child(4) { animation-delay: 105ms; }
+
+.cat-card:nth-child(5),
+.item-card:nth-child(5),
+.card:nth-child(5),
+.pedido-card:nth-child(5),
+.user-card:nth-child(5),
+.notif-card:nth-child(5),
+.report-list-row:nth-child(5) { animation-delay: 140ms; }
+
+.cat-card:nth-child(6),
+.item-card:nth-child(6),
+.card:nth-child(6),
+.pedido-card:nth-child(6),
+.user-card:nth-child(6),
+.notif-card:nth-child(6),
+.report-list-row:nth-child(6) { animation-delay: 175ms; }
+
+.cat-card:nth-child(n+7),
+.item-card:nth-child(n+7),
+.card:nth-child(n+7),
+.pedido-card:nth-child(n+7),
+.user-card:nth-child(n+7),
+.notif-card:nth-child(n+7),
+.report-list-row:nth-child(n+7) { animation-delay: 200ms; }
+
+/* ── Micro-interações em cards clicáveis e painéis ── */
+.func-card,
+.relatorio-card,
+.item-card,
+.card,
+.pedido-card,
+.user-card,
+.notif-card,
+.report-list-row,
+.kpi-card,
+.cat-card,
+.cart-item {
+    transition: transform 220ms var(--anim-ease),
+                box-shadow 220ms var(--anim-ease),
+                border-color 200ms ease,
+                background-color 200ms ease;
+}
+
+.func-card:hover,
+.relatorio-card:hover,
+.item-card:hover,
+.card:hover,
+.report-list-row:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+}
+
+.func-card:hover .func-icon,
+.relatorio-card:hover .relatorio-icon {
+    transform: scale(1.06);
+}
+
+.func-icon,
+.relatorio-icon {
+    transition: transform 220ms var(--anim-ease), background-color 200ms ease;
+}
+
+.func-card:active,
+.relatorio-card:active,
+.item-card:active,
+.card:active {
+    transform: translateY(0) scale(0.988);
+}
+
+.pedido-card:hover,
+.user-card:hover,
+.notif-card:hover,
+.cat-card:hover {
+    border-color: var(--borda-foco);
+}
+
+/* ── Botões, links de ação e navbar com resposta tátil ── */
+.nav-logo,
+.nav-action-btn,
+.nav-user-btn,
+.btn-back,
+.report-back,
+.btn-filter,
+.btn-ver,
+.btn-menu,
+.btn-notif,
+.btn-cart,
+.btn-finalizar,
+.btn-cadastrar,
+.btn-cadastrar-sec,
+.btn-primary,
+.btn-send,
+.btn-cancel,
+.btn-danger,
+.btn-salvar,
+.btn-cancelar-modal,
+.report-btn,
+.report-btn-action,
+.report-btn-delete,
+.btn-arquivados,
+.btn-arquivar,
+.btn-restaurar,
+.edit-icon-btn,
+.perfil-btn-save,
+.perfil-btn-cancel,
+.perfil-close,
+.admin-view-options button,
+.dot-btn,
+.btn-login,
+.account-card {
+    transition: background-color 180ms ease,
+                border-color 180ms ease,
+                color 180ms ease,
+                transform 180ms var(--anim-ease),
+                box-shadow 200ms ease,
+                opacity 180ms ease;
+}
+
+.nav-logo:hover {
+    opacity: 0.82;
+}
+
+.btn-back svg,
+.report-back svg {
+    transition: transform 180ms var(--anim-ease);
+}
+
+.btn-back:hover svg,
+.report-back:hover svg {
+    transform: translateX(-2px);
+}
+
+.btn-filter:hover,
+.btn-cadastrar:hover,
+.btn-finalizar:hover,
+.btn-cart:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.btn-send:hover:not(:disabled),
+.btn-salvar:hover:not(:disabled),
+.report-btn.report-primary:hover,
+.perfil-btn-save:hover:not(:disabled),
+.btn-login:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+button:active:not(:disabled):not([aria-disabled="true"]),
+.btn-back:active,
+.report-back:active,
+.nav-action-btn:active,
+.btn-ver:active,
+.btn-cadastrar:active,
+.btn-cadastrar-sec:active,
+.btn-arquivados:active,
+.report-btn:active,
+.report-btn-action:active {
+    transform: scale(0.97);
+}
+
+/* ── Dropdowns animados ── */
+.nav-user.open .dropdown,
+.report-profile[open] .dropdown,
+.menu-wrap.open .action-dropdown,
+.dot-dropdown.open {
+    transform-origin: top right;
+    animation: circuitoDropdownIn 200ms var(--anim-ease) both;
+}
+
+.dropdown a,
+.dropdown-item-btn,
+.action-dropdown button,
+.dot-dropdown button {
+    transition: background-color 160ms ease, color 160ms ease, padding-left 180ms var(--anim-ease);
+}
+
+.dropdown a:hover,
+.dropdown-item-btn:hover,
+.action-dropdown button:hover,
+.dot-dropdown button:hover {
+    padding-left: 22px;
+}
+
+/* ── Modais e overlays com spring suave ── */
+.modal-overlay.open,
+.overlay.open,
+.perfil-overlay.open,
+.preview-overlay.open {
+    animation: circuitoFadeIn 190ms ease both;
+}
+
+.modal-overlay.open > .modal,
+.modal-overlay.open > .modal-box,
+.overlay.open > .modal,
+.perfil-overlay.open > .perfil-modal,
+.preview-overlay.open > .preview-box {
+    animation: circuitoScaleIn 260ms var(--anim-ease) both;
+}
+
+/* ── Painéis de abas e troca de visualizações ── */
+.notif-panel:not([hidden]),
+#pedidosPanel[style*="block"] {
+    animation: circuitoFadeUp 240ms var(--anim-ease) both;
+}
+
+/* ── Abas com indicador deslizante (Notificações do aluno) ── */
+.notif-tabs {
+    position: relative;
+}
+
+.notif-tabs .notif-tab-thumb {
+    position: absolute;
+    top: 6px;
+    left: 0;
+    height: calc(100% - 12px);
+    border-radius: 9px;
+    background: var(--bg-controle);
+    border: 1px solid var(--borda-controle);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    pointer-events: none;
+    transition: transform 300ms var(--anim-ease), width 300ms var(--anim-ease), opacity 180ms ease;
+    will-change: transform, width;
+}
+
+.notif-tabs .notif-tab-thumb.is-instant {
+    transition: none;
+}
+
+.notif-tabs.has-thumb .notif-tab {
+    position: relative;
+    z-index: 1;
+    background: transparent !important;
+    border-color: transparent !important;
+}
+
+/* ── Respeito total à acessibilidade de movimento reduzido ── */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

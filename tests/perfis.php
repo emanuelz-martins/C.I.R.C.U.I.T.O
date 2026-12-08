@@ -414,13 +414,19 @@ try {
     $r = requisicao($preClient, '/pages_aluno/carrinho.php', ['action' => 'finalizar-pedido', 'cart_payload' => '[{"id":1,"quantidade":1}]', 'prazo_devolucao_opcao' => '1-3']);
     verificar($r['status'] === 403, 'pré-bloqueado não contorna a restrição enviando pedido diretamente');
 
-    foreach (['estudante', 'laboratorista', 'outro_admin'] as $destinatario) {
-        $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['action' => 'send_notice', 'id_user' => $users[$destinatario]['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso temporário de validação', 'humor' => 'neutro']));
-        verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'envia aviso para ' . $destinatario);
+    $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['action' => 'send_notice', 'id_user' => $users['laboratorista']['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso temporário de validação', 'humor' => 'neutro']));
+    verificar($r['status'] === 200 && json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'administrador envia aviso para laboratorista');
+    foreach (['estudante', 'outro_admin'] as $destBloqueado) {
+        $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', array_replace($avisosPost, ['action' => 'send_notice', 'id_user' => $users[$destBloqueado]['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso bloqueado pela hierarquia', 'humor' => 'neutro']));
+        verificar($r['status'] === 403 && json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === false, 'administrador não envia aviso direto para ' . $destBloqueado);
     }
+    $r = requisicao($lab, $labPagina, array_replace($labPost, ['action' => 'send_notice', 'id_user' => $users['estudante']['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso do laboratorista ao aluno', 'humor' => 'neutro']), true);
+    verificar($r['status'] === 200 && json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['ok'] === true, 'laboratorista envia aviso para estudante');
+    $r = requisicao($lab, $labPagina, array_replace($labPost, ['action' => 'send_notice', 'id_user' => $users['admin']['id'], 'titulo' => $prefix, 'mensagem' => 'Aviso bloqueado', 'humor' => 'neutro']), true);
+    verificar($r['status'] === 403, 'laboratorista não envia aviso para administrador');
     $notificacoes = $pdo->prepare('SELECT COUNT(*) FROM Notificacao WHERE titulo = ?');
     $notificacoes->execute([$prefix]);
-    verificar((int) $notificacoes->fetchColumn() === 3, 'avisos persistem para os três destinatários');
+    verificar((int) $notificacoes->fetchColumn() === 2, 'hierarquia Adm->Lab->Aluno persiste somente os dois avisos permitidos');
 
     $r = requisicao($admin, '/pages_admin/gerenciar_usuarios.php', $avisosPost);
     verificar(json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['bloqueado'] === 1, 'banimento é permitido após pré-bloqueio');

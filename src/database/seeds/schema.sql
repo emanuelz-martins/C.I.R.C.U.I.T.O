@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS Notificacao (
     humor     VARCHAR(10)        NULL DEFAULT NULL,
     id_pedido INT                NULL,
     id_nota_atraso INT           NULL,
+    id_remetente INT             NULL,
     requer_resposta TINYINT(1) NOT NULL DEFAULT 0,
     resposta_pendente TINYINT(1) NOT NULL DEFAULT 0,
     lida      TINYINT(1)     NOT NULL DEFAULT 0,
@@ -520,6 +521,15 @@ SET @circuito_ddl = IF(
     EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Notificacao' AND COLUMN_NAME = 'resposta_pendente'),
     'SELECT 1',
     'ALTER TABLE Notificacao ADD COLUMN resposta_pendente TINYINT(1) NOT NULL DEFAULT 0'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
+
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Notificacao' AND COLUMN_NAME = 'id_remetente'),
+    'SELECT 1',
+    'ALTER TABLE Notificacao ADD COLUMN id_remetente INT NULL'
 );
 PREPARE circuito_stmt FROM @circuito_ddl;
 EXECUTE circuito_stmt;

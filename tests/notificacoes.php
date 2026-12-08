@@ -113,12 +113,29 @@ try {
     $nova = separarRemetenteNotificacao("Laboratorista Nome completo te enviou:\n\nOlá!\nSegunda linha.");
     conferir($nova['mensagem'] === "Olá!\nSegunda linha.", 'Preserva quebras na mensagem');
     conferir(separarRemetenteNotificacao('Seu pedido foi aprovado.')['remetente'] === '', 'Preserva mensagens automáticas');
+    // Botão de e-mail do laboratorista nas notificações do aluno (com e-mail e sem e-mail)
+    require_once __DIR__ . '/../src/services/schema_compat.php';
+    garantirColunasTabela($pdo, 'Notificacao', ['id_remetente' => 'INT NULL']);
+    $pdo->prepare('UPDATE Usuario SET email = ? WHERE id_user = ?')->execute(['lab-contato@iffar.edu.br', $usuarios[2]]);
+    $loginLabSemEmail = 'teste-lab-sem-email-' . bin2hex(random_bytes(6));
+    $pdo->prepare('INSERT INTO Usuario (nome, login, hash_senha, tipo_perfil, email) VALUES (?, ?, ?, ?, NULL)')
+        ->execute(['Lab Sem Email', $loginLabSemEmail, password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'laboratorista']);
+    $idLabSemEmail = (int) $pdo->lastInsertId();
+    $usuarios[] = $idLabSemEmail;
+
+    $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?, 1)')
+        ->execute([$usuarios[0], $usuarios[2], 'Aviso Lab Com Email', "Laboratorista Verificação te enviou:\n\nMensagem com e-mail.", 'aviso']);
+    $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?, 1)')
+        ->execute([$usuarios[0], $idLabSemEmail, 'Aviso Lab Sem Email', "Laboratorista Lab Sem Email te enviou:\n\nMensagem sem e-mail.", 'aviso']);
+
     // Renderização real de todas as entradas que agora mostram o contador.
     foreach (['/index.php', '/perfil.php', '/pages_aluno/notificacoes.php', '/pages_aluno/carrinho.php', '/pages_aluno/verpedidos.php', '/pages_aluno/arquivados.php'] as $url) {
         [$status, , $html] = pedir($clientes[0], $url);
         conferir($status === 200 && str_contains($html, 'data-notificacoes-link') && !str_contains($html, 'Fatal error'), 'Renderiza menu de notificações em ' . $url);
         if ($url === '/pages_aluno/notificacoes.php') {
             conferir(!str_contains($html, 'data-acao="marcar_lida"') && str_contains($html, 'data-notif-id='), 'Tela do aluno remove botão manual de leitura e expõe IDs para leitura automática');
+            conferir(str_contains($html, 'mailto:lab-contato@iffar.edu.br?subject='), 'Botão de e-mail aponta para o e-mail do laboratorista remetente');
+            conferir(str_contains($html, 'btn-email-lab-indisponivel') && str_contains($html, 'Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.'), 'Botão cinza exibe orientação na norma culta quando laboratorista não possui e-mail');
         }
     }
     [$status, , $htmlLab] = pedir($clientes[2], '/pages_laboratorista/notificacao.php');
