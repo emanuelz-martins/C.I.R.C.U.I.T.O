@@ -1109,8 +1109,12 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
     <div class="profile-card <?= $alunoPreBloqueado ? 'prebloqueado' : '' ?>">
         <button type="button" class="profile-avatar-wrap" id="trocarAvatar" onclick="document.getElementById('inputFoto').click()" aria-label="Trocar foto de perfil">
             <span class="profile-avatar" id="avatarBox">
-                <?php if ($foto_perfil): ?>
-                    <img src="<?= htmlspecialchars($foto_perfil) ?>" alt="Foto de perfil" id="avatarImg">
+                <?php $fotoPerfilUrl = resolverUrlImagem($foto_perfil); ?>
+                <?php if ($fotoPerfilUrl !== ''): ?>
+                    <img src="<?= htmlspecialchars($fotoPerfilUrl) ?>" alt="Foto de perfil" id="avatarImg" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" id="avatarIcon" style="display:none">
+                        <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                    </svg>
                 <?php else: ?>
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" id="avatarIcon">
                         <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>

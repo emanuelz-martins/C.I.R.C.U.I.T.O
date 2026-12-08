@@ -210,6 +210,7 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
             </button>
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php if (!$is_admin): $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; endif; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -330,26 +331,7 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
 </main>
 
 <!-- ══════════════════ FOOTER ══════════════════ -->
-<footer class="site-footer">
-    <div class="footer-brand">
-        <p>Conheça o</p>
-        <div class="footer-brand-name">C.I.R.C.U.I.T.O.</div>
-    </div>
-    <div class="footer-text">
-        <p>O sistema oficial do Laboratório de Hardware do Instituto Federal Farroupilha / Campus Frederico
-        Westphalen para gerenciamento de componentes. Aqui você encontra um catálogo organizado, realiza
-        reservas com datas definidas e acompanha todo o processo de empréstimo de forma simples, segura e
-        transparente.</p>
-        <p style="margin-top:12px;">O projeto foi realizado pelos estudantes:</p>
-        <ul>
-            <li>Davi Cadoná Marion;</li>
-            <li>Emanuel Ziegler Martins;</li>
-            <li>Luiz Fernando Schwanz;</li>
-            <li>Pedro Henrique Toazza;</li>
-            <li>Victor Borba de Moura e Silva.</li>
-        </ul>
-    </div>
-</footer>
+<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 <script>
     /* ── Menus dos cards ── */

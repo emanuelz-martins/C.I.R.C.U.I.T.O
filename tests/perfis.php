@@ -517,10 +517,13 @@ try {
     verificar(requisicao($admin, '/pages_laboratorista/relatório_geral.php?action=emitir', null, true)['status'] === 403, 'emissão por parâmetro GET não contorna a regra');
     $r = requisicao($admin, '/pages_laboratorista/catalogo.php?id=' . $previewComponente);
     preg_match('/data-item="([^"]+)"/', $r['body'], $registroCatalogo);
+    preg_match('/name="csrf_token" value="([a-f0-9]{64})"/', $r['body'], $csrfCatalogo);
     $itemCatalogo = json_decode(html_entity_decode($registroCatalogo[1] ?? '', ENT_QUOTES), true);
-    verificar(($itemCatalogo['id_comp'] ?? null) === $previewComponente && !empty($itemCatalogo['versao_estoque']),
-        'item do catálogo fornece a versão do estoque');
-    $r = requisicao($admin, '/pages_laboratorista/catalogo.php', ['action' => 'editar', 'id_comp' => $previewComponente, 'nome' => $prefix . ' catálogo editado', 'descricao' => 'Teste temporário', 'qtd_disponivel' => 5, 'versao_estoque' => $itemCatalogo['versao_estoque']]);
+    verificar(($itemCatalogo['id_comp'] ?? null) === $previewComponente && !empty($itemCatalogo['versao_estoque']) && !empty($csrfCatalogo[1]),
+        'item do catálogo fornece a versão do estoque e token CSRF');
+    $rSemCsrf = requisicao($admin, '/pages_laboratorista/catalogo.php', ['action' => 'editar', 'id_comp' => $previewComponente, 'nome' => $prefix . ' sem csrf', 'descricao' => 'Teste', 'qtd_disponivel' => 5, 'versao_estoque' => $itemCatalogo['versao_estoque']]);
+    verificar($rSemCsrf['status'] === 403, 'edição do catálogo exige token CSRF');
+    $r = requisicao($admin, '/pages_laboratorista/catalogo.php', ['csrf_token' => $csrfCatalogo[1], 'action' => 'editar', 'id_comp' => $previewComponente, 'nome' => $prefix . ' catálogo editado', 'descricao' => 'Teste temporário', 'qtd_disponivel' => 5, 'versao_estoque' => $itemCatalogo['versao_estoque']]);
     verificar($r['status'] === 302 && $pdo->query('SELECT nome FROM Componente WHERE id_comp = ' . $previewComponente)->fetchColumn() === $prefix . ' catálogo editado', 'administrador mantém permissão de editar o catálogo');
     requisicao($admin, '/pages_admin/index.php');
     $r = requisicao($admin, '/index.php');

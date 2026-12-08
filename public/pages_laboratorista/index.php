@@ -32,13 +32,13 @@ try {
         : (in_array('status', $pedidoCols, true) ? 'status' : null);
 
     if ($statusCol !== null) {
-        /* Em aberto: do pendente até em-andamento (não conta finalizado/negado/cancelado) */
-        $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} IN ('pendente', 'em-separacao', 'pronto-para-retirada', 'em-andamento', 'renovacao-solicitada')");
+        /* Em aberto: do enviado/pendente até em-andamento/em-atraso (não conta finalizado/negado/cancelado) */
+        $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} IN ('enviado', 'pendente', 'aprovado', 'em-separacao', 'pronto-para-retirada', 'em-andamento', 'em-atraso', 'renovacao-solicitada')");
         $stmt->execute();
         $emprestimos_em_andamento = (int) ($stmt->fetch()['total'] ?? 0);
 
-        /* Esperando avaliação: pendente + renovação solicitada */
-        $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} IN ('pendente', 'renovacao-solicitada')");
+        /* Esperando avaliação: enviado + pendente + renovação solicitada */
+        $stmt = $pdo->prepare("SELECT COUNT(*) AS total FROM Pedido WHERE {$statusCol} IN ('enviado', 'pendente', 'renovacao-solicitada')");
         $stmt->execute();
         $esperando_avaliacao = (int) ($stmt->fetch()['total'] ?? 0);
 
@@ -82,10 +82,25 @@ try {
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
     ══════════════════════════════════════════ */
+    body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100dvh;
+    }
+
+    .navbar {
+        flex-shrink: 0;
+    }
+
     .main {
-        padding: 60px 48px 80px;
+        flex: 1;
+        width: 100%;
+        padding: clamp(28px, 4.5vh, 46px) 48px 32px;
         max-width: 1300px;
         margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
     }
 
     /* ── Seção: Pedidos em ocorrência ─────── */
@@ -100,7 +115,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: 64px;
+        margin-bottom: clamp(26px, 4vh, 44px);
     }
 
     /* Card esquerdo — empréstimos em andamento */
@@ -193,10 +208,10 @@ try {
 
     /* ── Seção: Acessar funcionalidades ───── */
     .section-title {
-        font-size: 2.8rem;
+        font-size: clamp(2.1rem, 3.6vw, 2.8rem);
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 32px;
+        margin-bottom: clamp(20px, 3vh, 32px);
     }
 
     .funcionalidades-grid {
@@ -283,16 +298,19 @@ try {
 
     /* ── Responsivo ───────────────────────── */
     @media (max-width: 900px) {
-        .main { padding: 40px 20px 60px; }
+        .main {
+            justify-content: flex-start;
+            padding: 24px 16px 40px;
+        }
         .ocorrencia-row { flex-direction: column; }
-        .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
-        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
-        .funcionalidades-grid { grid-template-columns: repeat(2, 1fr); }
-        .section-title { font-size: 2rem; }
-    }
-
-    @media (max-width: 480px) {
-        .funcionalidades-grid { grid-template-columns: 1fr; }
+        .card-emprestimos { min-width: 0; padding: 22px 24px; }
+        .card-stats { flex-direction: column; gap: 20px; align-items: stretch; padding: 22px 24px; }
+        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 20px; }
+        .funcionalidades-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .func-card { min-height: 148px; padding: 20px 18px 22px; gap: 18px; }
+        .func-label { font-size: 1rem; }
+        .section-title { font-size: 1.75rem; margin-bottom: 18px; }
+        .card-emprestimos-num, .stat-num { font-size: 2.5rem; }
     }
 </style>
 </head>
@@ -359,7 +377,7 @@ try {
         <!-- Empréstimos em andamento -->
         <div class="card-emprestimos">
             <span class="card-emprestimos-num"><?= (int) $emprestimos_em_andamento ?></span>
-            <span class="card-emprestimos-label">empréstimos em<br>andamento</span>
+            <span class="card-emprestimos-label"><?= (int) $emprestimos_em_andamento === 1 ? 'empréstimo em<br>andamento' : 'empréstimos em<br>andamento' ?></span>
         </div>
 
         <!-- Estatísticas -->
@@ -372,7 +390,7 @@ try {
 
             <div class="stat-item">
                 <span class="stat-num red"><?= (int) $devolucoes_em_atraso ?></span>
-                <span class="stat-label red">devoluções em<br>atraso</span>
+                <span class="stat-label red"><?= (int) $devolucoes_em_atraso === 1 ? 'devolução em<br>atraso' : 'devoluções em<br>atraso' ?></span>
             </div>
 
         </div>
@@ -414,7 +432,7 @@ try {
         </a>
 
         <!-- Gerar relatórios -->
-        <a href="./relatório_geral.php" class="func-card">
+        <a href="./relatorio_geral.php" class="func-card">
             <div class="func-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -443,7 +461,6 @@ try {
 
 </main>
 <?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
-
 
 </body>
 </html>

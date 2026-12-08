@@ -89,8 +89,8 @@ function atualizarPerfilComFoto(PDO $pdo, int $usuario, array $campos, array $pa
     }
     $nome = 'user_' . $usuario . '_' . bin2hex(random_bytes(8)) . '.' . $foto['extensao'];
     $destino = DIRETORIO_FOTOS_PERFIL . $nome;
-    $base = rtrim((string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH), '/');
-    $url = $base . '/assets/img/perfil/' . $nome;
+    // Armazena caminho independente de subpasta (/assets/img/perfil/...) para portabilidade XAMPP <-> Alwaysdata.
+    $url = '/assets/img/perfil/' . $nome;
     $movida = false;
     $pdo->beginTransaction();
     try {

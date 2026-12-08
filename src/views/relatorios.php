@@ -18,7 +18,7 @@ $select = static function (string $nome, string $rotulo, array $opcoes, string $
     <?php
 };
 $dashboard = './index.php';
-$voltar = $admin ? $dashboard : './relat%C3%B3rio_geral.php';
+$voltar = $admin ? $dashboard : './relatorio_geral.php';
 if ($view === 'detalhe') {
     $voltar = $url($origem, !$admin && $origem === 'historico' && $tipo !== '' ? ['tipo' => $tipo] : []);
 }
@@ -76,7 +76,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
     <?php
 };
 ?>
-    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=3') ?>">
+    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=4') ?>">
 </head>
 <body>
 <nav class="navbar report-navbar" aria-label="Menu principal">
@@ -91,7 +91,17 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
             </summary>
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../../public/includes/menu_perfil.php'; ?>
-                <a href="../logout.php" role="menuitem">Logout</a>
+                <?php if (!$admin): ?>
+                    <?php $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../../public/includes/menu_notificacoes.php'; ?>
+                <?php endif; ?>
+                <a href="../logout.php" role="menuitem">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                    Logout
+                </a>
             </div>
         </details>
     </div>

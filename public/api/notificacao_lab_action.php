@@ -1,6 +1,8 @@
 <?php
 require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
+exigirMetodoPost();
+exigirCsrfGeral();
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/notificacoes.php';

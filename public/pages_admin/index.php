@@ -68,10 +68,34 @@ try {
         }
     }
 
-    /* Usuários bloqueados */
+    /* Usuários bloqueados (banidos, bloqueados manualmente ou com empréstimo em atraso) */
+    $pedidoCols = $getCols($pdo, 'Pedido');
+    $statusCol = in_array('status_pedido', $pedidoCols, true)
+        ? 'status_pedido'
+        : (in_array('status', $pedidoCols, true) ? 'status' : null);
+    $devolucaoCol = in_array('data_devolucao_prevista', $pedidoCols, true) ? 'data_devolucao_prevista' : null;
+    $hoje = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+
+    $condicoesBloq = [];
+    $paramsBloq = [];
     if ($bloqueadoCol !== null) {
-        $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Usuario WHERE bloqueado = 1");
-        $usuarios_bloqueados = (int) ($stmt->fetch()['total'] ?? 0);
+        $condicoesBloq[] = 'u.bloqueado = 1';
+    }
+    if (in_array('pre_bloqueado_manual', $usuarioCols, true)) {
+        $condicoesBloq[] = 'u.pre_bloqueado_manual = 1';
+    }
+    if ($statusCol !== null) {
+        $condAtraso = "p.{$statusCol} = 'em-atraso'";
+        if ($devolucaoCol !== null) {
+            $condAtraso .= " OR (p.{$statusCol} IN ('em-andamento','renovacao-solicitada') AND p.{$devolucaoCol} IS NOT NULL AND DATE(p.{$devolucaoCol}) < :hoje_atraso)";
+            $paramsBloq['hoje_atraso'] = $hoje;
+        }
+        $condicoesBloq[] = "EXISTS (SELECT 1 FROM Pedido p WHERE p.id_user = u.id_user AND ({$condAtraso}))";
+    }
+    if (!empty($condicoesBloq)) {
+        $stmtBloq = $pdo->prepare('SELECT COUNT(*) AS total FROM Usuario u WHERE ' . implode(' OR ', $condicoesBloq));
+        $stmtBloq->execute($paramsBloq);
+        $usuarios_bloqueados = (int) ($stmtBloq->fetch()['total'] ?? 0);
     }
 
     $db_ok = true;
@@ -81,10 +105,59 @@ try {
 ?>
 
 <style>
+    html, body {
+        min-height: 100%;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100dvh;
+    }
+
+    .navbar {
+        flex-shrink: 0;
+    }
+
     .main {
-        padding: 60px 48px 80px;
+        flex: 1;
+        width: 100%;
+        padding: clamp(28px, 4.5vh, 46px) 48px 32px;
         max-width: 1300px;
         margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+    }
+
+    .dropdown-form {
+        margin: 0;
+        border-bottom: 1px solid var(--borda-padrao);
+    }
+
+    .dropdown-item-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 20px;
+        background: none;
+        border: none;
+        color: var(--texto-principal);
+        font: 400 0.9rem/1.3 'Segoe UI', Arial, sans-serif;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.15s;
+    }
+
+    .dropdown-item-btn:hover { background-color: var(--bg-hover-menu); }
+
+    .dropdown-item-btn svg {
+        width: 18px;
+        height: 18px;
+        color: var(--texto-secundario);
+        flex-shrink: 0;
     }
 
     /* ── Seção de estatísticas ─────────────── */
@@ -99,7 +172,7 @@ try {
         display: flex;
         gap: 16px;
         align-items: stretch;
-        margin-bottom: 64px;
+        margin-bottom: clamp(26px, 4vh, 44px);
     }
 
     /* Card esquerdo — usuários ativos */
@@ -193,10 +266,10 @@ try {
 
     /* ── Seção: Acessar funcionalidades ───── */
     .section-title {
-        font-size: 2.8rem;
+        font-size: clamp(2.1rem, 3.6vw, 2.8rem);
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 32px;
+        margin-bottom: clamp(20px, 3vh, 32px);
     }
 
     .funcionalidades-grid {
@@ -254,20 +327,27 @@ try {
     }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 1100px) {
-        .funcionalidades-grid { grid-template-columns: repeat(3, 1fr); }
-    }
-
     @media (max-width: 900px) {
-        .main { padding: 40px 20px 60px; }
-        .ocorrencia-row { flex-direction: column; }
-        .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
-        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
-        .funcionalidades-grid { grid-template-columns: repeat(2, 1fr); }
-        .section-title { font-size: 2rem; }
+        .main {
+            justify-content: flex-start;
+            padding: 28px 18px 40px;
+        }
+        .ocorrencia-row { flex-direction: column; gap: 12px; margin-bottom: 28px; }
+        .card-emprestimos { min-width: 0; width: 100%; padding: 20px 22px; }
+        .card-emprestimos-num { font-size: 2.4rem; }
+        .card-stats { flex-direction: column; gap: 18px; align-items: stretch; padding: 20px 22px; }
+        .stat-item { gap: 16px; }
+        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 18px; }
+        .stat-num { font-size: 2.3rem; }
+        .funcionalidades-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .func-card { min-height: 152px; padding: 20px 18px 22px; gap: 18px; border-radius: 14px; }
+        .func-icon { width: 42px; height: 42px; }
+        .func-icon svg { width: 22px; height: 22px; }
+        .func-label { font-size: 1rem; }
+        .section-title { font-size: 1.75rem; margin-bottom: 18px; }
     }
 
-    @media (max-width: 480px) {
+    @media (max-width: 340px) {
         .funcionalidades-grid { grid-template-columns: 1fr; }
     }
 </style>
@@ -295,6 +375,20 @@ try {
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php foreach (['estudante' => 'Entrar como Estudante', 'laboratorista' => 'Entrar como Laboratorista'] as $modo => $rotulo): ?>
+                <form method="POST" action="./visualizar.php" class="dropdown-form">
+                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="visualizacao" value="<?= $modo ?>">
+                    <button type="submit" class="dropdown-item-btn" role="menuitem">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                        <?= $rotulo ?>
+                    </button>
+                </form>
+                <?php endforeach; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -331,7 +425,7 @@ try {
         <div class="card-emprestimos">
             <div class="card-emprestimos-pattern" aria-hidden="true"></div>
             <span class="card-emprestimos-num"><?= (int) $usuarios_ativos ?></span>
-            <span class="card-emprestimos-label">usuários<br>ativos</span>
+            <span class="card-emprestimos-label"><?= $usuarios_ativos === 1 ? 'usuário<br>ativo' : 'usuários<br>ativos' ?></span>
         </div>
 
         <!-- Estatísticas -->
@@ -339,12 +433,12 @@ try {
 
             <div class="stat-item">
                 <span class="stat-num blue"><?= (int) $relatorios_vistos ?></span>
-                <span class="stat-label blue">relatórios para<br>serem vistos</span>
+                <span class="stat-label blue"><?= $relatorios_vistos === 1 ? 'relatório para<br>ser visto' : 'relatórios para<br>serem vistos' ?></span>
             </div>
 
             <div class="stat-item">
                 <span class="stat-num red"><?= (int) $usuarios_bloqueados ?></span>
-                <span class="stat-label red">usuários<br>bloqueados</span>
+                <span class="stat-label red"><?= $usuarios_bloqueados === 1 ? 'usuário<br>bloqueado' : 'usuários<br>bloqueados' ?></span>
             </div>
 
         </div>
@@ -415,7 +509,7 @@ try {
 
     </div>
 </main>
-<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
+<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 </body>
 </html>

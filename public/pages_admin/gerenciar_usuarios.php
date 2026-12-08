@@ -738,6 +738,14 @@ require_once '../includes/header.php';
 
     .user-sub { font-size: 0.85rem; color: var(--texto-secundario); }
 
+    .user-badges {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
     .badge-bloqueado {
         font-size: 0.75rem;
         font-weight: 700;
@@ -758,7 +766,6 @@ require_once '../includes/header.php';
         border-radius: 20px;
         white-space: nowrap;
         flex-shrink: 0;
-        margin-right: 8px;
     }
 
     /* ── Botão de menu (3 riscos) ───────────────────── */
@@ -1217,6 +1224,43 @@ require_once '../includes/header.php';
     }
     .edit-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
 
+    @media (max-width: 720px) {
+        .main { padding: 24px 16px 64px; }
+        .page-header { margin-bottom: 22px; gap: 12px; }
+        .page-title { font-size: clamp(1.75rem, 7.5vw, 2.35rem); }
+        .toolbar { gap: 10px; margin-bottom: 20px; }
+        .search-input { padding: 12px 42px 12px 14px; font-size: 0.9rem; }
+        .btn-filter { padding: 12px 14px; font-size: 0.88rem; gap: 6px; }
+        .user-card {
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr) 38px 38px;
+            align-items: center;
+            gap: 10px 10px;
+            padding: 14px 14px;
+        }
+        .user-avatar { grid-column: 1; grid-row: 1; width: 44px; height: 44px; }
+        .user-info { grid-column: 2; grid-row: 1; min-width: 0; }
+        .user-nome { font-size: 0.95rem; line-height: 1.28; overflow-wrap: anywhere; margin-bottom: 2px; }
+        .user-sub { font-size: 0.8rem; }
+        .user-card > .btn-pin { grid-column: 3; grid-row: 1; width: 38px; height: 38px; }
+        .user-card > .menu-wrap { grid-column: 4; grid-row: 1; }
+        .user-card > .menu-wrap .btn-menu { width: 38px; height: 38px; }
+        .user-badges {
+            grid-column: 1 / -1;
+            grid-row: 2;
+            gap: 6px;
+        }
+        .user-badges:not(:has(> span:not([style*="display:none"]):not([style*="display: none"]))) {
+            display: none;
+        }
+        .badge-bloqueado,
+        .badge-prebloqueado { white-space: normal; font-size: 0.72rem; }
+        .modal { margin: 16px; padding: 24px 20px; max-height: calc(100dvh - 32px); }
+        .modal-actions { flex-wrap: wrap; }
+        .modal-actions button { flex: 1 1 110px; padding: 11px 14px; }
+        .toast { max-width: calc(100vw - 32px); white-space: normal; text-align: center; }
+    }
+
     @media (max-width: 640px) {
         .perfil-fields { grid-template-columns: minmax(0, 1fr); }
         .perfil-modal { padding: 22px; gap: 20px; }
@@ -1365,11 +1409,15 @@ require_once '../includes/header.php';
         ?>
         <div class="user-card <?= trim($cardClass) ?>" id="card-<?= $u['id_user'] ?>" data-user-id="<?= (int) $u['id_user'] ?>" data-ordem-nome="<?= (int) $u['ordem_nome'] ?>">
 
+            <?php $fotoResolvida = resolverUrlImagem((string) ($u['foto_perfil'] ?? '')); ?>
             <div class="user-avatar" id="avatar-<?= $u['id_user'] ?>">
-                <?php if (!empty($u['foto_perfil'])): ?>
-                    <img src="<?= htmlspecialchars($u['foto_perfil']) ?>" alt="Foto de <?= htmlspecialchars($u['nome']) ?>">
+                <?php if ($fotoResolvida !== ''): ?>
+                    <img src="<?= htmlspecialchars($fotoResolvida, ENT_QUOTES, 'UTF-8') ?>" alt="Foto de <?= htmlspecialchars($u['nome'], ENT_QUOTES, 'UTF-8') ?>" onerror="this.style.display='none';this.nextElementSibling.style.display='';">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="display:none" aria-hidden="true">
+                        <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                    </svg>
                 <?php else: ?>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
                     </svg>
                 <?php endif; ?>
@@ -1382,18 +1430,20 @@ require_once '../includes/header.php';
                 </p>
             </div>
 
-            <span
-                class="badge-bloqueado"
-                id="badge-<?= $u['id_user'] ?>"
-                <?= $u['bloqueado'] ? '' : 'style="display:none"' ?>
-            >Banido</span>
+            <div class="user-badges">
+                <span
+                    class="badge-bloqueado"
+                    id="badge-<?= $u['id_user'] ?>"
+                    <?= $u['bloqueado'] ? '' : 'style="display:none"' ?>
+                >Banido</span>
 
-            <span
-                class="badge-prebloqueado"
-                id="prebadge-<?= $u['id_user'] ?>"
-                <?= $mostrarPreBadge ? '' : 'style="display:none"' ?>
-                title="<?= htmlspecialchars($preBadgeTitle) ?>"
-            ><?= htmlspecialchars($preBadgeText) ?></span>
+                <span
+                    class="badge-prebloqueado"
+                    id="prebadge-<?= $u['id_user'] ?>"
+                    <?= $mostrarPreBadge ? '' : 'style="display:none"' ?>
+                    title="<?= htmlspecialchars($preBadgeTitle) ?>"
+                ><?= htmlspecialchars($preBadgeText) ?></span>
+            </div>
 
             <?php $fixado = in_array((int) $u['id_user'], $usuariosFixados, true); ?>
             <button type="button" class="btn-menu btn-pin" onclick="alternarFixacao(<?= (int) $u['id_user'] ?>)"
@@ -1431,7 +1481,7 @@ require_once '../includes/header.php';
                         data-nome="<?= htmlspecialchars((string) $u['nome'], ENT_QUOTES, 'UTF-8') ?>"
                         data-email="<?= htmlspecialchars($emailVal, ENT_QUOTES, 'UTF-8') ?>"
                         data-matricula="<?= htmlspecialchars($matriculaVal, ENT_QUOTES, 'UTF-8') ?>"
-                        data-foto="<?= htmlspecialchars((string) ($u['foto_perfil'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                        data-foto="<?= htmlspecialchars($fotoResolvida, ENT_QUOTES, 'UTF-8') ?>"
                         data-google="<?= $contaGoogle ? '1' : '0' ?>"
                         onclick="openEditModal(this)"
                     >
@@ -2235,10 +2285,15 @@ function mostrarEditFotoPreview(url) {
     const previewImg = document.getElementById('fotoPreviewImg');
     const previewSvg = document.getElementById('fotoPreviewSvg');
     if (url) {
+        previewImg.onerror = () => {
+            previewImg.style.display = 'none';
+            previewSvg.style.display = '';
+        };
         previewImg.src           = url;
         previewImg.style.display = '';
         previewSvg.style.display = 'none';
     } else {
+        previewImg.onerror       = null;
         previewImg.src           = '';
         previewImg.style.display = 'none';
         previewSvg.style.display = '';

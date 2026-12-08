@@ -353,10 +353,12 @@ try {
 	.db-error h2 { color: var(--cor-erro); margin-bottom: 8px; }
 
 	@media (max-width: 720px) {
-		.main { padding: 30px 18px 60px; }
-		.pedido-card { flex-direction: column; align-items: flex-start; }
-		.pedido-actions { width: 100%; justify-content: space-between; }
-		.page-title { font-size: 2.1rem; }
+		.main { padding: 24px 16px 60px; }
+		.page-title { font-size: clamp(1.75rem, 7.5vw, 2.2rem); }
+		.pedido-card { padding: 18px 16px; gap: 12px; }
+		.pedido-card-base { flex-direction: column; align-items: stretch; gap: 12px; }
+		.pedido-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+		.pedido-actions .btn-ver { margin-left: auto; }
 	}
 </style>
 </head>
@@ -435,7 +437,7 @@ try {
 <main class="main">
 	<div class="page-header">
 		<h1 class="page-title">Meus pedidos</h1>
-		<a href="javascript:history.back()" class="btn-back" aria-label="Voltar">
+		<a href="../index.php" class="btn-back" aria-label="Voltar">
 			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
 				 stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
 				<polyline points="15 18 9 12 15 6"/>
@@ -483,23 +485,38 @@ try {
 			$tituloPedido = ($resumoItem && $resumoItem['titulo'] !== '') ? $resumoItem['titulo'] : ('Pedido #' . $numFmt);
 			$extrasPedido = $resumoItem['extras'] ?? '';
 			$resumoCompleto = $resumoItem['resumo_completo'] ?? $tituloPedido;
-			$semanasRestantesTxt = 'Semanas restantes para entrega: —';
+			$statusNorm = mb_strtolower(trim($status));
+			$pedidoEncerrado = in_array($statusNorm, ['finalizado', 'devolvido', 'negado', 'cancelado'], true);
+			$pedidoPendente = in_array($statusNorm, ['pendente', 'enviado'], true);
+			$semanasRestantesTxt = 'Previsão de devolução: —';
 			$dataPrevistaRaw = trim((string) ($p['data_devolucao_prevista'] ?? ''));
 			if ($dataPrevistaRaw !== '') {
 				try {
-					$hoje = new DateTimeImmutable('today');
-					$dataPrevista = new DateTimeImmutable($dataPrevistaRaw);
+					$hoje = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+					$dataPrevista = new DateTimeImmutable($dataPrevistaRaw, new DateTimeZone('America/Sao_Paulo'));
+					$dataBr = $dataPrevista->format('d/m/Y');
 					$diasRestantes = (int) $hoje->diff($dataPrevista)->format('%r%a');
-					if ($diasRestantes < 0) {
-						$diasRestantes = 0;
+					if ($pedidoEncerrado) {
+						$semanasRestantesTxt = 'Devolução prevista: ' . $dataBr;
+					} elseif ($emAtrasoAluno || $diasRestantes < 0) {
+						$atrasoDias = abs($diasRestantes);
+						$semanasRestantesTxt = $atrasoDias > 0
+							? 'Em atraso há ' . $atrasoDias . ' ' . ($atrasoDias === 1 ? 'dia' : 'dias') . ' (prevista: ' . $dataBr . ')'
+							: 'Devolução em atraso (prevista: ' . $dataBr . ')';
+					} elseif ($pedidoPendente) {
+						$semanasRestantesTxt = 'Devolução solicitada para: ' . $dataBr;
+					} elseif ($diasRestantes === 0) {
+						$semanasRestantesTxt = 'Devolução prevista para hoje (' . $dataBr . ')';
+					} elseif ($diasRestantes === 1) {
+						$semanasRestantesTxt = 'Falta 1 dia para a devolução (' . $dataBr . ')';
+					} else {
+						$semanasRestantesTxt = 'Faltam ' . $diasRestantes . ' dias para a devolução (' . $dataBr . ')';
 					}
-					$semanasRestantes = $diasRestantes / 7;
-					$semanasFmt = rtrim(rtrim(number_format($semanasRestantes, 1, ',', '.'), '0'), ',');
-					$txtDias = $diasRestantes === 1 ? 'dia' : 'dias';
-					$semanasRestantesTxt = 'Semanas restantes para entrega: ' . $semanasFmt . ' (' . $diasRestantes . ' ' . $txtDias . ')';
 				} catch (Throwable) {
-					$semanasRestantesTxt = 'Semanas restantes para entrega: —';
+					$semanasRestantesTxt = 'Previsão de devolução: —';
 				}
+			} elseif ($pedidoEncerrado) {
+				$semanasRestantesTxt = 'Pedido encerrado';
 			}
 		?>
 		<div class="pedido-card" id="pedido-<?= $idPed ?>">
@@ -532,7 +549,7 @@ try {
 					</span>
 					<?php endif; ?>
 					<a href="./pedido.php?id=<?= $idPed ?>" class="btn-ver">Ver detalhes</a>
-					<?php if (!$p['arquivado']): ?>
+					<?php if (!$p['arquivado'] && $pedidoEncerrado): ?>
 					<button class="btn-arquivar"
 							title="Arquivar pedido"
 							onclick="arquivarPedido(this, <?= $idPed ?>)">
@@ -560,7 +577,12 @@ try {
 		fd.append('id', id);
 		fd.append('acao', 'arquivar');
 
-		const res  = await fetch('../api/pedido_arquivar.php', { method: 'POST', body: fd });
+		const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+		const res  = await fetch('../api/pedido_arquivar.php', {
+			method: 'POST',
+			headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+			body: fd,
+		});
 		const data = await res.json();
 
 		if (!data.ok) {

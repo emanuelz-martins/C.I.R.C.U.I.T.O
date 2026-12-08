@@ -7,8 +7,11 @@
 
 require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
+exigirMetodoPost();
+exigirCsrfGeral();
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 
 header('Content-Type: application/json');
 
@@ -24,11 +27,9 @@ if ($id <= 0 || !in_array($acao, ['arquivar', 'desarquivar'], true)) {
 try {
     $pdo = db();
 
-    /* Garante que a coluna existe (idempotente) */
-    $pdo->exec('
-        ALTER TABLE Pedido
-        ADD COLUMN IF NOT EXISTS arquivado_lab TINYINT(1) NOT NULL DEFAULT 0
-    ');
+    garantirColunasTabela($pdo, 'Pedido', [
+        'arquivado_lab' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
 
     $valor = ($acao === 'arquivar') ? 1 : 0;
 

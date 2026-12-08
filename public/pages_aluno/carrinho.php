@@ -781,6 +781,38 @@ if ($db_ok) {
     }
 
     .btn-confirm-submit:hover { background: var(--bg-acao-primaria-hover); }
+
+    @media (max-width: 720px) {
+        .main { padding: 24px 16px 64px; }
+        .page-title { font-size: 2rem; }
+        .page-header { margin-bottom: 20px; }
+
+        .cart-item {
+            display: grid;
+            grid-template-columns: 76px minmax(0, 1fr);
+            gap: 14px;
+            padding: 16px;
+            align-items: start;
+        }
+
+        .item-img,
+        .item-img-placeholder {
+            width: 76px;
+            height: 76px;
+        }
+
+        .item-info {
+            min-width: 0;
+        }
+
+        .item-controls {
+            grid-column: 1 / -1;
+            width: 100%;
+            justify-content: space-between;
+            padding-top: 12px;
+            border-top: 1px solid var(--borda-sutil);
+        }
+    }
 </style>
 </head>
 <body>
@@ -790,7 +822,7 @@ if ($db_ok) {
 
     <a href="../index.php" class="nav-logo">C.I.R.C.U.I.T.O.</a>
 
-    <form class="nav-search" action="/index.php" method="GET">
+    <form class="nav-search" action="../index.php" method="GET">
         <input
             type="text"
             name="q"
@@ -942,8 +974,17 @@ if ($db_ok) {
         <?php foreach ($itens as $item): ?>
         <div class="cart-item" id="item-<?= (int)$item['id'] ?>" data-disponivel="<?= $item['disponivel'] ? '1' : '0' ?>">
 
-            <?php if (!empty($item['imagem'])): ?>
-                <img src="<?= htmlspecialchars($item['imagem']) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img">
+            <?php $cartImgUrl = resolverUrlImagem($item['imagem'] ?? ''); ?>
+            <?php if ($cartImgUrl !== ''): ?>
+                <img src="<?= htmlspecialchars($cartImgUrl) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                <div class="item-img-placeholder" style="display:none;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                </div>
             <?php else: ?>
                 <div class="item-img-placeholder">
                     <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"

@@ -263,6 +263,7 @@ $status_map = [
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -357,7 +358,12 @@ $status_map = [
         fd.append('acao', 'desarquivar');
 
         try {
-            const res  = await fetch('../api/pedido_arquivar_lab.php', { method: 'POST', body: fd });
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res  = await fetch('../api/pedido_arquivar_lab.php', {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+                body: fd,
+            });
             const data = await res.json();
 
             if (!data.ok) { btn.disabled = false; return; }

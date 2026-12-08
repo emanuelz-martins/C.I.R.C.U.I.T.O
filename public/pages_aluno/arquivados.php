@@ -287,10 +287,12 @@ try {
     .db-error h2 { color: var(--cor-erro); margin-bottom: 8px; }
 
     @media (max-width: 720px) {
-        .main         { padding: 30px 18px 60px; }
-        .pedido-card  { flex-direction: column; align-items: flex-start; }
-        .pedido-actions { width: 100%; justify-content: space-between; }
-        .page-title   { font-size: 2.1rem; }
+        .main           { padding: 24px 16px 60px; }
+        .page-title     { font-size: clamp(1.75rem, 7.5vw, 2.2rem); }
+        .pedido-card    { padding: 18px 16px; gap: 12px; }
+        .pedido-card-base { flex-direction: column; align-items: stretch; gap: 12px; }
+        .pedido-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+        .pedido-actions .btn-ver { margin-left: auto; }
     }
 </style>
 </head>
@@ -464,7 +466,12 @@ try {
         fd.append('id', id);
         fd.append('acao', 'desarquivar');
 
-        const res  = await fetch('../api/pedido_arquivar.php', { method: 'POST', body: fd });
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const res  = await fetch('../api/pedido_arquivar.php', {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+            body: fd,
+        });
         const data = await res.json();
 
         if (!data.ok) {

@@ -5,6 +5,23 @@ require_once __DIR__ . '/../src/services/google.php';
 require_once __DIR__ . '/../src/config/sigaa.php';
 iniciarSessaoSegura();
 header('Cache-Control: no-store');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !empty($_SESSION['auth_user']['id'])) {
+    try {
+        $stmtAtivo = db()->prepare('SELECT tipo_perfil, bloqueado FROM Usuario WHERE id_user = ? LIMIT 1');
+        $stmtAtivo->execute([(int) $_SESSION['auth_user']['id']]);
+        $ativo = $stmtAtivo->fetch(PDO::FETCH_ASSOC);
+        if ($ativo && (int) ($ativo['bloqueado'] ?? 0) === 0) {
+            $destinoAtivo = match ((string) ($ativo['tipo_perfil'] ?? '')) {
+                'admin' => 'pages_admin/index.php',
+                'laboratorista' => 'pages_laboratorista/index.php',
+                default => 'index.php',
+            };
+            header('Location: ' . $destinoAtivo);
+            exit;
+        }
+    } catch (Throwable) {}
+}
 $csrfLogin = $_SESSION['csrf_login'] ??= bin2hex(random_bytes(32));
 $error = (string) ($_SESSION['erro_google'] ?? '');
 unset($_SESSION['erro_google']);
@@ -222,7 +239,7 @@ $temaCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/tema.css';
                     <div class="brand-small">Conheça o</div>
                     <div class="brand-name">C.I.R.C.U.I.<span>T.O.</span></div>
                 </div>
-                <p class="description">O sistema eficiente de Laboratório de Informática do Instituto Federal Farroupilha foi desenvolvido para organizar, facilitar e otimizar o gerenciamento de componentes tecnológicos.</p>
+                <p class="description">O sistema oficial do Laboratório de Hardware do Instituto Federal Farroupilha foi desenvolvido para organizar, facilitar e otimizar o gerenciamento de componentes tecnológicos.</p>
                 <ul class="features">
                     <li>Controle de solicitações</li>
                     <li>Catálogo de materiais</li>

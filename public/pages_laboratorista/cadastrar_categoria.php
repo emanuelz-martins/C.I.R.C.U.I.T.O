@@ -27,6 +27,7 @@ $erros = [];
 $form  = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrfGeral();
     $action = $_POST['action'] ?? '';
 
     try {
@@ -527,6 +528,7 @@ require_once '../includes/header.php';
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php if (($_SESSION['auth_user']['perfil'] ?? '') === 'laboratorista'): $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; endif; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -547,6 +549,7 @@ require_once '../includes/header.php';
         <h2 class="modal-title" id="modalEditarTitulo">Editar categoria</h2>
 
         <form method="POST" action="./cadastrar_categoria.php" id="formEditar">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action"  value="editar">
             <input type="hidden" name="id_cat"  id="editarId"  value="">
 
@@ -624,6 +627,7 @@ require_once '../includes/header.php';
 
     <!-- Formulário de cadastro -->
     <form method="POST" action="./cadastrar_categoria.php" id="formCadastro" novalidate>
+        <?= csrfCampoInput() ?>
         <input type="hidden" name="action" value="cadastrar">
 
         <div class="form-group">
@@ -700,7 +704,7 @@ require_once '../includes/header.php';
 
             <!-- Total de itens -->
             <span class="cat-badge">
-                <?= (int) $cat['total_itens'] ?> item<?= (int) $cat['total_itens'] !== 1 ? 's' : '' ?>
+                <?= (int) $cat['total_itens'] ?> <?= (int) $cat['total_itens'] === 1 ? 'item' : 'itens' ?>
             </span>
 
             <!-- Ações -->
@@ -726,6 +730,7 @@ require_once '../includes/header.php';
                 <!-- Excluir -->
                 <form method="POST" action="./cadastrar_categoria.php"
                       onsubmit="return confirmarExclusao(<?= (int) $cat['total_itens'] ?>, '<?= htmlspecialchars(addslashes($cat['nome'])) ?>')">
+                    <?= csrfCampoInput() ?>
                     <input type="hidden" name="action"  value="excluir">
                     <input type="hidden" name="id_cat"  value="<?= (int) $cat['id_cat'] ?>">
                     <button type="submit" class="btn-acao btn-excluir" title="Excluir categoria">

@@ -1,8 +1,11 @@
 <?php
 require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
+exigirMetodoPost();
+exigirCsrfGeral();
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/notificacoes.php';
 
@@ -74,8 +77,10 @@ try {
         KEY idx_pam_nota_data (id_nota, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_nota_atraso INT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS resposta_pendente TINYINT(1) NOT NULL DEFAULT 0');
+    garantirColunasTabela($pdo, 'Notificacao', [
+        'id_nota_atraso' => 'INT NULL',
+        'resposta_pendente' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
 
     $stmtNot = $pdo->prepare('
         SELECT id_not, id_nota_atraso, resposta_pendente

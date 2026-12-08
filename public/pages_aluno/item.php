@@ -489,12 +489,24 @@ require_once '../includes/header.php';
         <!-- Coluna esquerda: imagem -->
         <div class="item-img-wrap">
 
-            <?php if (!empty($item['imagem_url'])): ?>
+            <?php $itemImgResolvida = resolverUrlImagem($item['imagem_url'] ?? ''); ?>
+            <?php if ($itemImgResolvida !== ''): ?>
                 <img
                     class="item-img"
-                    src="<?= htmlspecialchars($item['imagem_url']) ?>"
+                    src="<?= htmlspecialchars($itemImgResolvida) ?>"
                     alt="<?= htmlspecialchars($item['nome']) ?>"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
                 >
+                <div class="item-img-placeholder" style="display:none;">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="1" width="72" height="72">
+                        <rect x="7" y="7" width="10" height="10" rx="1"/>
+                        <path d="M9 7V4M12 7V4M15 7V4
+                                 M9 20v-3M12 20v-3M15 20v-3
+                                 M4 9h3M4 12h3M4 15h3
+                                 M17 9h3M17 12h3M17 15h3"/>
+                    </svg>
+                </div>
             <?php else: ?>
                 <div class="item-img-placeholder">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -555,6 +567,13 @@ require_once '../includes/header.php';
                         <?= !$disponivel ? 'disabled' : '' ?>>+</button>
             </div>
 
+            <?php if ($alunoPreBloqueado): ?>
+                <div role="alert" style="background-color:var(--bg-erro-card);border:1px solid var(--borda-erro);border-radius:12px;padding:12px 14px;color:var(--texto-erro);font-size:0.84rem;line-height:1.45;text-align:left;width:100%;">
+                    <strong>Conta bloqueada para novos pedidos.</strong>
+                    Regularize sua pendência ou <a href="./notificacoes.php" style="color:inherit;text-decoration:underline;font-weight:700;">verifique suas notificações</a>.
+                </div>
+            <?php endif; ?>
+
             <!-- Botão adicionar ao carrinho -->
             <button
                 class="btn-cart"
@@ -567,7 +586,7 @@ require_once '../includes/header.php';
                     <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
                     <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
                 </svg>
-                Adicionar ao carrinho
+                <?= $alunoPreBloqueado ? 'Bloqueado para novos pedidos' : 'Adicionar ao carrinho' ?>
             </button>
 
         </div>
@@ -620,7 +639,6 @@ require_once '../includes/header.php';
     /* ── Adicionar ao carrinho ──────────────── */
     function addToCart(idComp) {
         if (alunoPreBloqueado) {
-            alert('Você está pré-bloqueado, resolva sua situação com um superior, abra suas notificações e entenda mais...');
             return;
         }
 

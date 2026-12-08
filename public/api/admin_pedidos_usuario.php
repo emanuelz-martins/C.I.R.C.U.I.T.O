@@ -106,7 +106,7 @@ try {
                 $itensPorPedido[$pid][] = [
                     'id_comp' => (int) $item['id_comp'],
                     'nome_comp' => (string) $item['nome_comp'],
-                    'imagem_url' => $item['imagem_url'] !== null ? (string) $item['imagem_url'] : '',
+                    'imagem_url' => $item['imagem_url'] !== null ? resolverUrlImagem((string) $item['imagem_url']) : '',
                     'qtd_solicitada' => (int) $item['qtd_solicitada'],
                     'qtd_aprovada' => $item['qtd_aprovada'] !== null ? (int) $item['qtd_aprovada'] : null,
                     'estado_devolucao' => $item['estado_devolucao'] !== null ? (string) $item['estado_devolucao'] : '',
@@ -181,6 +181,7 @@ try {
         $ped['relatorios_enviados'] = $enviados;
         $ped['itens'] = $itensPorPedido[$pid] ?? [];
         $ped['avaliacao_devolucao'] = $avaliacaoPorPedido[$pid] ?? null;
+        $ped['foto_aluno'] = !empty($ped['foto_aluno']) ? resolverUrlImagem((string) $ped['foto_aluno']) : null;
         $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
     }
     unset($ped);

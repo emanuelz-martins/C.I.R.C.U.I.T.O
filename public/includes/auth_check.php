@@ -4,8 +4,43 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../src/config/database.php';
 require_once __DIR__ . '/../../src/services/sessao.php';
 require_once __DIR__ . '/../../src/services/visualizacao_admin.php';
+require_once __DIR__ . '/../../src/services/url_imagem.php';
 
 iniciarSessaoSegura();
+
+function csrfTokenGeral(): string
+{
+    return $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
+}
+
+function csrfCampoInput(): string
+{
+    return '<input type="hidden" name="csrf_token" value="' . htmlspecialchars(csrfTokenGeral(), ENT_QUOTES, 'UTF-8') . '">';
+}
+
+function exigirMetodoPost(): void
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        negarAcesso(405, 'Método não permitido.');
+    }
+}
+
+function exigirCsrfGeral(?array $jsonBody = null): void
+{
+    $esperado = $_SESSION['csrf_token'] ?? '';
+    $recebido = '';
+    if (isset($_POST['csrf_token']) && is_string($_POST['csrf_token'])) {
+        $recebido = $_POST['csrf_token'];
+    } elseif ($jsonBody !== null && isset($jsonBody['csrf_token']) && is_string($jsonBody['csrf_token'])) {
+        $recebido = $jsonBody['csrf_token'];
+    } elseif (isset($_SERVER['HTTP_X_CSRF_TOKEN']) && is_string($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+        $recebido = $_SERVER['HTTP_X_CSRF_TOKEN'];
+    }
+
+    if (!is_string($esperado) || $esperado === '' || $recebido === '' || !hash_equals($esperado, $recebido)) {
+        negarAcesso(403, 'Sessão expirada ou requisição inválida. Atualize a página e tente novamente.');
+    }
+}
 
 function negarAcesso(int $status, string $mensagem): never
 {
