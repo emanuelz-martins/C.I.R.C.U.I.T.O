@@ -15,10 +15,10 @@ $descricoesTags = [
     'categoria'      => 'Categoria a que este item pertence no catálogo.',
     'limite_com'     => 'Quantidade máxima deste item que um estudante pode solicitar por pedido.',
     'limite_sem'     => 'Este item não possui limite máximo de unidades por pedido.',
-    'em_estoque'     => 'Total de unidades do laboratório no estoque físico (aptas, aguardando retirada, em manutenção e indisponíveis).',
+    'em_estoque'     => 'Unidades no laboratório.',
     'aptas'          => 'Unidades em boas condições de uso, incluindo as que ficam retidas no estoque mínimo.',
     'disponiveis'    => 'Unidades liberadas para novos empréstimos agora, acima do estoque mínimo.',
-    'sem_disponivel' => 'Nenhuma unidade liberada para novos pedidos no momento (estoque apto atingiu ou ficou abaixo do mínimo).',
+    'sem_disponivel' => 'Nenhuma unidade liberada para novos pedidos no momento.',
     'emprestados'    => 'Unidades comprometidas em pedidos ativos (já retiradas por estudantes ou aprovadas aguardando retirada).',
     'manutencao'     => 'Unidades separadas para reparo ou testes técnicos antes de voltarem ao uso.',
     'indisponiveis'  => 'Unidades danificadas ou fora de operação que não podem ser emprestadas.',
@@ -1924,24 +1924,17 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             $minimo = max(0, (int) $item['nivel_minimo']);
             $emprestavel = estoqueEmprestavel($item);
             $totalEmEstoque = $qtdDisp + $qtdManut + $qtdIndisp;
-            $totalAcervo = $totalEmEstoque + $qtdEmpTotal;
             $descLinha = resumoDescricaoComponente($item['descricao'] ?? '', $item['especificacoes'] ?? '');
 
-            /* Descrições dinâmicas das tags para explicar exatamente os números de cada item */
-            $partesEstoque = [$qtdDisp . ($qtdDisp === 1 ? ' boa' : ' boas')];
-            if ($qtdManut > 0) $partesEstoque[] = $qtdManut . ' em manutenção';
-            if ($qtdIndisp > 0) $partesEstoque[] = $qtdIndisp . ($qtdIndisp === 1 ? ' indisponível' : ' indisponíveis');
-            $tipEstoque = $totalEmEstoque . ($totalEmEstoque === 1 ? ' unidade' : ' unidades')
-                . ' no laboratório agora (' . implode(', ', $partesEstoque) . ').'
-                . ($qtdEmpTotal > 0 ? ' Somando ' . $qtdEmpTotal . ' em pedidos ativos, o acervo total é de ' . $totalAcervo . '.' : '');
+            $tipEstoque = $totalEmEstoque . ($totalEmEstoque === 1 ? ' unidade no laboratório' : ' unidades no laboratório');
 
             if ($emprestavel > 0) {
-                $tipDisponiveis = $minimo > 0
-                    ? ($emprestavel . ' liberadas para novos pedidos (' . $qtdDisp . ' boas no estoque menos ' . $minimo . ' do estoque mínimo protegido).')
-                    : ($emprestavel . ' liberadas para novos pedidos agora (sem reserva de estoque mínimo).');
+                $tipDisponiveis = $emprestavel . ($emprestavel === 1
+                    ? ' unidade liberada para novos pedidos agora.'
+                    : ' unidades liberadas para novos pedidos agora.');
             } else {
                 $tipDisponiveis = ($qtdDisp > 0 && $minimo >= $qtdDisp)
-                    ? ('Bloqueado para novos pedidos: as ' . $qtdDisp . ' un. boas restantes estão protegidas pelo estoque mínimo (' . $minimo . ').')
+                    ? 'Bloqueado para novos pedidos porque atingiu o estoque mínimo protegido.'
                     : $descricoesTags['sem_disponivel'];
             }
 
