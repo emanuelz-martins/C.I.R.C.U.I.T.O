@@ -193,10 +193,21 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
         }
     }
 
+    if ($emAtraso && !$pdo->inTransaction()) {
+        try {
+            require_once __DIR__ . '/../../src/services/atraso_email.php';
+            atrasoSincronizarPendentes($pdo, 3, $idUsuario, 0);
+        } catch (Throwable) {
+            /* Falha de e-mail nunca impede o carregamento nem o bloqueio */
+        }
+    }
+
     $preBloqueado = $emAtraso || $pendenciaNota || $preBloqueioManual;
     $motivo = '';
     if ($preBloqueioManual && $motivoManual !== '') {
         $motivo = $motivoManual;
+    } elseif ($emAtraso) {
+        $motivo = 'Você possui um pedido com devolução em atraso. Sua conta está bloqueada automaticamente para novos pedidos e será desbloqueada assim que os materiais forem devolvidos no laboratório.';
     } elseif ($preBloqueado) {
         $motivo = 'Você está bloqueado para novos pedidos. Resolva sua situação com o laboratório e abra suas notificações para entender mais.';
     }
