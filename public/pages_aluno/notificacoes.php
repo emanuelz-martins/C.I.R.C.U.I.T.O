@@ -382,7 +382,7 @@ function formatarMensagemNotificacao(string $mensagem): string {
                         }
                         $nomeLab = trim((string) ($n['lab_nome'] ?? '')) ?: 'Laboratorista';
                         if ($emailLab !== ''):
-                            $assuntoMail = 'Re: ' . (string) ($n['titulo'] ?? 'Aviso') . ' — C.I.R.C.U.I.T.O.';
+                            $assuntoMail = 'Re: ' . (string) ($n['titulo'] ?? 'Aviso') . ' (C.I.R.C.U.I.T.O.)';
                             $mailtoHref = 'mailto:' . $emailLab . '?subject=' . rawurlencode($assuntoMail);
                     ?>
                     <span class="btn-email-wrap">
