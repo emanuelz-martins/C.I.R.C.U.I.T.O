@@ -989,6 +989,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
 
     <a href="<?= htmlspecialchars($painelPerfil) ?>" class="nav-logo">C.I.R.C.U.I.T.O.</a>
 
+    <?php if ($ehEstudante): ?>
     <form class="nav-search" action="<?= htmlspecialchars($painelPerfil) ?>" method="GET">
         <input
             type="text"
@@ -1004,6 +1005,7 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             </svg>
         </button>
     </form>
+    <?php endif; ?>
 
     <div class="nav-actions">
 
