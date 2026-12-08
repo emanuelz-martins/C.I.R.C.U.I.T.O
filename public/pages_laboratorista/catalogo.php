@@ -11,11 +11,20 @@ require_once '../../src/services/estoque.php';
 require_once '../../src/services/auditoria_admin.php';
 require_once '../../src/services/componente_descricao.php';
 
-$ajudaAptas = 'Unidades em condições de uso, contando as que ficam no mínimo protegido.';
-$ajudaDisponiveis = 'Unidades que podem ser emprestadas agora, acima do estoque mínimo.';
-$ajudaEstoque = static function (string $id, string $rotulo, string $explicacao): void { ?>
-    <button type="button" class="stock-help-trigger" aria-label="<?= htmlspecialchars($rotulo) ?>" aria-describedby="<?= htmlspecialchars($id) ?>">?</button>
-    <span class="stock-help-text" id="<?= htmlspecialchars($id) ?>" role="tooltip"><?= htmlspecialchars($explicacao) ?></span>
+$descricoesTags = [
+    'categoria'      => 'Categoria a que este item pertence no catálogo.',
+    'limite_com'     => 'Quantidade máxima deste item que um estudante pode solicitar por pedido.',
+    'limite_sem'     => 'Este item não possui limite máximo de unidades por pedido.',
+    'em_estoque'     => 'Total de unidades do laboratório no estoque físico (aptas, aguardando retirada, em manutenção e indisponíveis).',
+    'aptas'          => 'Unidades em boas condições de uso, incluindo as que ficam retidas no estoque mínimo.',
+    'disponiveis'    => 'Unidades liberadas para novos empréstimos agora, acima do estoque mínimo.',
+    'sem_disponivel' => 'Nenhuma unidade liberada para novos pedidos no momento (estoque apto atingiu ou ficou abaixo do mínimo).',
+    'emprestados'    => 'Unidades comprometidas em pedidos ativos (já retiradas por estudantes ou aprovadas aguardando retirada).',
+    'manutencao'     => 'Unidades separadas para reparo ou testes técnicos antes de voltarem ao uso.',
+    'indisponiveis'  => 'Unidades danificadas ou fora de operação que não podem ser emprestadas.',
+];
+$tooltipTag = static function (string $texto): void { ?>
+    <span class="stock-help-text" role="tooltip"><?= htmlspecialchars($texto) ?></span>
 <?php };
 
 $upload_dir = __DIR__ . '/../assets/img/componentes/';
@@ -445,6 +454,11 @@ try {
 
     $whereSql = !empty($whereParts) ? 'WHERE ' . implode(' AND ', $whereParts) : '';
 
+    $itemPedidoCols = $getCols($pdo, 'Item_Pedido');
+    $qtdUsoSql = in_array('qtd_aprovada', $itemPedidoCols, true)
+        ? 'COALESCE(ip.qtd_aprovada, ip.qtd_solicitada)'
+        : 'ip.qtd_solicitada';
+
     $stmt = $pdo->prepare("
         SELECT
             c.id_comp,
@@ -467,14 +481,16 @@ try {
         LEFT JOIN (
             SELECT ip.id_comp,
                    SUM(CASE WHEN p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada')
-                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS reservados,
-                   SUM(CASE WHEN p.status IN ('em-andamento', 'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
                                  AND p.data_devolucao_real IS NULL
-                            THEN COALESCE(ip.qtd_aprovada, ip.qtd_solicitada) ELSE 0 END) AS emprestados
+                            THEN {$qtdUsoSql} ELSE 0 END) AS reservados,
+                   SUM(CASE WHEN p.status IN ('em-andamento', 'em-atraso', 'renovacao-solicitada')
+                                 AND p.data_devolucao_real IS NULL
+                            THEN {$qtdUsoSql} ELSE 0 END) AS emprestados
             FROM Item_Pedido ip
             JOIN Pedido p ON p.id_pedido = ip.id_pedido
-            WHERE p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada', 'em-andamento',
-                               'em-atraso', 'renovacao-solicitada', 'em-atendimento-lab')
+            WHERE p.status IN ('aprovado', 'em-separacao', 'pronto-para-retirada',
+                               'em-andamento', 'em-atraso', 'renovacao-solicitada')
+              AND p.data_devolucao_real IS NULL
             GROUP BY ip.id_comp
         ) uso ON uso.id_comp = c.id_comp
         {$whereSql}
@@ -854,53 +870,37 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
     .stock-help { position: relative; }
 
-    .stock-help-trigger {
-        display: inline-grid;
-        place-items: center;
-        width: 1.25rem;
-        height: 1.25rem;
-        flex-shrink: 0;
-        padding: 0;
-        border: 1px solid currentColor;
-        border-radius: 50%;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        font-size: .68rem;
-        font-weight: 750;
-        line-height: 1;
-        cursor: help;
-    }
-
-    .stock-help-trigger:focus-visible {
-        outline: 2px solid var(--texto-info-icone);
-        outline-offset: 2px;
-    }
-
     .stock-help-text {
         position: absolute;
-        z-index: 10;
+        z-index: 25;
         inset-inline-start: 0;
-        bottom: calc(100% + 7px);
-        width: min(230px, calc(100vw - 56px));
-        padding: 9px 11px;
+        bottom: calc(100% + 8px);
+        width: max-content;
+        max-width: min(245px, calc(100vw - 48px));
+        padding: 9px 12px;
         border: 1px solid var(--borda-controle);
         border-radius: 10px;
         background: var(--bg-superficie);
         color: var(--texto-principal);
         box-shadow: var(--sombra-dropdown);
         font: inherit;
-        font-size: .77rem;
+        font-size: .76rem;
         font-weight: 500;
-        line-height: 1.4;
+        line-height: 1.42;
+        text-transform: none;
+        letter-spacing: normal;
         white-space: normal;
         opacity: 0;
+        transform: translateY(4px);
         pointer-events: none;
+        transition: opacity 0.15s ease, transform 0.15s ease;
     }
 
     .stock-chip .stock-help-text { inset-inline: auto 0; }
-    .stock-help:hover > .stock-help-text,
-    .stock-help:focus-within > .stock-help-text { opacity: 1; }
+    .stock-help:hover > .stock-help-text {
+        opacity: 1;
+        transform: translateY(0);
+    }
 
     .stock-chip.manut {
         background-color: var(--bg-alerta-badge);
@@ -1334,7 +1334,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
     .estoque-resumo-bar {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;
         margin: 0 0 16px;
     }
@@ -1354,9 +1354,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     .estoque-resumo-metrica dd { margin: 0; color: var(--texto-principal); font-size: 1.12rem; font-weight: 750; }
     .estoque-resumo-metrica.disponiveis { border-color: var(--borda-sucesso); background: var(--bg-sucesso-sutil); }
     .estoque-resumo-metrica.disponiveis dd { color: var(--texto-sucesso); }
-    .estoque-resumo-metrica .stock-help-trigger { margin-inline-start: 3px; }
-    .estoque-resumo-metrica .stock-help-text { inset-inline: auto 0; }
-    .estoque-rotulo-ajuda { display: flex; align-items: center; gap: 6px; min-height: 1.25rem; color: var(--texto-medio); }
+    .estoque-resumo-metrica:last-child .stock-help-text,
+    .estoque-box.indisp .stock-help-text { inset-inline: auto 0; }
+    .modal-body .stock-help-text { top: calc(100% + 8px); bottom: auto; }
 
     /* ── Área de foto limpa ─────────────── */
     .foto-edit-wrap {
@@ -1488,7 +1488,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         .modal-tabs-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .modal-tabs-switch button { padding: 8px 10px; font-size: 0.8rem; }
         .modal-grid-2, .estoque-grid-3 { grid-template-columns: 1fr; }
-        .estoque-resumo-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .estoque-resumo-bar { grid-template-columns: 1fr; }
         .foto-edit-wrap { flex-direction: column; align-items: stretch; }
         .foto-preview-box { width: 100%; height: 140px; }
     }
@@ -1667,30 +1667,27 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                         <h3 class="modal-section-title">Estoque por unidade</h3>
 
                         <dl class="estoque-resumo-bar">
-                            <div class="estoque-resumo-metrica">
+                            <div class="estoque-resumo-metrica stock-help">
                                 <dt>Em estoque</dt>
                                 <dd id="editarTotalGeral">0</dd>
+                                <?php $tooltipTag($descricoesTags['em_estoque']); ?>
                             </div>
                             <div class="estoque-resumo-metrica disponiveis stock-help">
-                                <dt>Disponíveis <?php $ajudaEstoque('ajudaEditarDisponiveis', 'O que são unidades disponíveis?', $ajudaDisponiveis); ?></dt>
+                                <dt>Disponíveis</dt>
                                 <dd id="editarEmprestavel">0</dd>
+                                <?php $tooltipTag($descricoesTags['disponiveis']); ?>
                             </div>
-                            <div class="estoque-resumo-metrica">
-                                <dt>Reservadas</dt>
-                                <dd id="editarReservados">0</dd>
-                            </div>
-                            <div class="estoque-resumo-metrica">
+                            <div class="estoque-resumo-metrica stock-help">
                                 <dt>Emprestadas</dt>
                                 <dd id="editarEmprestados">0</dd>
+                                <?php $tooltipTag($descricoesTags['emprestados']); ?>
                             </div>
                         </dl>
 
                         <div class="estoque-grid-3">
-                            <div class="estoque-box disp">
-                                <div class="estoque-rotulo-ajuda stock-help">
-                                    <label class="estoque-box-label" for="editarQtdDisponivel">Unidades aptas</label>
-                                    <?php $ajudaEstoque('ajudaEditarAptas', 'O que são unidades aptas?', $ajudaAptas); ?>
-                                </div>
+                            <div class="estoque-box disp stock-help">
+                                <label class="estoque-box-label" for="editarQtdDisponivel">Boas no estoque</label>
+                                <?php $tooltipTag($descricoesTags['aptas']); ?>
                                 <div class="stepper">
                                     <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', -1)" aria-label="Diminuir disponíveis">−</button>
                                     <input type="number" id="editarQtdDisponivel" name="qtd_disponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
@@ -1698,8 +1695,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                                 </div>
                             </div>
 
-                            <div class="estoque-box manut">
+                            <div class="estoque-box manut stock-help">
                                 <span class="estoque-box-label">Em manutenção</span>
+                                <?php $tooltipTag($descricoesTags['manutencao']); ?>
                                 <div class="stepper">
                                     <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', -1)" aria-label="Diminuir em manutenção">−</button>
                                     <input type="number" id="editarQtdManutencao" name="qtd_manutencao" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
@@ -1710,8 +1708,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                                 </button>
                             </div>
 
-                            <div class="estoque-box indisp">
+                            <div class="estoque-box indisp stock-help">
                                 <span class="estoque-box-label">Indisponíveis</span>
+                                <?php $tooltipTag($descricoesTags['indisponiveis']); ?>
                                 <div class="stepper">
                                     <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', -1)" aria-label="Diminuir indisponíveis">−</button>
                                     <input type="number" id="editarQtdIndisponivel" name="qtd_indisponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
@@ -1737,9 +1736,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                                 <p class="modal-help">Use 0 para não limitar por pedido.</p>
                             </div>
                             <div>
-                                <label class="modal-label" for="editarNivelMinimo">Estoque mínimo de unidades aptas</label>
+                                <label class="modal-label" for="editarNivelMinimo">Estoque mínimo protegido</label>
                                 <input type="number" class="modal-input" id="editarNivelMinimo" name="nivel_minimo" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                                <p class="modal-help">Só as unidades acima do mínimo podem ser emprestadas.</p>
+                                <p class="modal-help">Ficam guardadas no estoque e não entram nas disponíveis.</p>
                             </div>
                         </div>
 
@@ -1920,11 +1919,39 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             $qtdIndisp = (int) ($item['qtd_indisponivel'] ?? 0);
             $qtdRes    = (int) ($item['reservados'] ?? 0);
             $qtdEmp    = (int) ($item['emprestados'] ?? 0);
+            $qtdEmpTotal = $qtdEmp + $qtdRes;
             $qtdMax    = (int) ($item['qtd_max_user'] ?? 1);
-            $minimo = (int) $item['nivel_minimo'];
+            $minimo = max(0, (int) $item['nivel_minimo']);
             $emprestavel = estoqueEmprestavel($item);
-            $totalEmEstoque = $qtdDisp + $qtdManut + $qtdIndisp + $qtdRes;
+            $totalEmEstoque = $qtdDisp + $qtdManut + $qtdIndisp;
+            $totalAcervo = $totalEmEstoque + $qtdEmpTotal;
             $descLinha = resumoDescricaoComponente($item['descricao'] ?? '', $item['especificacoes'] ?? '');
+
+            /* Descrições dinâmicas das tags para explicar exatamente os números de cada item */
+            $partesEstoque = [$qtdDisp . ($qtdDisp === 1 ? ' boa' : ' boas')];
+            if ($qtdManut > 0) $partesEstoque[] = $qtdManut . ' em manutenção';
+            if ($qtdIndisp > 0) $partesEstoque[] = $qtdIndisp . ($qtdIndisp === 1 ? ' indisponível' : ' indisponíveis');
+            $tipEstoque = $totalEmEstoque . ($totalEmEstoque === 1 ? ' unidade' : ' unidades')
+                . ' no laboratório agora (' . implode(', ', $partesEstoque) . ').'
+                . ($qtdEmpTotal > 0 ? ' Somando ' . $qtdEmpTotal . ' em pedidos ativos, o acervo total é de ' . $totalAcervo . '.' : '');
+
+            if ($emprestavel > 0) {
+                $tipDisponiveis = $minimo > 0
+                    ? ($emprestavel . ' liberadas para novos pedidos (' . $qtdDisp . ' boas no estoque menos ' . $minimo . ' do estoque mínimo protegido).')
+                    : ($emprestavel . ' liberadas para novos pedidos agora (sem reserva de estoque mínimo).');
+            } else {
+                $tipDisponiveis = ($qtdDisp > 0 && $minimo >= $qtdDisp)
+                    ? ('Bloqueado para novos pedidos: as ' . $qtdDisp . ' un. boas restantes estão protegidas pelo estoque mínimo (' . $minimo . ').')
+                    : $descricoesTags['sem_disponivel'];
+            }
+
+            if ($qtdEmp > 0 && $qtdRes > 0) {
+                $tipEmprestados = 'Em pedidos ativos: ' . $qtdEmp . ' já com estudantes e ' . $qtdRes . ' aprovadas aguardando retirada.';
+            } elseif ($qtdRes > 0) {
+                $tipEmprestados = 'Já descontadas do estoque para pedidos aprovados aguardando retirada no laboratório.';
+            } else {
+                $tipEmprestados = 'Retiradas por estudantes em pedidos ativos aguardando devolução.';
+            }
 
             $dadosJson = htmlspecialchars(json_encode([
                 'id_comp' => (int) $item['id_comp'],
@@ -1940,7 +1967,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                 'nivel_minimo' => $minimo,
                 'versao_estoque' => estoqueVersaoEdicao($item),
                 'reservados' => $qtdRes,
-                'emprestados' => $qtdEmp,
+                'emprestados' => $qtdEmpTotal,
                 'imagem_url' => (string) ($item['imagem_url'] ?? ''),
             ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
         ?>
@@ -1972,8 +1999,14 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             <!-- Info -->
             <div class="item-info">
                 <div class="item-meta-top">
-                    <span class="item-cat"><?= htmlspecialchars($item['cat_nome']) ?></span>
-                    <span class="item-limite-tag"><?= $qtdMax > 0 ? 'Máx. ' . $qtdMax . '/usuário' : 'Sem limite por usuário' ?></span>
+                    <span class="item-cat stock-help">
+                        <?= htmlspecialchars($item['cat_nome']) ?>
+                        <?php $tooltipTag($descricoesTags['categoria']); ?>
+                    </span>
+                    <span class="item-limite-tag stock-help">
+                        <?= $qtdMax > 0 ? 'Máx. ' . $qtdMax . '/usuário' : 'Sem limite por usuário' ?>
+                        <?php $tooltipTag($qtdMax > 0 ? $descricoesTags['limite_com'] : $descricoesTags['limite_sem']); ?>
+                    </span>
                 </div>
                 <p class="item-nome"><?= htmlspecialchars($item['nome']) ?></p>
                 <?php if ($descLinha !== ''): ?>
@@ -1984,32 +2017,39 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             <!-- Direita: chips de estoque + menu -->
             <div class="item-right">
                 <div class="item-chips">
-                    <?php $idComponente = (int) $item['id_comp']; ?>
-                    <span class="stock-chip neutro"><?= $totalEmEstoque ?> em estoque</span>
                     <span class="stock-chip neutro stock-help">
-                        <?= $qtdDisp ?> <?= $qtdDisp === 1 ? 'apta' : 'aptas' ?>
-                        <?php $ajudaEstoque('ajudaAptas-' . $idComponente, 'O que são unidades aptas?', $ajudaAptas); ?>
+                        <?= $totalEmEstoque ?> em estoque
+                        <?php $tooltipTag($tipEstoque); ?>
                     </span>
                     <?php if ($emprestavel > 0): ?>
                         <span class="stock-chip disp stock-help">
                             <?= $emprestavel ?> <?= $emprestavel === 1 ? 'disponível' : 'disponíveis' ?>
-                            <?php $ajudaEstoque('ajudaDisponiveis-' . $idComponente, 'O que são unidades disponíveis?', $ajudaDisponiveis); ?>
+                            <?php $tooltipTag($tipDisponiveis); ?>
                         </span>
                     <?php else: ?>
-                        <span class="stock-chip indisp">Indisponível</span>
+                        <span class="stock-chip indisp stock-help">
+                            Indisponível
+                            <?php $tooltipTag($tipDisponiveis); ?>
+                        </span>
                     <?php endif; ?>
 
-                    <?php if ($qtdEmp > 0): ?>
-                        <span class="stock-chip uso"><?= $qtdEmp ?> <?= $qtdEmp === 1 ? 'emprestado' : 'emprestados' ?></span>
-                    <?php endif; ?>
-                    <?php if ($qtdRes > 0): ?>
-                        <span class="stock-chip uso"><?= $qtdRes ?> <?= $qtdRes === 1 ? 'reservado' : 'reservados' ?></span>
+                    <?php if ($qtdEmpTotal > 0): ?>
+                        <span class="stock-chip uso stock-help">
+                            <?= $qtdEmpTotal ?> <?= $qtdEmpTotal === 1 ? 'emprestado' : 'emprestados' ?>
+                            <?php $tooltipTag($tipEmprestados); ?>
+                        </span>
                     <?php endif; ?>
                     <?php if ($qtdManut > 0): ?>
-                        <span class="stock-chip manut"><?= $qtdManut ?> em manutenção</span>
+                        <span class="stock-chip manut stock-help">
+                            <?= $qtdManut ?> em manutenção
+                            <?php $tooltipTag($descricoesTags['manutencao']); ?>
+                        </span>
                     <?php endif; ?>
                     <?php if ($qtdIndisp > 0): ?>
-                        <span class="stock-chip indisp"><?= $qtdIndisp ?> <?= $qtdIndisp === 1 ? 'indisponível' : 'indisponíveis' ?></span>
+                        <span class="stock-chip indisp stock-help">
+                            <?= $qtdIndisp ?> <?= $qtdIndisp === 1 ? 'indisponível' : 'indisponíveis' ?>
+                            <?php $tooltipTag($descricoesTags['indisponiveis']); ?>
+                        </span>
                     <?php endif; ?>
                 </div>
 
@@ -2122,14 +2162,10 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         menuAberto = null;
     });
 
-    document.querySelectorAll('.stock-help-trigger').forEach(function (botao) {
-        botao.addEventListener('click', function () { botao.focus(); });
-    });
-
     /* ── Clique direto no card abre o modal de edição ── */
     document.querySelectorAll('.item-card[data-item]').forEach(function (card) {
         card.addEventListener('click', function (e) {
-            if (e.target.closest('button, a, form, input, select, .menu-wrap, .stock-help')) return;
+            if (e.target.closest('button, a, form, input, select, .menu-wrap')) return;
             abrirModalEditarCard(card);
         });
         card.addEventListener('keydown', function (e) {
@@ -2150,9 +2186,8 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         const manut  = Math.max(0, parseInt(document.getElementById('editarQtdManutencao').value || '0', 10) || 0);
         const indisp = Math.max(0, parseInt(document.getElementById('editarQtdIndisponivel').value || '0', 10) || 0);
         const minimo = Math.max(0, parseInt(document.getElementById('editarNivelMinimo').value || '0', 10) || 0);
-        document.getElementById('editarReservados').textContent = String(modalReservados);
         document.getElementById('editarEmprestados').textContent = String(modalEmprestados);
-        document.getElementById('editarTotalGeral').textContent = String(disp + manut + indisp + modalReservados);
+        document.getElementById('editarTotalGeral').textContent = String(disp + manut + indisp);
         document.getElementById('editarEmprestavel').textContent = String(Math.max(0, disp - minimo));
         document.getElementById('btnConsertarModal').disabled = manut <= 0;
         document.getElementById('btnRecuperarModal').disabled = indisp <= 0;
@@ -2317,10 +2352,6 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-            if (e.target.closest('.stock-help-trigger')) {
-                e.target.blur();
-                return;
-            }
             fecharModalEditar();
             fecharModalDeletar();
         }

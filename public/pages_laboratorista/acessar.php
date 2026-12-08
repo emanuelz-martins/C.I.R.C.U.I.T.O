@@ -640,8 +640,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
 
                 case 'finalizar':
-                    if (!in_array($statusAtualPedido, ['em-andamento', 'em-atraso'], true)) {
+                    if (!in_array($statusAtualPedido, ['em-andamento', 'em-atraso', 'renovacao-solicitada'], true)) {
                         throw new RuntimeException('situacao_pedido');
+                    }
+                    if ($statusAtualPedido === 'renovacao-solicitada') {
+                        try {
+                            $pdo->prepare('UPDATE Renovacao SET status = "negada", motivo = "Pedido finalizado com a devolução do material." WHERE id_pedido = :id_pedido AND status = "pendente"')
+                                ->execute(['id_pedido' => $id_pedido]);
+                        } catch (Throwable) {}
                     }
 
                     $avaliacoesBrutas = json_decode((string) ($_POST['avaliacao_json'] ?? ''), true);
