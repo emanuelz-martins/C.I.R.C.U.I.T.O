@@ -109,7 +109,7 @@
     }
 
     function atualizarContadorMotivo() {
-        if (motivoContador) motivoContador.textContent = motivoPedido.value.length + '/1500';
+        if (motivoContador) motivoContador.textContent = motivoPedido.value.length + '/300';
     }
 
     motivoPedido.addEventListener('input', () => {

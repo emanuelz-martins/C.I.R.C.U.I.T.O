@@ -46,13 +46,13 @@
                 id="motivoPedido"
                 class="confirm-textarea"
                 rows="4"
-                maxlength="1500"
+                maxlength="300"
                 placeholder="Ex.: Montagem de circuito para a disciplina de Eletrônica, projeto integrador, testes em bancada..."
                 required
             ></textarea>
             <div class="motivo-meta">
                 <span>Essa justificativa ajuda o laboratorista a avaliar seu pedido.</span>
-                <span class="motivo-contador" id="motivoContador">0/1500</span>
+                <span class="motivo-contador" id="motivoContador">0/300</span>
             </div>
         </div>
     </section>

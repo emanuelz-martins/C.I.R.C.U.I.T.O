@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 const ESPECIFICACOES_MAX_LINHAS = 4;
 const ESPECIFICACAO_MAX_CARACTERES = 60;
-const DESCRICAO_COMPLETA_MAX_CARACTERES = 1000;
+const DESCRICAO_COMPLETA_MAX_CARACTERES = 500;
 
 /**
  * Garante que a coluna `especificacoes` exista na tabela `Componente`

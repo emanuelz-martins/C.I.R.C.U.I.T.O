@@ -19,7 +19,7 @@ $hojeEmprestimo = $agoraEmprestimo->format('Y-m-d');
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action        = $_POST['action']        ?? '';
     $id_pedido     = (int) ($_POST['id_pedido'] ?? 0);
-    $justificativa = trim($_POST['justificativa'] ?? '');
+    $justificativa = mb_substr(trim($_POST['justificativa'] ?? ''), 0, 300, 'UTF-8');
     $redirectUrl   = './acessar.php';
 
     if ($id_pedido > 0) {
@@ -1657,7 +1657,7 @@ $status_map = [
         color: var(--texto-principal);
         font-size: 0.9rem;
         font-family: inherit;
-        resize: vertical;
+        resize: none;
         outline: none;
         transition: border-color 0.2s;
         margin-bottom: 6px;
@@ -1668,7 +1668,22 @@ $status_map = [
     .modal-hint {
         font-size: 0.78rem;
         color: var(--texto-auxiliar);
+        margin: 0;
+    }
+
+    .modal-textarea-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
         margin-bottom: 24px;
+    }
+
+    .modal-textarea-contador {
+        font-size: 0.75rem;
+        color: var(--texto-auxiliar);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     .modal-hint.error { color: var(--cor-erro-claro); }
@@ -2407,7 +2422,7 @@ $status_map = [
         color: var(--texto-principal);
         font-size: 0.88rem;
         padding: 10px 12px;
-        resize: vertical;
+        resize: none;
         outline: none;
         font-family: inherit;
     }
@@ -2533,9 +2548,12 @@ $status_map = [
                 id="justificativaInput"
                 name="justificativa"
                 placeholder="Ex.: Item indisponível no estoque no momento..."
-                maxlength="1000"
+                maxlength="300"
             ></textarea>
-            <p class="modal-hint" id="modalHint">Obrigatório para prosseguir.</p>
+            <div class="modal-textarea-meta">
+                <p class="modal-hint" id="modalHint">Obrigatório para prosseguir.</p>
+                <span class="modal-textarea-contador" id="justificativaContador">0/300</span>
+            </div>
 
             <div class="modal-actions">
                 <button type="button" class="btn-cancelar-modal" onclick="fecharModalNegar()">Cancelar</button>
@@ -3329,12 +3347,20 @@ function svgIcon(string $name): string {
                 .forEach(function (el) { el.classList.remove('open'); });
 
         document.getElementById('modalNegarId').value = id_pedido;
-        document.getElementById('justificativaInput').value = sugestao || '';
+        const inputJust = document.getElementById('justificativaInput');
+        inputJust.value = (sugestao || '').slice(0, 300);
+        const contJust = document.getElementById('justificativaContador');
+        if (contJust) contJust.textContent = inputJust.value.length + '/300';
         document.getElementById('modalHint').textContent = 'Obrigatório para prosseguir.';
         document.getElementById('modalHint').classList.remove('error');
         document.getElementById('modalNegar').classList.add('open');
-        setTimeout(function () { document.getElementById('justificativaInput').focus(); }, 100);
+        setTimeout(function () { inputJust.focus(); }, 100);
     }
+
+    document.getElementById('justificativaInput')?.addEventListener('input', function () {
+        const contJust = document.getElementById('justificativaContador');
+        if (contJust) contJust.textContent = this.value.length + '/300';
+    });
 
     function fecharModalNegar() {
         document.getElementById('modalNegar').classList.remove('open');

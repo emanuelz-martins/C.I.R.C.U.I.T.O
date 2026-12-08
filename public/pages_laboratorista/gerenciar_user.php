@@ -129,8 +129,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         /* ── Mandar aviso ── */
         if ($_POST['action'] === 'send_notice') {
-            $titulo   = trim($_POST['titulo']   ?? '');
-            $mensagem = trim($_POST['mensagem'] ?? '');
+            $titulo   = mb_substr(trim($_POST['titulo'] ?? ''), 0, 150, 'UTF-8');
+            $mensagem = mb_substr(trim($_POST['mensagem'] ?? ''), 0, 500, 'UTF-8');
             $humor    = trim($_POST['humor']    ?? '');
 
             if (!in_array($humor, ['feliz', 'triste', 'neutro'], true)) $humor = '';
@@ -549,7 +549,16 @@ require_once '../includes/header.php';
         outline: none;
         padding: 12px 16px;
         transition: border-color 0.2s;
-        resize: vertical;
+        resize: none;
+    }
+
+    .notice-contador {
+        display: block;
+        text-align: right;
+        margin-top: 6px;
+        font-size: 0.75rem;
+        color: var(--texto-auxiliar);
+        font-variant-numeric: tabular-nums;
     }
 
     .modal input::placeholder,
@@ -945,8 +954,9 @@ require_once '../includes/header.php';
             <textarea
                 id="noticeMensagem"
                 placeholder="Escreva a mensagem para o estudante…"
-                maxlength="2000"
+                maxlength="500"
             ></textarea>
+            <span class="notice-contador" id="noticeContador">0/500</span>
         </div>
 
         <div>
@@ -1183,10 +1193,17 @@ function openNoticeModal(id, nome) {
     document.getElementById('modalRecipient').textContent  = nome;
     document.getElementById('noticeTitulo').value          = '';
     document.getElementById('noticeMensagem').value        = '';
+    const noticeCont = document.getElementById('noticeContador');
+    if (noticeCont) noticeCont.textContent = '0/500';
     document.querySelectorAll('#facePicker .face-btn').forEach(b => b.classList.remove('selected'));
     document.getElementById('noticeModal').classList.add('open');
     setTimeout(() => document.getElementById('noticeTitulo').focus(), 50);
 }
+
+document.getElementById('noticeMensagem')?.addEventListener('input', function () {
+    const noticeCont = document.getElementById('noticeContador');
+    if (noticeCont) noticeCont.textContent = this.value.length + '/500';
+});
 
 function closeNoticeModal() {
     document.getElementById('noticeModal').classList.remove('open');

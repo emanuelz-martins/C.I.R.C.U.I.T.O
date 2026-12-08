@@ -312,3 +312,7 @@
     --opacidade-padrao-circuito: 0.08;
     --opacidade-circuito-inline: 0.14;
 }
+
+textarea {
+    resize: none;
+}
