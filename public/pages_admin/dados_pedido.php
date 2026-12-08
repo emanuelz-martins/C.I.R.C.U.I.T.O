@@ -311,7 +311,7 @@ try {
         border-radius: 10px;
         color: var(--texto-principal);
         font-size: 0.9rem;
-        resize: vertical;
+        resize: none;
         min-height: 120px;
         outline: none;
         transition: border-color .2s;

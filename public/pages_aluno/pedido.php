@@ -37,8 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
         exit;
     }
 
-    if (mb_strlen($justificativa) > 1200) {
-        $justificativa = mb_substr($justificativa, 0, 1200);
+    if (mb_strlen($justificativa) > 300) {
+        $justificativa = mb_substr($justificativa, 0, 300, 'UTF-8');
     }
 
     try {
@@ -612,7 +612,17 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
 
     .renovacao-campos-extra textarea {
         min-height: 90px;
-        resize: vertical;
+        resize: none;
+        margin-bottom: 4px;
+    }
+
+    .renovacao-contador {
+        display: block;
+        text-align: right;
+        font-size: 0.74rem;
+        color: var(--texto-auxiliar);
+        font-variant-numeric: tabular-nums;
+        margin-bottom: 8px;
     }
 
     .renovacao-erro {
@@ -780,7 +790,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
         color: var(--texto-principal);
         font-size: 0.88rem;
         padding: 10px 12px;
-        resize: vertical;
+        resize: none;
         outline: none;
         font-family: inherit;
     }
@@ -1223,7 +1233,8 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
                 <input type="date" id="extensaoData" name="extensao_data">
 
                 <label for="extensaoJustificativa">Justificativa (obrigatória em 7+)</label>
-                <textarea id="extensaoJustificativa" name="extensao_justificativa" placeholder="Explique por que você precisa dessa extensão."></textarea>
+                <textarea id="extensaoJustificativa" name="extensao_justificativa" maxlength="300" placeholder="Explique por que você precisa dessa extensão."></textarea>
+                <span class="renovacao-contador" id="extensaoContador">0/300</span>
             </div>
 
             <p class="renovacao-erro" id="erroRenovacao"></p>
@@ -1271,8 +1282,15 @@ function atualizarCampos7Mais() {
     if (!isSeteMais) {
         data.value = '';
         texto.value = '';
+        const cont = document.getElementById('extensaoContador');
+        if (cont) cont.textContent = '0/300';
     }
 }
+
+document.getElementById('extensaoJustificativa')?.addEventListener('input', function () {
+    const cont = document.getElementById('extensaoContador');
+    if (cont) cont.textContent = this.value.length + '/300';
+});
 
 document.querySelectorAll('input[name="extensao_opcao"]').forEach(function (el) {
     el.addEventListener('change', atualizarCampos7Mais);

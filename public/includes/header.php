@@ -10,7 +10,7 @@ if ($basePath === '' && isset($_SERVER['SCRIPT_NAME'])) {
 }
 $faviconUrl = $basePath . '/assets/img/sempre/circuito.svg?v=2';
 $temaJsUrl = $basePath . '/assets/js/tema.js';
-$temaCssUrl = $basePath . '/assets/css/tema.css';
+$temaCssUrl = $basePath . '/assets/css/tema.css?v=2';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();

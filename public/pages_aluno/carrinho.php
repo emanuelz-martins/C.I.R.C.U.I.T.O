@@ -111,7 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
         }
     }
 
-    $motivoPedido = mb_substr($motivoPedido, 0, 1500, 'UTF-8');
+    $motivoPedido = mb_substr($motivoPedido, 0, 300, 'UTF-8');
 
     $itensPayload = [];
     foreach ($payloadArr as $row) {
@@ -455,7 +455,7 @@ if ($db_ok) {
 }
 ?>
 
-<link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=6">
+<link rel="stylesheet" href="../assets/css/calendario-pedidos.css?v=7">
 <style>
     .cart-item-alerta {
         color: var(--texto-erro);
@@ -738,7 +738,7 @@ if ($db_ok) {
 
     .confirm-textarea {
         min-height: 64px;
-        resize: vertical;
+        resize: none;
     }
 
     .confirm-hint {
@@ -1124,7 +1124,7 @@ if ($db_ok) {
     }
 
 </script>
-<script src="../assets/js/calendario-pedidos.js?v=6" defer></script>
+<script src="../assets/js/calendario-pedidos.js?v=7" defer></script>
 
 </body>
 </html>

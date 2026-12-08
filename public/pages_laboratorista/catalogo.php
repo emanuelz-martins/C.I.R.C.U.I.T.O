@@ -1229,7 +1229,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
     .modal-textarea {
         min-height: 88px;
-        resize: vertical;
+        resize: none;
         line-height: 1.5;
     }
 
