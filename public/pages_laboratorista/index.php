@@ -132,14 +132,16 @@ try {
         flex-shrink: 0;
     }
 
-    /* Padrão de circuito no fundo */
-    .card-emprestimos::before {
-        content: '';
+    /* Padrão de circuito no fundo (igual ao Admin) */
+    .card-emprestimos-pattern {
         position: absolute;
         inset: 0;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='none'/%3E%3Ccircle cx='10' cy='10' r='3' fill='none' stroke='%23333' stroke-width='1.2'/%3E%3Ccircle cx='70' cy='10' r='3' fill='none' stroke='%23333' stroke-width='1.2'/%3E%3Ccircle cx='10' cy='70' r='3' fill='none' stroke='%23333' stroke-width='1.2'/%3E%3Ccircle cx='70' cy='70' r='3' fill='none' stroke='%23333' stroke-width='1.2'/%3E%3Ccircle cx='40' cy='40' r='4' fill='none' stroke='%23333' stroke-width='1.2'/%3E%3Cline x1='13' y1='10' x2='67' y2='10' stroke='%23333' stroke-width='1'/%3E%3Cline x1='10' y1='13' x2='10' y2='67' stroke='%23333' stroke-width='1'/%3E%3Cline x1='70' y1='13' x2='70' y2='67' stroke='%23333' stroke-width='1'/%3E%3Cline x1='13' y1='70' x2='67' y2='70' stroke='%23333' stroke-width='1'/%3E%3Cline x1='40' y1='13' x2='40' y2='36' stroke='%23333' stroke-width='1'/%3E%3Cline x1='40' y1='44' x2='40' y2='67' stroke='%23333' stroke-width='1'/%3E%3Cline x1='13' y1='40' x2='36' y2='40' stroke='%23333' stroke-width='1'/%3E%3Cline x1='44' y1='40' x2='67' y2='40' stroke='%23333' stroke-width='1'/%3E%3Crect x='25' y='25' width='30' height='30' rx='2' fill='none' stroke='%23333' stroke-width='1'/%3E%3C/svg%3E");
-        background-size: 80px 80px;
-        opacity: var(--opacidade-circuito-inline);
+        background-image: url('../assets/img/sempre/circuito-padrao.svg?v=2');
+        background-repeat: repeat;
+        background-size: 52px 48px;
+        background-position: 50% calc(50% - 24px);
+        filter: var(--filtro-padrao-circuito);
+        opacity: var(--opacidade-padrao-circuito);
         pointer-events: none;
     }
 
@@ -376,6 +378,7 @@ try {
 
         <!-- Empréstimos em andamento -->
         <div class="card-emprestimos">
+            <div class="card-emprestimos-pattern" aria-hidden="true"></div>
             <span class="card-emprestimos-num"><?= (int) $emprestimos_em_andamento ?></span>
             <span class="card-emprestimos-label"><?= (int) $emprestimos_em_andamento === 1 ? 'empréstimo em<br>andamento' : 'empréstimos em<br>andamento' ?></span>
         </div>
