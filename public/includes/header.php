@@ -11,6 +11,8 @@ if ($basePath === '' && isset($_SERVER['SCRIPT_NAME'])) {
 $faviconUrl = $basePath . '/assets/img/sempre/circuito.svg?v=2';
 $temaJsUrl = $basePath . '/assets/js/tema.js';
 $temaCssUrl = $basePath . '/assets/css/tema.css?v=2';
+$animCssUrl = $basePath . '/assets/css/animacoes.css?v=1';
+$animJsUrl = $basePath . '/assets/js/animacoes.js?v=1';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
@@ -33,6 +35,8 @@ $csrfGeralMeta = function_exists('csrfTokenGeral')
     <meta name="csrf-token" content="<?= htmlspecialchars($csrfGeralMeta, ENT_QUOTES, 'UTF-8') ?>">
     <script src="<?= htmlspecialchars($temaJsUrl, ENT_QUOTES, 'UTF-8') ?>"></script>
     <link rel="stylesheet" href="<?= htmlspecialchars($temaCssUrl, ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($animCssUrl, ENT_QUOTES, 'UTF-8') ?>">
+    <script src="<?= htmlspecialchars($animJsUrl, ENT_QUOTES, 'UTF-8') ?>" defer></script>
     <link rel="icon" type="image/svg+xml" sizes="any" href="<?= htmlspecialchars($faviconUrl, ENT_QUOTES, 'UTF-8') ?>">
     <title><?= isset($page_title) ? htmlspecialchars($page_title) . ' – C.I.R.C.U.I.T.O.' : 'C.I.R.C.U.I.T.O.' ?></title>
     <?php if (($authUser['perfil'] ?? '') === 'admin'):

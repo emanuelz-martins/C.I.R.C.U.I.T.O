@@ -95,6 +95,7 @@ if ($basePath === '' && isset($_SERVER['SCRIPT_NAME'])) {
 }
 $temaJsUrl = ($basePath !== '' ? $basePath : '') . '/assets/js/tema.js';
 $temaCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/tema.css';
+$animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v=1';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -103,6 +104,7 @@ $temaCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/tema.css';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script src="<?= htmlspecialchars($temaJsUrl, ENT_QUOTES, 'UTF-8') ?>"></script>
     <link rel="stylesheet" href="<?= htmlspecialchars($temaCssUrl, ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($animCssUrl, ENT_QUOTES, 'UTF-8') ?>">
     <link rel="icon" type="image/svg+xml" sizes="any" href="assets/img/sempre/circuito.svg?v=2">
     <title>C.I.R.C.U.I.T.O. — Login</title>
     <style>

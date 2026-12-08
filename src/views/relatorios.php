@@ -24,16 +24,15 @@ if ($view === 'detalhe') {
 }
 $atalhos = [];
 if ($admin) {
-    $atalhos[] = ['Recebidos', 'recebidos', []];
-    $atalhos[] = ['Arquivados', 'arquivados', []];
-    $atalhos[] = ['Histórico gerencial', 'historico', []];
+    $atalhos[] = ['Recebidos', 'recebidos', [], ''];
+    $atalhos[] = ['Histórico gerencial', 'historico', [], 'Relatórios gerenciais consolidados emitidos em versões anteriores (somente leitura)'];
 } else {
     foreach ($tipos as $chaveTipo => $nomeTipo) {
         $atalhos[] = [match ($chaveTipo) {
             'estoque' => 'Estoque', 'emprestimos' => 'Empréstimos', default => 'Gerencial',
-        }, 'gerar', ['tipo' => $chaveTipo]];
+        }, 'gerar', ['tipo' => $chaveTipo], ''];
     }
-    $atalhos[] = ['Gerados', 'historico', []];
+    $atalhos[] = ['Gerados', 'historico', [], ''];
 }
 $quantidade = static function (array $relatorio): string {
     $total = (int) $relatorio['total_registros'];
@@ -76,7 +75,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
     <?php
 };
 ?>
-    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=4') ?>">
+    <link rel="stylesheet" href="<?= $h($basePath . '/assets/css/relatorios.css?v=5') ?>">
 </head>
 <body>
 <nav class="navbar report-navbar" aria-label="Menu principal">
@@ -108,12 +107,22 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
 </nav>
 
 <main class="reports">
-    <nav class="report-tabs" aria-label="Relatórios">
-        <?php foreach ($atalhos as [$texto, $destino, $parametros]): ?>
-            <?php $ativo = $view === $destino && ($destino !== 'gerar' || $parametros['tipo'] === $tipo); ?>
-            <a href="<?= $h($url($destino, $parametros)) ?>"<?= $ativo ? ' aria-current="page"' : '' ?>><?= $h($texto) ?></a>
-        <?php endforeach; ?>
-    </nav>
+    <div class="report-nav-bar">
+        <nav class="report-switch" data-animated-switch="<?= $admin ? 'relatorios-admin' : 'relatorios-lab' ?>" aria-label="Relatórios">
+            <span class="report-switch-thumb" aria-hidden="true"></span>
+            <?php foreach ($atalhos as [$texto, $destino, $parametros, $dica]): ?>
+                <?php $ativo = $view === $destino && ($destino !== 'gerar' || $parametros['tipo'] === $tipo); ?>
+                <a href="<?= $h($url($destino, $parametros)) ?>"<?= $ativo ? ' aria-current="page"' : '' ?><?= $dica !== '' ? ' title="' . $h($dica) . '"' : '' ?>><?= $h($texto) ?></a>
+            <?php endforeach; ?>
+        </nav>
+        <?php if ($admin): ?>
+            <a class="report-archive-btn" href="<?= $h($url('arquivados')) ?>"<?= $view === 'arquivados' ? ' aria-current="page"' : '' ?> data-tooltip="Relatórios arquivados" aria-label="Relatórios arquivados">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                </svg>
+            </a>
+        <?php endif; ?>
+    </div>
 
     <header class="report-heading">
         <div>
@@ -121,7 +130,7 @@ $tabela = static function (array $colunas, array $linhas, string $nome) use ($h)
             <?php if ($view === 'gerar'): ?>
                 <p><?= $h(RELATORIO_CAMPUS) ?></p>
             <?php elseif ($admin && $view === 'historico'): ?>
-                <p>Consulta somente leitura dos relatórios gerenciais emitidos anteriormente.</p>
+                <p>Consulta somente leitura dos relatórios gerenciais consolidados emitidos em versões anteriores.</p>
             <?php elseif ($admin && $view === 'arquivados'): ?>
                 <p>Relatórios arquivados apenas na sua conta de administrador.</p>
             <?php endif; ?>

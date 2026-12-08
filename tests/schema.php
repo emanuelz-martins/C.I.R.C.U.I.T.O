@@ -54,7 +54,7 @@ try {
             'Usuario' => ['forma_login','google_sub','foto_perfil','email','turma','descricao','pre_bloqueado_manual','pre_bloqueio_motivo','pre_bloqueado_por_nome','pre_bloqueado_por_tipo','pre_bloqueado_em','email_verificado_em','nome_confirmado_em','email_versao','cadastro_sigaa'],
             'Email_Verificacao' => ['id_user','desafio','sessao_hash','email_novo','email_anterior','versao_anterior','codigo_hash','tentativas','expira_em','nome_confirmado'],
             'Email_Limite' => ['chave','janela','usos','atualizado_em'],
-            'Notificacao' => ['tipo','humor','id_pedido','id_nota_atraso','requer_resposta','resposta_pendente'],
+            'Notificacao' => ['tipo','humor','id_pedido','id_nota_atraso','id_remetente','requer_resposta','resposta_pendente'],
             'Pedido' => ['id_laboratorista_responsavel','nome_laboratorista_responsavel','fluxo_livre_laboratoristas'],
             'Componente' => ['qtd_disponivel','qtd_manutencao','qtd_indisponivel','qtd_max_user','status_atual','descricao','especificacoes'],
         ];
