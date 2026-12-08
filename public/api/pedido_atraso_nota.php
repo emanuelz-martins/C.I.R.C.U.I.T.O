@@ -3,8 +3,13 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin', 'estudante']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 
 header('Content-Type: application/json');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    exigirCsrfGeral();
+}
 
 $authUser = $_SESSION['auth_user'] ?? [];
 $idUsuario = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
@@ -186,11 +191,15 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ');
 
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_pedido INT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_nota_atraso INT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS requer_resposta TINYINT(1) NOT NULL DEFAULT 0');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS resposta_pendente TINYINT(1) NOT NULL DEFAULT 0');
-    $pdo->exec('ALTER TABLE Pedido_Atraso_Nota ADD COLUMN IF NOT EXISTS aviso_automatico_enviado TINYINT(1) NOT NULL DEFAULT 0');
+    garantirColunasTabela($pdo, 'Notificacao', [
+        'id_pedido' => 'INT NULL',
+        'id_nota_atraso' => 'INT NULL',
+        'requer_resposta' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'resposta_pendente' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
+    garantirColunasTabela($pdo, 'Pedido_Atraso_Nota', [
+        'aviso_automatico_enviado' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
 
     $pedidoCols = $getCols($pdo, 'Pedido');
     $usuarioCols = $getCols($pdo, 'Usuario');
@@ -343,7 +352,7 @@ try {
         if ($atrasado) {
             $notCols = $getCols($pdo, 'Notificacao');
             $mensagemAutomatica = sprintf(
-                '%s, %d dia(s) de atraso! Caso fique mais tempo sem devolver, vamos ter que bloquear seu acesso. Você está pré-bloqueado, no momento. Devolva o pacote ou contate alguém da CTI para mais informações.',
+                '%s, %d dia(s) de atraso! Caso fique mais tempo sem devolver, vamos ter que banir seu acesso. Você está bloqueado para novos pedidos no momento. Devolva o pacote ou contate o laboratório para mais informações.',
                 (string) ($pedido['nome_aluno'] ?? 'Aluno'),
                 (int) $diasAtraso
             );
@@ -428,7 +437,7 @@ try {
             'aluno' => [
                 'id' => (int) $pedido['id_user'],
                 'nome' => (string) ($pedido['nome_aluno'] ?? 'Aluno'),
-                'foto' => (string) ($pedido['foto_aluno'] ?? ''),
+                'foto' => resolverUrlImagem((string) ($pedido['foto_aluno'] ?? '')),
                 'email' => (string) ($pedido['email_aluno'] ?? ''),
             ],
             'prazo_solicitado' => $prazoSolicitado,

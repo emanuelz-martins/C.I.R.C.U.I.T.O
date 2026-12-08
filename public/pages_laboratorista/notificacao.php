@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 require_once '../../src/services/notificacoes.php';
 
 $page_title = 'Notificações';
@@ -15,9 +16,11 @@ $id_usuario   = $_SESSION['auth_user']['id'] ?? null;
 try {
     $pdo = db();
 
-    $pdo->exec("ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS tipo VARCHAR(20) NOT NULL DEFAULT 'automatica'");
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS humor VARCHAR(10) NULL DEFAULT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_pedido INT NULL');
+    garantirColunasTabela($pdo, 'Notificacao', [
+        'tipo' => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
+        'humor' => 'VARCHAR(10) NULL DEFAULT NULL',
+        'id_pedido' => 'INT NULL',
+    ]);
 
     if ($id_usuario) {
         $stmt = $pdo->prepare("
@@ -358,10 +361,11 @@ try {
                 const fd = new FormData();
                 fd.append('acao', 'marcar_todas_lidas');
                 if (ids.length > 0) fd.append('ids', ids.join(','));
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
                 const res = await fetch('../api/notificacao_lab_action.php', {
                     method: 'POST',
                     body: fd,
-                    headers: { Accept: 'application/json' },
+                    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
                     keepalive: true,
                 });
                 const data = await res.json();
@@ -402,7 +406,12 @@ try {
         fd.append('acao', 'excluir');
         fd.append('id', id);
 
-        fetch('../api/notificacao_lab_action.php', { method: 'POST', body: fd })
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        fetch('../api/notificacao_lab_action.php', {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+            body: fd,
+        })
             .then(r => r.json())
             .then(data => {
                 if (data.ok) {

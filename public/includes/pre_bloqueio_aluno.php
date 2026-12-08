@@ -198,7 +198,7 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
     if ($preBloqueioManual && $motivoManual !== '') {
         $motivo = $motivoManual;
     } elseif ($preBloqueado) {
-        $motivo = 'Você está pré-bloqueado, resolva sua situação com um superior, abra suas notificações e entenda mais...';
+        $motivo = 'Você está bloqueado para novos pedidos. Resolva sua situação com o laboratório e abra suas notificações para entender mais.';
     }
 
     return [

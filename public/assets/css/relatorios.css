@@ -316,15 +316,26 @@
 .report-pagination span { color: var(--texto-secundario); font-size: .86rem; }
 
 @media (max-width: 740px) {
-    .reports { padding: 25px 18px 56px; }
+    .reports { padding: 24px 16px 56px; }
     .report-filter-grid, .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .report-filters { padding: 17px; }
+    .report-filters { padding: 18px; }
 }
-@media (max-width: 485px) {
-    .report-navbar .nav-logo { font-size: .88rem; }
-    .report-tabs { gap: 3px; }
-    .report-tabs a { padding: 7px 9px; }
+@media (max-width: 540px) {
+    .report-tabs { gap: 6px; margin-bottom: 18px; }
+    .report-tabs a { padding: 7px 11px; font-size: .84rem; }
+    .report-heading { margin-bottom: 18px; }
     .report-filter-grid { grid-template-columns: minmax(0, 1fr); }
+    .report-filters .report-actions { justify-content: stretch; }
+    .report-filters .report-actions .report-btn { flex: 1 1 130px; }
+    .report-list-filter { flex-wrap: wrap; align-items: stretch; }
+    .report-list-filter .report-field { flex: 1 1 200px; }
+    .report-list-filter .report-btn { width: 100%; }
+    .report-list-row { flex-direction: column; align-items: stretch; gap: 0; }
+    .report-list-link { padding: 14px 16px 10px; }
+    .report-list-meta { padding: 0 16px 14px; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+    .report-toolbar { padding: 14px 16px; }
+    .report-toolbar .report-actions { width: 100%; }
+    .report-toolbar .report-actions .report-btn { flex: 1 1 auto; }
     .report-order > summary { grid-template-columns: minmax(0, 1fr) 20px; padding: 12px; }
     .report-order .report-caret { grid-column: 2; grid-row: 1 / 3; }
     .report-order-detail { padding: 0 12px 12px; }

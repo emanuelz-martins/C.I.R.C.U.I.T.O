@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/notificacoes.php';
 
@@ -33,10 +34,12 @@ try {
         KEY idx_pan_user_status (id_user, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_pedido INT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_nota_atraso INT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS requer_resposta TINYINT(1) NOT NULL DEFAULT 0');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS resposta_pendente TINYINT(1) NOT NULL DEFAULT 0');
+    garantirColunasTabela($pdo, 'Notificacao', [
+        'id_pedido' => 'INT NULL',
+        'id_nota_atraso' => 'INT NULL',
+        'requer_resposta' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'resposta_pendente' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
     
     if ($id_usuario) {
         $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, (int) $id_usuario);

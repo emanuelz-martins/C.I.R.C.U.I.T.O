@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 
 $page_title = 'Dados de Pedidos';
 require_once '../includes/header.php';
@@ -14,9 +15,11 @@ $nome_admin = $_SESSION['auth_user']['nome'] ?? 'Administrador';
 try {
     $pdo = db();
 
-    $pdo->exec("ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS tipo VARCHAR(20) NOT NULL DEFAULT 'automatica'");
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS humor VARCHAR(10) NULL DEFAULT NULL');
-    $pdo->exec('ALTER TABLE Notificacao ADD COLUMN IF NOT EXISTS id_pedido INT NULL');
+    garantirColunasTabela($pdo, 'Notificacao', [
+        'tipo'      => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
+        'humor'     => 'VARCHAR(10) NULL DEFAULT NULL',
+        'id_pedido' => 'INT NULL',
+    ]);
 
     $atorId = (int) ($_SESSION['auth_user']['id'] ?? 0);
     $stmt = $pdo->prepare("
@@ -180,7 +183,7 @@ try {
     .dot-dropdown button.danger svg { color: var(--cor-erro-claro); }
 
     /* Painel de pedidos */
-    #pedidosPanel { display: none; margin-top: 32px; }
+    #pedidosPanel { display: none; margin-top: 4px; }
     #pedidosPanel.open { display: block; }
 
     .panel-header {
@@ -611,12 +614,58 @@ try {
         flex-shrink: 0;
     }
 
+    .pedido-field-label { display: none; }
+
     @media(max-width:900px) {
-        .main { padding:32px 20px 60px; }
+        .main { padding: 28px 16px 60px; }
+        .page-title { font-size: 1.7rem; margin-bottom: 22px; }
+        .breadcrumb { margin-bottom: 16px; }
         .pedidos-header,
         .pedido-row { grid-template-columns:50px 125px 95px 120px minmax(130px, 1fr) 80px 45px; }
     }
+    @media(max-width:760px) {
+        .table-header,
+        .user-row {
+            grid-template-columns: minmax(0, 1fr) auto 40px;
+            gap: 10px;
+            padding: 12px 14px;
+        }
+        .user-name { overflow-wrap: anywhere; font-size: 0.92rem; }
+        .pedidos-header { display: none; }
+        .pedido-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 14px;
+            padding: 16px;
+            align-items: start;
+        }
+        .pedido-row .pedido-col-id { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 8px; }
+        .pedido-row .pedido-col-status { grid-column: 1 / -1; grid-row: 2; }
+        .pedido-row .pedido-col-menu { grid-column: 2; grid-row: 1; justify-self: end; }
+        .pedido-row .pedido-col-criado,
+        .pedido-row .pedido-col-devolucao,
+        .pedido-row .pedido-col-pessoa,
+        .pedido-row .pedido-col-relatorio {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 3px;
+        }
+        .pedido-field-label {
+            display: block;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--texto-auxiliar);
+        }
+        .panel-header { flex-wrap: wrap; gap: 8px; }
+        .panel-title { font-size: 1.12rem; overflow-wrap: anywhere; }
+    }
     @media(max-width:540px) {
+        .modal { margin: 16px; padding: 24px 20px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+        .modal-btns { flex-wrap: wrap; }
+        .modal-btns button { flex: 1 1 120px; }
         .preview-overlay { padding: 12px; }
         .preview-box { max-height: calc(100dvh - 24px); border-radius: 18px; }
         .preview-header, .preview-body { padding: 18px; }
@@ -673,8 +722,6 @@ try {
     <nav class="breadcrumb">
         <a href="./index.php">Dashboard</a>
         <span>›</span>
-        <span>Controlar Dados</span>
-        <span>›</span>
         <span>Dados de Pedidos</span>
     </nav>
 
@@ -715,7 +762,7 @@ try {
                 $badge = '<span class="badge badge-laboratorista">Laboratorista</span>';
             }
         ?>
-        <div class="user-row" data-nome="<?= strtolower(htmlspecialchars($u['nome'])) ?>">
+        <div class="user-row" data-nome="<?= htmlspecialchars(mb_strtolower($u['nome'], 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>">
             <button type="button" class="user-name" onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><?= htmlspecialchars($u['nome']) ?></button>
             <span><?= $badge ?></span>
             <div class="dot-menu-wrap">
@@ -736,13 +783,6 @@ try {
                             <line x1="3"  y1="10" x2="21" y2="10"/>
                         </svg>
                         Consultar Pedidos
-                    </button>
-                    <button onclick="abrirMensagens(<?= (int)$u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>')">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                        </svg>
-                        Consultar Mensagens
                     </button>
                 </div>
             </div>
@@ -916,11 +956,15 @@ try {
         if (!isOpen) menu.classList.add('open');
     }
 
-    /* Filtrar usuários */
+    /* Filtrar usuários (case- e accent-insensitive) */
+    function normalizarTextoBusca(str) {
+        return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    }
+
     function filtrarUsuarios(q) {
-        const q2 = q.toLowerCase().trim();
+        const q2 = normalizarTextoBusca(q);
         document.querySelectorAll('#usersTable .user-row').forEach(row => {
-            const nome = row.dataset.nome || '';
+            const nome = normalizarTextoBusca(row.dataset.nome || '');
             row.style.display = nome.includes(q2) ? '' : 'none';
         });
     }
@@ -934,9 +978,13 @@ try {
 
         document.getElementById('panelTitle').textContent = 'Pedidos de ' + nome;
         document.getElementById('pedidosBody').innerHTML  = '<div class="loading-row">Carregando…</div>';
-        document.getElementById('pedidosPanel').style.display = 'block';
-        document.getElementById('usersTable').style.opacity = '0.4';
-        document.getElementById('searchInput') && (document.getElementById('searchInput').style.opacity = '0.4');
+        const panel = document.getElementById('pedidosPanel');
+        panel.style.display = 'block';
+        const usersTable = document.getElementById('usersTable');
+        if (usersTable) usersTable.style.display = 'none';
+        const searchBar = document.querySelector('.search-bar');
+        if (searchBar) searchBar.style.display = 'none';
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
         fetch('../api/admin_pedidos_usuario.php?id_user=' + userId)
             .then(r => r.json())
@@ -1036,14 +1084,16 @@ try {
             const pedidoId = Number(p.id_pedido);
             pedidosCache.set(pedidoId, p);
 
+            const pessoaLabel = ehLaboratorista ? 'Estudante' : 'Lab. responsável';
+
             return `<div class="pedido-row" role="button" tabindex="0" aria-label="Ver detalhes do pedido #${pedidoId}" onclick="abrirDetalhesPedido(${pedidoId}, event, this)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();abrirDetalhesPedido(${pedidoId},event,this);}">
-                <span class="pedido-id">#${pedidoId}</span>
-                <span><span class="pedido-status ${sc}">${sl}</span></span>
-                <span class="pedido-data">${data}</span>
-                <span class="pedido-data">${devolucao}</span>
-                <span class="pedido-data" style="font-size:.82rem;color:var(--texto-auxiliar);">${pessoa}</span>
-                <span>${rel}</span>
-                <div class="dot-menu-wrap">
+                <span class="pedido-id pedido-col-id">#${pedidoId}</span>
+                <span class="pedido-col-status"><span class="pedido-status ${sc}">${sl}</span></span>
+                <span class="pedido-data pedido-col-criado"><span class="pedido-field-label">Criado em</span>${data}</span>
+                <span class="pedido-data pedido-col-devolucao"><span class="pedido-field-label">Devolução prevista</span>${devolucao}</span>
+                <span class="pedido-data pedido-col-pessoa" style="font-size:.82rem;color:var(--texto-auxiliar);"><span class="pedido-field-label">${pessoaLabel}</span>${pessoa}</span>
+                <span class="pedido-col-relatorio"><span class="pedido-field-label">Relatório</span>${rel}</span>
+                <div class="dot-menu-wrap pedido-col-menu">
                     <button class="dot-btn" onclick="togglePedMenu(event,${pedidoId})">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1086,9 +1136,15 @@ try {
         statusEl.className = 'pedido-status ' + statusCssClass(p.status);
 
         const foto = (p.foto_aluno || '').trim();
-        document.getElementById('detalheFoto').innerHTML = foto
-            ? `<img src="${escaparPedidoHtml(foto)}" alt="" class="preview-avatar">`
-            : '<div class="preview-avatar-placeholder" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></div>';
+        const fotoFallbackHtml = '<div class="preview-avatar-placeholder" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></div>';
+        const fotoContainer = document.getElementById('detalheFoto');
+        if (foto) {
+            fotoContainer.innerHTML = `<img src="${escaparPedidoHtml(foto)}" alt="" class="preview-avatar">`;
+            const avatarImg = fotoContainer.querySelector('img');
+            if (avatarImg) avatarImg.onerror = () => { fotoContainer.innerHTML = fotoFallbackHtml; };
+        } else {
+            fotoContainer.innerHTML = fotoFallbackHtml;
+        }
         document.getElementById('detalheNome').textContent = p.nome_aluno || 'Sem nome';
 
         const cadastro = [
@@ -1137,8 +1193,8 @@ try {
         const atrasoAlert = document.getElementById('detalheAtrasoAlert');
         if (atrasado) {
             atrasoAlert.textContent = diasAtraso > 0
-                ? `⚠ Produto atrasado há ${diasAtraso} ${diasAtraso === 1 ? 'dia' : 'dias'}. O estudante está pré-bloqueado automaticamente para novos pedidos.`
-                : '⚠ Produto em atraso. O estudante está pré-bloqueado automaticamente para novos pedidos.';
+                ? `⚠ Produto atrasado há ${diasAtraso} ${diasAtraso === 1 ? 'dia' : 'dias'}. O estudante está bloqueado automaticamente para novos pedidos.`
+                : '⚠ Produto em atraso. O estudante está bloqueado automaticamente para novos pedidos.';
             atrasoAlert.hidden = false;
         } else {
             atrasoAlert.hidden = true;
@@ -1223,7 +1279,7 @@ try {
         document.getElementById('detalheItens').innerHTML = itens.length > 0
             ? itens.map(item => {
                 const imgHtml = item.imagem_url
-                    ? `<img src="${escaparPedidoHtml(item.imagem_url)}" alt="${escaparPedidoHtml(item.nome_comp)}" class="preview-item-img">`
+                    ? `<img src="${escaparPedidoHtml(item.imagem_url)}" alt="${escaparPedidoHtml(item.nome_comp)}" class="preview-item-img" onerror="this.outerHTML='<div class=&quot;preview-item-placeholder&quot;>📦</div>'">`
                     : '<div class="preview-item-placeholder">📦</div>';
                 return `<div class="preview-item">
                     ${imgHtml}
@@ -1271,15 +1327,11 @@ try {
     function fecharPainel() {
         consultaPedidos++;
         document.getElementById('pedidosPanel').style.display = 'none';
-        document.getElementById('usersTable').style.opacity = '';
-        const si = document.getElementById('searchInput');
-        if (si) si.style.opacity = '';
+        const usersTable = document.getElementById('usersTable');
+        if (usersTable) usersTable.style.display = '';
+        const searchBar = document.querySelector('.search-bar');
+        if (searchBar) searchBar.style.display = '';
         usuarioAtualId = usuarioAtualNome = null;
-    }
-
-    function abrirMensagens(userId, nome) {
-        document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
-        alert('Consulta de mensagens de ' + nome + ' (em desenvolvimento).');
     }
 
     /* Modal Apagar */
@@ -1315,7 +1367,14 @@ try {
         const fd = new FormData();
         fd.append('id_pedido', pedidoAtual);
 
-        fetch('../api/admin_apagar_pedido.php', { method:'POST', body:fd })
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const csrfToken = csrfMeta ? csrfMeta.content : '';
+
+        fetch('../api/admin_apagar_pedido.php', {
+            method: 'POST',
+            headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+            body: fd
+        })
             .then(r => r.json())
             .then(data => {
                 if (data.ok) {

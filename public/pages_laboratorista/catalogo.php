@@ -28,9 +28,8 @@ $tooltipTag = static function (string $texto): void { ?>
 <?php };
 
 $upload_dir = __DIR__ . '/../assets/img/componentes/';
-$appUrlPath = (string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH);
-$appUrlPath = rtrim($appUrlPath, '/');
-$upload_url_base = ($appUrlPath !== '' ? $appUrlPath : '') . '/assets/img/componentes/';
+// Salva URL independente de subpasta (/assets/img/componentes/...) para portabilidade XAMPP <-> Alwaysdata.
+$upload_url_base = '/assets/img/componentes/';
 $hojeEstoque = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
 $atorId = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
 
@@ -48,6 +47,7 @@ $getCols = static function (PDO $pdo, string $table): array {
    HANDLER DE AÇÕES (POST — PRG pattern)
 ══════════════════════════════════════════ */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrfGeral();
     $action  = $_POST['action']  ?? '';
     $id_comp = (int) ($_POST['id_comp'] ?? 0);
     $feedback = '';
@@ -1483,6 +1483,19 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     }
 
     @media (max-width: 600px) {
+        .main { padding: 22px 14px 56px; }
+        .page-title { font-size: clamp(1.7rem, 7vw, 2.2rem); }
+        .estoque-kpis { gap: 10px; }
+        .kpi-card { padding: 14px; }
+        .kpi-num { font-size: 1.5rem; }
+        .toolbar { gap: 10px; }
+        .toolbar-select { flex: 1 1 calc(50% - 5px); min-width: 0; font-size: 0.84rem; padding: 10px 30px 10px 12px; }
+        .toolbar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .btn-cadastrar-sec, .btn-cadastrar { justify-content: center; padding: 11px 12px; font-size: 0.84rem; }
+        .item-card { padding: 12px 14px; gap: 12px; }
+        .item-thumb, .item-thumb-placeholder { width: 64px; height: 64px; }
+        .item-nome { font-size: 0.94rem; }
+        .stock-chip { padding: 5px 9px; font-size: 0.74rem; }
         .modal-overlay { padding: 12px; }
         .modal-head, .modal-tabs-bar, .modal-body, .modal-footer { padding-left: 18px; padding-right: 18px; }
         .modal-tabs-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1517,6 +1530,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php if (($_SESSION['auth_user']['perfil'] ?? '') === 'laboratorista'): $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; endif; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1543,6 +1557,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         </div>
 
         <form method="POST" action="./catalogo.php" id="formEditar" class="modal-form-wrap" enctype="multipart/form-data">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action" value="editar">
             <input type="hidden" name="id_comp" id="editarId" value="">
             <input type="hidden" name="versao_estoque" id="editarVersaoEstoque" value="">
@@ -1774,6 +1789,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
         </p>
 
         <form method="POST" action="./catalogo.php">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action" value="deletar">
             <input type="hidden" name="id_comp" id="deletarId" value="">
             <input type="hidden" name="ret_q" value="<?= htmlspecialchars($busca) ?>">
@@ -1961,8 +1977,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                 'versao_estoque' => estoqueVersaoEdicao($item),
                 'reservados' => $qtdRes,
                 'emprestados' => $qtdEmpTotal,
-                'imagem_url' => (string) ($item['imagem_url'] ?? ''),
+                'imagem_url' => resolverUrlImagem($item['imagem_url'] ?? ''),
             ], JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES);
+            $itemThumbUrl = resolverUrlImagem($item['imagem_url'] ?? '');
         ?>
         <div
             class="item-card"
@@ -1972,12 +1989,21 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             data-item="<?= $dadosJson ?>"
         >
             <!-- Thumbnail -->
-            <?php if (!empty($item['imagem_url'])): ?>
+            <?php if ($itemThumbUrl !== ''): ?>
                 <img
                     class="item-thumb"
-                    src="<?= htmlspecialchars($item['imagem_url']) ?>"
+                    src="<?= htmlspecialchars($itemThumbUrl) ?>"
                     alt="<?= htmlspecialchars($item['nome']) ?>"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
                 >
+                <div class="item-thumb-placeholder" style="display:none;">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="1" width="32" height="32">
+                        <rect x="7" y="7" width="10" height="10" rx="1"/>
+                        <path d="M9 7V4M12 7V4M15 7V4M9 20v-3M12 20v-3M15 20v-3
+                                 M4 9h3M4 12h3M4 15h3M17 9h3M17 12h3M17 15h3"/>
+                    </svg>
+                </div>
             <?php else: ?>
                 <div class="item-thumb-placeholder">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -2081,6 +2107,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
                         <?php if ($qtdManut > 0): ?>
                         <form method="POST" action="./catalogo.php" style="margin:0;">
+                            <?= csrfCampoInput() ?>
                             <input type="hidden" name="action" value="consertar_manutencao">
                             <input type="hidden" name="id_comp" value="<?= (int) $item['id_comp'] ?>">
                             <input type="hidden" name="ret_q" value="<?= htmlspecialchars($busca) ?>">

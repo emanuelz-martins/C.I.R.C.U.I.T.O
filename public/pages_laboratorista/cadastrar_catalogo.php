@@ -16,9 +16,8 @@ $_SESSION['catalogo_rascunho_versao'] ??= bin2hex(random_bytes(16));
 
 /* ── Diretório de upload ─────────────────────── */
 $upload_dir      = __DIR__ . '/../assets/img/componentes/';
-$appUrlPath = (string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH);
-$appUrlPath = rtrim($appUrlPath, '/');
-$upload_url_base = ($appUrlPath !== '' ? $appUrlPath : '') . '/assets/img/componentes/';
+// Salva URL independente de subpasta (/assets/img/componentes/...) para portabilidade XAMPP <-> Alwaysdata.
+$upload_url_base = '/assets/img/componentes/';
 $upload_bootstrap_error = null;
 
 if (!is_dir($upload_dir) && !@mkdir($upload_dir, 0755, true)) {
@@ -48,6 +47,7 @@ $erros = [];
 $form  = [];   /* preserva valores do form em caso de erro */
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrfGeral();
     $nome                = trim($_POST['nome'] ?? '');
     $id_cat              = (int) ($_POST['id_cat'] ?? 0);
     $especificacoesLista = especificacoesParaLista($_POST['especificacoes'] ?? '');
@@ -507,6 +507,7 @@ require_once '../includes/header.php';
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php if (($_SESSION['auth_user']['perfil'] ?? '') === 'laboratorista'): $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; endif; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -559,6 +560,7 @@ require_once '../includes/header.php';
         id="formCadastro"
         novalidate
     >
+        <?= csrfCampoInput() ?>
 
         <!-- Upload de imagem -->
         <div class="upload-area" id="uploadArea">

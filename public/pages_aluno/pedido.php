@@ -4,8 +4,10 @@ checkAccess(['estudante', 'admin']);
 
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
+require_once '../../src/services/schema_compat.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solicitar-renovacao') {
+    exigirCsrfGeral();
     $id_usuario = (int) ($_SESSION['auth_user']['id'] ?? $_SESSION['auth_user']['id_user'] ?? 0);
     $id_pedido_post = (int) ($_POST['id_pedido'] ?? 0);
     $opcaoExtensao = trim((string) ($_POST['extensao_opcao'] ?? ''));
@@ -67,9 +69,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'solic
             motivo TEXT NULL,
             PRIMARY KEY (id_renovacao)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS prazo_opcao VARCHAR(20) NULL');
-        $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS justificativa TEXT NULL');
-        $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS data_solicitada DATE NULL');
+        garantirColunasTabela($pdo, 'Renovacao', [
+            'prazo_opcao' => 'VARCHAR(20) NULL',
+            'justificativa' => 'TEXT NULL',
+            'data_solicitada' => 'DATE NULL',
+        ]);
 
         $temDevPrevCol = in_array('data_devolucao_prevista', $pedidoCols, true);
         $stmtPedido = $pdo->prepare('SELECT id_pedido, id_user, ' . $statusCol . ' AS status_atual, ' . ($temDevPrevCol ? 'data_devolucao_prevista' : 'NULL') . ' AS data_devolucao_prevista FROM Pedido WHERE id_pedido = :id_pedido LIMIT 1');
@@ -222,9 +226,11 @@ try {
         motivo TEXT NULL,
         PRIMARY KEY (id_renovacao)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS prazo_opcao VARCHAR(20) NULL');
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS justificativa TEXT NULL');
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS data_solicitada DATE NULL');
+    garantirColunasTabela($pdo, 'Renovacao', [
+        'prazo_opcao' => 'VARCHAR(20) NULL',
+        'justificativa' => 'TEXT NULL',
+        'data_solicitada' => 'DATE NULL',
+    ]);
 
     if ($id_usuario > 0) {
         $getCols = static function (PDO $pdo, string $table): array {
@@ -992,6 +998,60 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     .status-badge.cancelado,
     .status-badge.negado,
     .status-badge.em-atraso            { background-color: var(--status-cancelado-bg); color: var(--status-cancelado-texto); }
+
+    @media (max-width: 720px) {
+        .main { padding: 24px 16px 64px; }
+        .page-title { font-size: 2rem; }
+        .page-header { margin-bottom: 24px; }
+        .section-title { font-size: 1.35rem; }
+
+        .estado-header {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 10px;
+        }
+
+        .status-bar {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+            border-radius: 16px;
+            padding: 8px;
+            overflow: visible;
+        }
+
+        .status-step {
+            white-space: normal;
+            line-height: 1.25;
+            padding: 9px 10px;
+            font-size: 0.78rem;
+            border-radius: 10px;
+            background-color: var(--bg-campo);
+        }
+
+        .status-step:last-child:nth-child(odd) {
+            grid-column: 1 / -1;
+        }
+
+        .item-card {
+            flex-wrap: wrap;
+            padding: 16px;
+            gap: 14px;
+        }
+
+        .item-img,
+        .item-img-placeholder {
+            width: 72px;
+            height: 72px;
+        }
+
+        .item-quantidade {
+            width: 100%;
+            text-align: left;
+            padding-top: 10px;
+            border-top: 1px solid var(--borda-sutil);
+        }
+    }
 </style>
 </head>
 <body>
@@ -1001,7 +1061,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
 
     <a href="../index.php" class="nav-logo">C.I.R.C.U.I.T.O.</a>
 
-    <form class="nav-search" action="/index.php" method="GET">
+    <form class="nav-search" action="../index.php" method="GET">
         <input
             type="text"
             name="q"
@@ -1146,13 +1206,21 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     <?php endif; ?>
 
     <!-- Itens do pedido -->
-    <h2 class="section-title">Itens dos pedidos</h2>
+    <h2 class="section-title">Itens do pedido</h2>
 
     <?php if (isset($pedido['itens']) && !empty($pedido['itens'])): ?>
     <?php foreach ($pedido['itens'] as $item): ?>
+    <?php $itemPedImg = resolverUrlImagem($item['imagem'] ?? ''); ?>
     <div class="item-card">
-        <?php if (!empty($item['imagem']) && file_exists(__DIR__ . '/' . $item['imagem'])): ?>
-            <img src="<?= htmlspecialchars($item['imagem']) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img">
+        <?php if ($itemPedImg !== ''): ?>
+            <img src="<?= htmlspecialchars($itemPedImg) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+            <div class="item-img-placeholder" style="display:none;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"
+                     fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                </svg>
+            </div>
         <?php else: ?>
             <div class="item-img-placeholder">
                 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"
@@ -1218,6 +1286,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
         <p>Escolha o tempo que você quer estender este pedido.</p>
 
         <form method="POST" action="./pedido.php?id=<?= (int) ($pedido['id_pedido'] ?? 0) ?>" id="formRenovacao">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action" value="solicitar-renovacao">
             <input type="hidden" name="id_pedido" value="<?= (int) ($pedido['id_pedido'] ?? 0) ?>">
 

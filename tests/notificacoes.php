@@ -18,19 +18,28 @@ function conferir(bool $ok, string $descricao): void {
     if (!$ok) throw new RuntimeException('FALHOU: ' . $descricao);
     $checks++;
 }
-function pedir(CurlHandle $cliente, string $caminho, ?array $post = null): array {
+function pedir(CurlHandle $cliente, string $caminho, ?array $post = null, ?string $csrf = null): array {
     global $base;
     if ($caminho === '/login.php' && $post !== null && !array_key_exists('csrf_login', $post)) {
         [, , $pagina] = pedir($cliente, '/login.php');
-        preg_match('/name="csrf_login" value="([a-f0-9]+)"/', $pagina, $csrf);
-        $post['csrf_login'] = $csrf[1] ?? '';
+        preg_match('/name="csrf_login" value="([a-f0-9]+)"/', $pagina, $csrfMatch);
+        $post['csrf_login'] = $csrfMatch[1] ?? '';
     }
-    curl_setopt_array($cliente, [CURLOPT_URL => $base . $caminho, CURLOPT_HTTPHEADER => ['Accept: application/json']]);
+    $headers = ['Accept: application/json'];
+    if ($csrf !== null && $csrf !== '') {
+        $headers[] = 'X-CSRF-Token: ' . $csrf;
+    }
+    curl_setopt_array($cliente, [CURLOPT_URL => $base . $caminho, CURLOPT_HTTPHEADER => $headers]);
     if ($post === null) curl_setopt($cliente, CURLOPT_HTTPGET, true);
     else curl_setopt_array($cliente, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($post)]);
     $corpo = curl_exec($cliente);
     if ($corpo === false) throw new RuntimeException('Falha na conexão local.');
     return [curl_getinfo($cliente, CURLINFO_RESPONSE_CODE), json_decode($corpo, true), $corpo];
+}
+function extrairCsrf(CurlHandle $cliente, string $caminho): string {
+    [$status, , $html] = pedir($cliente, $caminho);
+    conferir($status === 200 && preg_match('/<meta name="csrf-token" content="([a-f0-9]{64})"/', $html, $m) === 1, 'Página expõe meta csrf-token: ' . $caminho);
+    return $m[1];
 }
 try {
     foreach (['estudante', 'estudante', 'laboratorista'] as $perfil) {
@@ -61,15 +70,23 @@ try {
     conferir($status === 200 && $data['resumo'] === ['total' => 1, 'avisos' => 1, 'pedidos' => 0], 'Laboratorista conta somente avisos da sua tela');
     [$status] = pedir($clientes[0], '/api/notificacoes_resumo.php', []);
     conferir($status === 405, 'Resumo permite somente leitura');
+    $csrfAluno = extrairCsrf($clientes[0], '/pages_aluno/notificacoes.php');
+    $csrfLab   = extrairCsrf($clientes[2], '/pages_laboratorista/notificacao.php');
+
+    [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_lida', 'id' => $aviso]);
+    conferir($status === 403, 'Exige token CSRF em notificacao_action.php');
+    [$status] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas']);
+    conferir($status === 403, 'Exige token CSRF em notificacao_lab_action.php');
+
     foreach (['marcar_lida', 'excluir'] as $acao) {
-        [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => $acao, 'id' => $outro]);
+        [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => $acao, 'id' => $outro], $csrfAluno);
         conferir($status === 404, 'Impede ação em notificação de outra conta');
     }
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_lida', 'id' => $aviso]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_lida', 'id' => $aviso], $csrfAluno);
     conferir($status === 200 && $data['resumo'] === ['total' => 1, 'avisos' => 0, 'pedidos' => 1], 'Leitura reduz contagem sem apagar mensagem');
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_lida', 'id' => $aviso]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_lida', 'id' => $aviso], $csrfAluno);
     conferir($status === 200 && $data['resumo']['total'] === 1, 'Leitura repetida não reduz contagem novamente');
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'excluir', 'id' => $pedido]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'excluir', 'id' => $pedido], $csrfAluno);
     conferir($status === 200 && $data['resumo']['total'] === 0, 'Exclusão de não lida atualiza contagem');
     conferir((int) $pdo->query('SELECT lida FROM Notificacao WHERE id_not = ' . $outro)->fetchColumn() === 0, 'Outra conta permanece intacta');
 
@@ -77,18 +94,18 @@ try {
     $avisoAuto = $inserir($usuarios[0], 'aviso');
     $pedAuto1 = $inserir($usuarios[0], 'pedido_aprovado');
     $pedAuto2 = $inserir($usuarios[0], 'pedido_aprovado');
-    [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'invalido']);
+    [$status] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'invalido'], $csrfAluno);
     conferir($status === 400, 'Recusa grupo inválido na marcação automática');
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'avisos', 'ids' => $avisoAuto . ',' . $outro . ',' . $pedAuto1]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'avisos', 'ids' => $avisoAuto . ',' . $outro . ',' . $pedAuto1], $csrfAluno);
     conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 2, 'avisos' => 0, 'pedidos' => 2], 'Marcação automática da aba avisos lê somente avisos da própria conta');
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto1]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto1], $csrfAluno);
     conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 1, 'avisos' => 0, 'pedidos' => 1], 'Marcação automática respeita os IDs visíveis e preserva notificação recém-chegada');
-    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto2]);
+    [$status, $data] = pedir($clientes[0], '/api/notificacao_action.php', ['acao' => 'marcar_grupo_lidas', 'grupo' => 'pedidos', 'ids' => (string) $pedAuto2], $csrfAluno);
     conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 0, 'avisos' => 0, 'pedidos' => 0], 'Marcação automática conclui leitura da aba pedidos');
     conferir((int) $pdo->query('SELECT lida FROM Notificacao WHERE id_not = ' . $outro)->fetchColumn() === 0, 'Marcação automática não altera notificações de outra conta');
 
     // Leitura automática no painel do laboratorista
-    [$status, $data] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas']);
+    [$status, $data] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas'], $csrfLab);
     conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 0, 'avisos' => 0, 'pedidos' => 0], 'Laboratorista marca avisos como lidos automaticamente');
 
     $antiga = separarRemetenteNotificacao('Admin Nome completo te enviou: Olá, estudante!');

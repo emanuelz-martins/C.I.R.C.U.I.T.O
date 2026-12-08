@@ -7,8 +7,11 @@
 
 require_once '../includes/auth_check.php';
 checkAccess(['estudante', 'admin']);
+exigirMetodoPost();
+exigirCsrfGeral();
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 
 header('Content-Type: application/json');
 
@@ -31,13 +34,28 @@ if ($id <= 0 || !in_array($acao, ['arquivar', 'desarquivar'], true)) {
 try {
     $pdo = db();
 
-    /* Garante que a coluna existe (executa uma vez, idempotente) */
-    $pdo->exec('
-        ALTER TABLE Pedido
-        ADD COLUMN IF NOT EXISTS arquivado TINYINT(1) NOT NULL DEFAULT 0
-    ');
+    garantirColunasTabela($pdo, 'Pedido', [
+        'arquivado' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
 
     $valor = ($acao === 'arquivar') ? 1 : 0;
+
+    if ($acao === 'arquivar') {
+        $stmtCheck = $pdo->prepare('SELECT status FROM Pedido WHERE id_pedido = :id AND id_user = :uid LIMIT 1');
+        $stmtCheck->execute(['id' => $id, 'uid' => $id_usuario]);
+        $rowPed = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+        if (!$rowPed) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'erro' => 'Pedido não encontrado']);
+            exit;
+        }
+        $stPed = mb_strtolower(trim((string) ($rowPed['status'] ?? '')));
+        if (!in_array($stPed, ['finalizado', 'devolvido', 'negado', 'cancelado'], true)) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => 'Só é possível arquivar pedidos já finalizados, negados ou cancelados.']);
+            exit;
+        }
+    }
 
     $stmt = $pdo->prepare('
         UPDATE Pedido

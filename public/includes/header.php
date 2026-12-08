@@ -20,6 +20,9 @@ $authUser = $_SESSION['auth_user'] ?? [];
 
 $usuario_nome = $usuario_nome ?? (is_array($authUser) ? (string) ($authUser['nome'] ?? 'Usuário') : 'Usuário');
 $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($authUser['perfil'] ?? 'Conta local') : 'Conta local');
+$csrfGeralMeta = function_exists('csrfTokenGeral')
+    ? csrfTokenGeral()
+    : ($_SESSION['csrf_token'] ??= bin2hex(random_bytes(32)));
 ?>
 
 <!DOCTYPE html>
@@ -27,6 +30,7 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= htmlspecialchars($csrfGeralMeta, ENT_QUOTES, 'UTF-8') ?>">
     <script src="<?= htmlspecialchars($temaJsUrl, ENT_QUOTES, 'UTF-8') ?>"></script>
     <link rel="stylesheet" href="<?= htmlspecialchars($temaCssUrl, ENT_QUOTES, 'UTF-8') ?>">
     <link rel="icon" type="image/svg+xml" sizes="any" href="<?= htmlspecialchars($faviconUrl, ENT_QUOTES, 'UTF-8') ?>">
@@ -51,11 +55,16 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
             box-sizing: border-box;
         }
 
+        html {
+            overflow-x: clip;
+        }
+
         body {
             background-color: var(--bg-pagina);
             color: var(--texto-principal);
             font-family: 'Segoe UI', Arial, sans-serif;
             min-height: 100vh;
+            overflow-x: clip;
         }
 
         /* ══════════════════════════════════════════
@@ -179,7 +188,7 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
             flex-shrink: 0;
         }
 
-        .nav-user-btn .greeting { line-height: 1.3; }
+        .nav-user-btn .greeting { line-height: 1.3; min-width: 0; }
 
         .nav-user-btn .greeting span {
             display: block;
@@ -187,17 +196,27 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
             font-size: 0.78rem;
         }
 
+        .nav-user-btn .greeting strong {
+            display: block;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 240px;
+        }
+
         .dropdown {
             display: none;
             position: absolute;
-            top: calc(100% + 14px);
+            top: calc(100% + 12px);
             right: 0;
             background-color: var(--bg-superficie-alt);
             border: 1px solid var(--borda-card);
             border-radius: 12px;
-            min-width: 200px;
+            min-width: 210px;
+            max-width: calc(100vw - 24px);
             overflow: hidden;
             box-shadow: var(--sombra-dropdown);
+            z-index: 200;
         }
 
         .nav-user.open .dropdown { display: block; }
@@ -224,7 +243,137 @@ $usuario_tipo_conta = $usuario_tipo_conta ?? (is_array($authUser) ? (string) ($a
             flex-shrink: 0;
         }
 
-        @media (max-width: 860px) {
-            .navbar { padding: 0 20px; gap: 12px; }
+        @media (max-width: 920px) {
+            .navbar {
+                flex-wrap: wrap;
+                height: auto;
+                min-height: 60px;
+                padding: 12px 20px;
+                gap: 10px 14px;
+            }
+
+            .nav-logo {
+                order: 1;
+                font-size: 1.05rem;
+            }
+
+            .nav-actions {
+                order: 2;
+                margin-left: auto;
+                gap: 14px;
+                min-width: 0;
+            }
+
+            .nav-search {
+                order: 3;
+                flex: 1 0 100%;
+                max-width: 100%;
+            }
+
+            .nav-user-btn .greeting strong {
+                max-width: 165px;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .navbar {
+                padding: 10px 16px;
+                gap: 10px 8px;
+            }
+
+            .nav-logo {
+                font-size: 0.96rem;
+                letter-spacing: 0.04em;
+            }
+
+            .nav-actions {
+                gap: 8px;
+            }
+
+            .nav-action-btn {
+                padding: 7px 10px;
+                border-radius: 10px;
+                background-color: var(--bg-controle);
+                border: 1px solid var(--borda-card);
+                font-size: 0.78rem;
+                font-weight: 600;
+                gap: 5px;
+            }
+
+            .nav-action-btn svg {
+                width: 17px;
+                height: 17px;
+            }
+
+            .nav-user-btn {
+                padding: 6px 10px;
+                border-radius: 10px;
+                background-color: var(--bg-controle);
+                border: 1px solid var(--borda-card);
+                gap: 6px;
+                max-width: 170px;
+            }
+
+            .nav-user-btn svg {
+                width: 20px;
+                height: 20px;
+            }
+
+            .nav-user-btn.has-unread-notifications::after {
+                left: 22px;
+                top: 4px;
+            }
+
+            .nav-user-btn .greeting span {
+                display: none;
+            }
+
+            .nav-user-btn .greeting strong {
+                font-size: 0.8rem;
+                max-width: 120px;
+            }
+
+            .nav-actions:has(.nav-action-btn) .nav-user-btn {
+                width: 36px;
+                height: 36px;
+                padding: 0;
+                justify-content: center;
+            }
+
+            .nav-actions:has(.nav-action-btn) .nav-user-btn.has-unread-notifications::after {
+                left: 22px;
+                top: 5px;
+            }
+
+            .nav-actions:has(.nav-action-btn) .nav-user-btn .greeting {
+                display: none;
+            }
+
+            .nav-search input {
+                padding: 9px 42px 9px 14px;
+                font-size: 0.84rem;
+            }
+        }
+
+        @media (max-width: 390px) {
+            .navbar {
+                padding: 10px 12px;
+            }
+
+            .nav-logo {
+                font-size: 0.88rem;
+                letter-spacing: 0.03em;
+            }
+
+            .nav-action-btn {
+                padding: 6px 8px;
+                font-size: 0.74rem;
+                gap: 4px;
+            }
+
+            .nav-action-btn svg {
+                width: 15px;
+                height: 15px;
+            }
         }
     </style>

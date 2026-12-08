@@ -2,6 +2,7 @@
 require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 require_once '../../src/config/database.php';
+require_once '../../src/services/schema_compat.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 $_SESSION['csrf_gerenciar_user'] ??= bin2hex(random_bytes(32));
 
@@ -37,11 +38,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
         }
 
-        $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_manual TINYINT(1) NOT NULL DEFAULT 0');
-        $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueio_motivo TEXT NULL');
-        $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_por_nome VARCHAR(150) NULL');
-        $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_por_tipo VARCHAR(30) NULL');
-        $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_em DATETIME NULL');
+        garantirColunasTabela($pdo, 'Usuario', [
+            'pre_bloqueado_manual' => 'TINYINT(1) NOT NULL DEFAULT 0',
+            'pre_bloqueio_motivo' => 'TEXT NULL',
+            'pre_bloqueado_por_nome' => 'VARCHAR(150) NULL',
+            'pre_bloqueado_por_tipo' => 'VARCHAR(30) NULL',
+            'pre_bloqueado_em' => 'DATETIME NULL',
+        ]);
 
         if (!$id_user) {
             echo json_encode(['ok' => false, 'error' => 'ID de usuário inválido']);
@@ -175,10 +178,12 @@ $preBloqueioAutoMap = [];
 
 try {
     $pdo    = db();
-    $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_manual TINYINT(1) NOT NULL DEFAULT 0');
-    $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueio_motivo TEXT NULL');
-    $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_por_nome VARCHAR(150) NULL');
-    $pdo->exec('ALTER TABLE Usuario ADD COLUMN IF NOT EXISTS pre_bloqueado_por_tipo VARCHAR(30) NULL');
+    garantirColunasTabela($pdo, 'Usuario', [
+        'pre_bloqueado_manual' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'pre_bloqueio_motivo' => 'TEXT NULL',
+        'pre_bloqueado_por_nome' => 'VARCHAR(150) NULL',
+        'pre_bloqueado_por_tipo' => 'VARCHAR(30) NULL',
+    ]);
 
     $atorId = (int) ($_SESSION['auth_user']['id'] ?? 0);
     $sql    = "SELECT id_user, nome, matricula, bloqueado, foto_perfil, pre_bloqueado_manual, pre_bloqueio_motivo, pre_bloqueado_por_nome, pre_bloqueado_por_tipo
@@ -385,6 +390,14 @@ require_once '../includes/header.php';
 
     .user-sub { font-size: 0.85rem; color: var(--texto-secundario); }
 
+    .user-badges {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
     .badge-bloqueado {
         font-size: 0.75rem;
         font-weight: 700;
@@ -405,7 +418,6 @@ require_once '../includes/header.php';
         border-radius: 20px;
         white-space: nowrap;
         flex-shrink: 0;
-        margin-right: 8px;
     }
 
     /* ── Botão de menu (3 riscos) ───────────────────── */
@@ -476,6 +488,25 @@ require_once '../includes/header.php';
     .action-dropdown button.danger  svg { color: var(--cor-erro); }
     .action-dropdown button.unblock     { color: var(--cor-sucesso); }
     .action-dropdown button.unblock svg { color: var(--cor-sucesso); }
+
+    .user-card[hidden], .empty-state[hidden] { display: none; }
+    .filter-group { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+    .filter-group legend { color: var(--texto-suave); font-size: .85rem; font-weight: 600; margin-bottom: 8px; }
+    .modal .filter-option { display: flex; align-items: center; gap: 10px; font-weight: 500; cursor: pointer; margin-bottom: 0; color: var(--texto-principal); }
+    .modal .filter-option input { width: 18px; height: 18px; padding: 0; accent-color: var(--texto-principal); flex-shrink: 0; }
+    .btn-filter-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--bg-pagina); color: var(--texto-principal); font-size: 0.72rem; font-weight: 700; }
+    .btn-filter-badge[hidden] { display: none; }
+
+    @media (max-width: 640px) {
+        .main { padding: 24px 16px 64px; }
+        .page-title { font-size: 2rem; }
+        .toolbar { gap: 10px; }
+        .btn-filter { padding: 11px 14px; font-size: 0.85rem; }
+        .user-card { flex-wrap: wrap; padding: 16px; gap: 12px; }
+        .user-info { min-width: 0; flex: 1 1 160px; }
+        .user-nome { font-size: 0.98rem; overflow-wrap: anywhere; }
+        .badge-bloqueado, .badge-prebloqueado { white-space: normal; max-width: 100%; }
+    }
 
     /* ── Estado vazio ───────────────────────────────── */
     .empty-state {
@@ -723,6 +754,51 @@ require_once '../includes/header.php';
         transition: opacity 0.15s;
     }
     .auto-block-link:hover { opacity: 0.82; }
+
+    .btn-filter-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--texto-acao-primaria);
+        color: var(--bg-acao-primaria);
+        font-size: 0.74rem;
+        font-weight: 800;
+    }
+    .btn-filter-badge[hidden] { display: none; }
+
+    @media (max-width: 720px) {
+        .main { padding: 24px 16px 64px; }
+        .page-header { margin-bottom: 22px; gap: 12px; }
+        .page-title { font-size: clamp(1.75rem, 7.5vw, 2.35rem); }
+        .toolbar { gap: 10px; margin-bottom: 20px; }
+        .search-input { padding: 12px 42px 12px 14px; font-size: 0.9rem; }
+        .btn-filter { padding: 12px 14px; font-size: 0.88rem; gap: 6px; }
+        .user-card {
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr) 38px;
+            align-items: center;
+            gap: 10px 12px;
+            padding: 14px;
+        }
+        .user-avatar { grid-column: 1; grid-row: 1; width: 44px; height: 44px; }
+        .user-info { grid-column: 2; grid-row: 1; min-width: 0; }
+        .user-nome { font-size: 0.95rem; line-height: 1.28; overflow-wrap: anywhere; margin-bottom: 2px; }
+        .user-sub { font-size: 0.8rem; }
+        .user-card > .menu-wrap { grid-column: 3; grid-row: 1; }
+        .user-card > .menu-wrap .btn-menu { width: 38px; height: 38px; }
+        .user-badges { grid-column: 1 / -1; grid-row: 2; gap: 6px; }
+        .user-badges:not(:has(> span:not([style*="display:none"]):not([style*="display: none"]))) { display: none; }
+        .badge-bloqueado,
+        .badge-prebloqueado { white-space: normal; font-size: 0.72rem; }
+        .modal { margin: 16px; padding: 24px 20px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+        .modal-actions { flex-wrap: wrap; }
+        .modal-actions button { flex: 1 1 110px; padding: 11px 14px; }
+        .toast { max-width: calc(100vw - 32px); white-space: normal; text-align: center; }
+    }
 </style>
 </head>
 <body>
@@ -747,6 +823,7 @@ require_once '../includes/header.php';
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -804,12 +881,13 @@ require_once '../includes/header.php';
             </button>
         </div>
 
-        <button type="button" class="btn-filter">
+        <button type="button" class="btn-filter" id="openFilterBtn" onclick="abrirFiltroUsuarios()" aria-haspopup="dialog" aria-controls="filterUsersModal" aria-expanded="false">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
             </svg>
             Filtrar
+            <span class="btn-filter-badge" id="filterCountBadge" hidden>0</span>
         </button>
     </form>
 
@@ -822,6 +900,7 @@ require_once '../includes/header.php';
         <p class="empty-state">Nenhum usuário encontrado<?= $search !== '' ? ' para "' . htmlspecialchars($search) . '"' : '' ?>.</p>
     <?php else: ?>
 
+    <p class="empty-state" id="filterEmptyUsers" hidden>Nenhum usuário encontrado com os filtros selecionados.</p>
     <div class="user-list">
         <?php foreach ($usuarios as $u): ?>
         <?php
@@ -845,11 +924,15 @@ require_once '../includes/header.php';
                 : ($preBloqueadoAuto ? 'auto' : 'bloquear');
             $preBlockIsUnblock = ($preBlockMode !== 'bloquear');
         ?>
-        <div class="user-card <?= $u['bloqueado'] ? 'bloqueado' : '' ?> <?= $mostrarPreBadge ? 'prebloqueado' : '' ?>" id="card-<?= $u['id_user'] ?>">
+        <div class="user-card <?= $u['bloqueado'] ? 'bloqueado' : '' ?> <?= $mostrarPreBadge ? 'prebloqueado' : '' ?>" id="card-<?= $u['id_user'] ?>" data-banido="<?= $u['bloqueado'] ? '1' : '0' ?>" data-bloqueado="<?= $mostrarPreBadge ? '1' : '0' ?>">
 
             <div class="user-avatar">
-                <?php if (!empty($u['foto_perfil'])): ?>
-                    <img src="<?= htmlspecialchars($u['foto_perfil']) ?>" alt="Foto de <?= htmlspecialchars($u['nome']) ?>">
+                <?php $fotoUserUrl = resolverUrlImagem($u['foto_perfil'] ?? ''); ?>
+                <?php if ($fotoUserUrl !== ''): ?>
+                    <img src="<?= htmlspecialchars($fotoUserUrl) ?>" alt="Foto de <?= htmlspecialchars($u['nome']) ?>" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+                        <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                    </svg>
                 <?php else: ?>
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
@@ -866,18 +949,20 @@ require_once '../includes/header.php';
                 </p>
             </div>
 
-            <span
-                class="badge-bloqueado"
-                id="badge-<?= $u['id_user'] ?>"
-                <?= $u['bloqueado'] ? '' : 'style="display:none"' ?>
-            >Banido</span>
+            <div class="user-badges">
+                <span
+                    class="badge-bloqueado"
+                    id="badge-<?= $u['id_user'] ?>"
+                    <?= $u['bloqueado'] ? '' : 'style="display:none"' ?>
+                >Banido</span>
 
-            <span
-                class="badge-prebloqueado"
-                id="prebadge-<?= $u['id_user'] ?>"
-                <?= $mostrarPreBadge ? '' : 'style="display:none"' ?>
-                title="<?= htmlspecialchars($preBadgeTitle) ?>"
-            ><?= htmlspecialchars($preBadgeText) ?></span>
+                <span
+                    class="badge-prebloqueado"
+                    id="prebadge-<?= $u['id_user'] ?>"
+                    <?= $mostrarPreBadge ? '' : 'style="display:none"' ?>
+                    title="<?= htmlspecialchars($preBadgeTitle) ?>"
+                ><?= htmlspecialchars($preBadgeText) ?></span>
+            </div>
 
             <div class="menu-wrap" id="menu-<?= $u['id_user'] ?>">
                 <button
@@ -1218,8 +1303,62 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
         closeNoticeModal();
         closeAutoBlockModal();
+        fecharFiltroUsuarios();
     }
 });
+
+/* ── Modal de filtro de usuários ─────────────────── */
+function abrirFiltroUsuarios() {
+    const modal = document.getElementById('filterUsersModal');
+    if (!modal) return;
+    modal.classList.add('open');
+    document.getElementById('openFilterBtn')?.setAttribute('aria-expanded', 'true');
+}
+
+function fecharFiltroUsuarios() {
+    const modal = document.getElementById('filterUsersModal');
+    if (!modal) return;
+    modal.classList.remove('open');
+    document.getElementById('openFilterBtn')?.setAttribute('aria-expanded', 'false');
+}
+
+function aplicarFiltroUsuarios() {
+    const selecionados = [...document.querySelectorAll('input[name="filtro_situacao"]:checked')].map(el => el.value);
+    const cards = [...document.querySelectorAll('.user-list .user-card')];
+    let visiveis = 0;
+
+    cards.forEach(card => {
+        const banido = card.classList.contains('bloqueado');
+        const bloqueado = card.classList.contains('prebloqueado');
+        let mostrar = true;
+        if (selecionados.length > 0) {
+            mostrar = (
+                (selecionados.includes('ativos') && !banido && !bloqueado) ||
+                (selecionados.includes('bloqueados') && bloqueado && !banido) ||
+                (selecionados.includes('banidos') && banido)
+            );
+        }
+        card.hidden = !mostrar;
+        if (mostrar) visiveis++;
+    });
+
+    const badge = document.getElementById('filterCountBadge');
+    if (badge) {
+        badge.textContent = String(selecionados.length);
+        badge.hidden = selecionados.length === 0;
+    }
+
+    const empty = document.getElementById('filterEmptyUsers');
+    if (empty) {
+        empty.hidden = cards.length === 0 || visiveis > 0;
+    }
+    fecharFiltroUsuarios();
+}
+
+function limparFiltroUsuarios() {
+    document.querySelectorAll('input[name="filtro_situacao"]').forEach(el => { el.checked = false; });
+    aplicarFiltroUsuarios();
+}
 
 function sendNotice() {
     if (!currentUserId) return;
@@ -1277,6 +1416,32 @@ function showToast(msg, type = '') {
     toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
 }
 </script>
+
+<!-- ══════════════════ MODAL FILTRAR USUÁRIOS ══════════════════ -->
+<div class="modal-overlay" id="filterUsersModal" onclick="if (event.target === this) fecharFiltroUsuarios()">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="filterUsersTitle" style="max-width:420px;">
+        <h2 class="modal-title" id="filterUsersTitle">Filtrar alunos</h2>
+        <fieldset class="filter-group">
+            <legend>Situação da conta</legend>
+            <label class="filter-option">
+                <input type="checkbox" name="filtro_situacao" value="ativos">
+                <span>Sem bloqueio (ativos)</span>
+            </label>
+            <label class="filter-option">
+                <input type="checkbox" name="filtro_situacao" value="bloqueados">
+                <span>Bloqueados (manual ou atraso)</span>
+            </label>
+            <label class="filter-option">
+                <input type="checkbox" name="filtro_situacao" value="banidos">
+                <span>Banidos</span>
+            </label>
+        </fieldset>
+        <div class="modal-actions">
+            <button type="button" class="btn-cancel" onclick="limparFiltroUsuarios()">Limpar</button>
+            <button type="button" class="btn-send" onclick="aplicarFiltroUsuarios()">Aplicar</button>
+        </div>
+    </div>
+</div>
 
 </body>
 </html>

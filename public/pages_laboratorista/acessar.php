@@ -5,6 +5,7 @@ checkAccess(['laboratorista', 'admin']);
 require_once '../../src/config/database.php';
 require_once '../../src/services/pedidos_historico.php';
 require_once '../../src/services/estoque.php';
+require_once '../../src/services/schema_compat.php';
 
 $authUser = $_SESSION['auth_user'] ?? [];
 $laboratoristaId = (int) ($authUser['id'] ?? $authUser['id_user'] ?? 0);
@@ -17,6 +18,7 @@ $hojeEmprestimo = $agoraEmprestimo->format('Y-m-d');
    HANDLER DE AÇÕES (POST — PRG pattern)
 ══════════════════════════════════════════ */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrfGeral();
     $action        = $_POST['action']        ?? '';
     $id_pedido     = (int) ($_POST['id_pedido'] ?? 0);
     $justificativa = mb_substr(trim($_POST['justificativa'] ?? ''), 0, 300, 'UTF-8');
@@ -27,10 +29,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db();
             garantirTabelaPedidoHistorico($pdo);
 
-            /* Garante colunas de posse do pedido (idempotente) */
-            $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS id_laboratorista_responsavel INT NULL');
-            $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS nome_laboratorista_responsavel VARCHAR(150) NULL');
-            $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS fluxo_livre_laboratoristas TINYINT(1) NOT NULL DEFAULT 0');
+            /* Garante colunas de posse do pedido (compatível com MariaDB e MySQL 8) */
+            garantirColunasTabela($pdo, 'Pedido', [
+                'id_laboratorista_responsavel' => 'INT NULL',
+                'nome_laboratorista_responsavel' => 'VARCHAR(150) NULL',
+                'fluxo_livre_laboratoristas' => 'TINYINT(1) NOT NULL DEFAULT 0',
+            ]);
             $pdo->exec("CREATE TABLE IF NOT EXISTS Renovacao (
                 id_renovacao INT NOT NULL AUTO_INCREMENT,
                 id_pedido INT NOT NULL,
@@ -39,9 +43,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 motivo TEXT NULL,
                 PRIMARY KEY (id_renovacao)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-            $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS prazo_opcao VARCHAR(20) NULL');
-            $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS justificativa TEXT NULL');
-            $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS data_solicitada DATE NULL');
+            garantirColunasTabela($pdo, 'Renovacao', [
+                'prazo_opcao' => 'VARCHAR(20) NULL',
+                'justificativa' => 'TEXT NULL',
+                'data_solicitada' => 'DATE NULL',
+            ]);
 
             $getCols = static function (PDO $pdo, string $table): array {
                 $stmt = $pdo->prepare('
@@ -901,10 +907,12 @@ $erro    = $_GET['erro'] ?? '';
 try {
     $pdo = db();
 
-    /* Garante colunas de posse do pedido (idempotente) */
-    $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS id_laboratorista_responsavel INT NULL');
-    $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS nome_laboratorista_responsavel VARCHAR(150) NULL');
-    $pdo->exec('ALTER TABLE Pedido ADD COLUMN IF NOT EXISTS fluxo_livre_laboratoristas TINYINT(1) NOT NULL DEFAULT 0');
+    /* Garante colunas de posse do pedido (compatível com MariaDB e MySQL 8) */
+    garantirColunasTabela($pdo, 'Pedido', [
+        'id_laboratorista_responsavel' => 'INT NULL',
+        'nome_laboratorista_responsavel' => 'VARCHAR(150) NULL',
+        'fluxo_livre_laboratoristas' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ]);
     $pdo->exec("CREATE TABLE IF NOT EXISTS Renovacao (
         id_renovacao INT NOT NULL AUTO_INCREMENT,
         id_pedido INT NOT NULL,
@@ -913,9 +921,11 @@ try {
         motivo TEXT NULL,
         PRIMARY KEY (id_renovacao)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS prazo_opcao VARCHAR(20) NULL');
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS justificativa TEXT NULL');
-    $pdo->exec('ALTER TABLE Renovacao ADD COLUMN IF NOT EXISTS data_solicitada DATE NULL');
+    garantirColunasTabela($pdo, 'Renovacao', [
+        'prazo_opcao' => 'VARCHAR(20) NULL',
+        'justificativa' => 'TEXT NULL',
+        'data_solicitada' => 'DATE NULL',
+    ]);
 
     $getCols = static function (PDO $pdo, string $table): array {
         $stmt = $pdo->prepare('
@@ -985,7 +995,15 @@ try {
     }
     $selectDataCriacaoRaw = $dataCriacaoCol !== null ? 'p.' . $dataCriacaoCol . ' AS data_criacao_raw' : 'NULL AS data_criacao_raw';
 
-    $orderBy = $dataAtualizacaoCol !== null ? 'p.' . $dataAtualizacaoCol . ' DESC, p.id_pedido DESC' : 'p.id_pedido DESC';
+    if ($dataAtualizacaoCol !== null && $dataCriacaoCol !== null) {
+        $orderBy = "COALESCE(p.{$dataAtualizacaoCol}, p.{$dataCriacaoCol}) DESC, p.id_pedido DESC";
+    } elseif ($dataAtualizacaoCol !== null) {
+        $orderBy = "p.{$dataAtualizacaoCol} DESC, p.id_pedido DESC";
+    } elseif ($dataCriacaoCol !== null) {
+        $orderBy = "p.{$dataCriacaoCol} DESC, p.id_pedido DESC";
+    } else {
+        $orderBy = 'p.id_pedido DESC';
+    }
 
     $joinResponsavel = $responsavelIdCol !== null ? 'LEFT JOIN Usuario ulab ON ulab.id_user = p.' . $responsavelIdCol : '';
     $selectResponsavelId = $responsavelIdCol !== null ? 'p.' . $responsavelIdCol . ' AS id_laboratorista_responsavel' : 'NULL AS id_laboratorista_responsavel';
@@ -1049,6 +1067,7 @@ try {
             ");
             $stmtItens->execute($ids);
             foreach ($stmtItens->fetchAll() as $row) {
+                $row['imagem_url'] = resolverUrlImagem($row['imagem_url'] ?? '');
                 $itens_por_pedido[(int) $row['id_pedido']][] = $row;
             }
         } catch (Throwable) { /* ignora se tabelas não existem */ }
@@ -2485,14 +2504,18 @@ $status_map = [
 
     /* ── Responsivo ───────────────────────── */
     @media (max-width: 860px) {
-        .main { padding: 32px 20px 60px; }
-        .pedido-card { flex-wrap: wrap; }
-        .toolbar { flex-wrap: wrap; }
-        .search-wrap { max-width: 100%; }
+        .main { padding: 24px 16px 60px; }
+        .page-header { flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+        .page-title { font-size: 2rem; }
+        .pedido-card { flex-wrap: wrap; padding: 18px 16px; gap: 14px; }
+        .toolbar { flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+        .search-wrap { max-width: 100%; flex: 1 1 200px; }
     }
 
     @media (max-width: 520px) {
-        .pedido-actions { flex-direction: column; align-items: flex-end; }
+        .pedido-actions { flex-direction: column; align-items: stretch; width: 100%; gap: 10px; }
+        .pedido-actions .status-badge, .pedido-actions .pedido-bloqueado { text-align: center; }
+        .atendimento-wrap { justify-content: space-between; flex-wrap: wrap; }
     }
 </style>
 </head>
@@ -2521,6 +2544,7 @@ $status_map = [
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
+                <?php $notificacoesPerfil = './notificacao.php'; require __DIR__ . '/../includes/menu_notificacoes.php'; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2545,6 +2569,7 @@ $status_map = [
         </p>
 
         <form method="POST" action="./acessar.php" id="formNegar">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action" value="negar">
             <input type="hidden" name="id_pedido" id="modalNegarId" value="">
 
@@ -2660,11 +2685,13 @@ $status_map = [
         </div>
         <div class="preview-close">
             <form method="POST" action="./acessar.php" id="formConcordarRenovacao" style="margin:0;">
+                <?= csrfCampoInput() ?>
                 <input type="hidden" name="action" value="aprovar">
                 <input type="hidden" name="id_pedido" id="renovConcordarId" value="">
                 <button type="submit" class="btn-confirmar-renov">Concordar</button>
             </form>
             <form method="POST" action="./acessar.php" id="formDiscordarRenovacao" style="margin:0;">
+                <?= csrfCampoInput() ?>
                 <input type="hidden" name="action" value="negar">
                 <input type="hidden" name="id_pedido" id="renovDiscordarId" value="">
                 <input type="hidden" name="justificativa" value="Proposta de extensão não aprovada.">
@@ -2703,6 +2730,7 @@ $status_map = [
             <h2 class="preview-title" id="finTitulo">Avaliar devolução</h2>
         </div>
         <form method="POST" action="./acessar.php" id="formFinalizar" style="display:flex;flex-direction:column;min-height:0;flex:1;">
+            <?= csrfCampoInput() ?>
             <input type="hidden" name="action" value="finalizar">
             <input type="hidden" name="id_pedido" id="finPedidoId" value="">
             <input type="hidden" name="avaliacao_json" id="finAvaliacaoJson" value="[]">
@@ -2863,7 +2891,7 @@ $status_map = [
             $numFmt     = sprintf('%03d', (int) ($p['numero_pedido'] ?? 0));
             $itensCard  = $itens_por_pedido[(int) $p['id_pedido']] ?? [];
             $itensJson  = htmlspecialchars(json_encode($itensCard, JSON_HEX_QUOT | JSON_HEX_APOS), ENT_QUOTES);
-            $fotoEstud  = htmlspecialchars($p['foto_perfil_estudante'] ?? '');
+            $fotoEstud  = htmlspecialchars(resolverUrlImagem($p['foto_perfil_estudante'] ?? ''));
             $nomeEstud  = htmlspecialchars($p['nome_estudante'] ?? '');
             $msgAluno   = htmlspecialchars((string) ($p['mensagem_aluno'] ?? ''), ENT_QUOTES);
             $idLabResp  = (int) ($p['id_laboratorista_responsavel'] ?? 0);
@@ -2996,8 +3024,15 @@ $status_map = [
                 }
             }
             $justRenov = trim((string) ($renovacaoInfo['justificativa'] ?? ''));
+            $pedidoEncerradoLab = in_array($status, ['finalizado', 'negado', 'cancelado'], true);
             $atendimentoInfo = '';
-            if ($pedidoMeu) {
+            if ($pedidoEncerradoLab) {
+                if ($pedidoMeu) {
+                    $atendimentoInfo = 'Atendido por você';
+                } elseif ($pedidoOutro) {
+                    $atendimentoInfo = 'Atendido por ' . $nomeLabResp;
+                }
+            } elseif ($pedidoMeu) {
                 $atendimentoInfo = 'Em atendimento com você';
             } elseif ($pedidoOutro) {
                 $atendimentoInfo = 'Em atendimento com ' . $nomeLabResp;
@@ -3120,11 +3155,12 @@ $status_map = [
                 }
                 ?>
 
-                <?php if (!$fluxoLivre && !$pedidoPego): ?>
+                <?php if (!$pedidoEncerradoLab && !$fluxoLivre && !$pedidoPego): ?>
                     <div class="atendimento-wrap" id="atendimento-wrap-<?= (int) $p['id_pedido'] ?>">
                         <span class="atendimento-pergunta">Deseja atender esse pedido?</span>
 
                         <form method="POST" action="./acessar.php" style="margin:0">
+                            <?= csrfCampoInput() ?>
                             <input type="hidden" name="action" value="assumir">
                             <input type="hidden" name="id_pedido" value="<?= (int) $p['id_pedido'] ?>">
                             <button type="submit" class="btn-atendimento verde" aria-label="Atender pedido">
@@ -3133,7 +3169,7 @@ $status_map = [
                             </button>
                         </form>
                     </div>
-                <?php elseif ($pedidoOutro): ?>
+                <?php elseif (!$pedidoEncerradoLab && $pedidoOutro): ?>
                     <span class="pedido-bloqueado">
                         Pedido pego por <?= htmlspecialchars($nomeLabResp) ?>
                     </span>
@@ -3163,7 +3199,7 @@ $status_map = [
                 </button>
                 <?php endif; ?>
 
-                <?php if ($pedidoMeu || $fluxoLivre): ?>
+                <?php if ($pedidoMeu || $fluxoLivre || $pedidoEncerradoLab): ?>
                 <div class="menu-wrap" id="wrap-<?= (int) $p['id_pedido'] ?>">
                     <button
                         type="button"
@@ -3183,8 +3219,9 @@ $status_map = [
                     </button>
 
                     <div class="menu-dropdown" id="menu-<?= (int) $p['id_pedido'] ?>">
-                        <?php if ($pedidoMeu): ?>
+                        <?php if ($pedidoMeu && !$pedidoEncerradoLab): ?>
                         <form method="POST" action="./acessar.php" style="margin:0">
+                            <?= csrfCampoInput() ?>
                             <input type="hidden" name="action" value="liberar">
                             <input type="hidden" name="id_pedido" value="<?= (int) $p['id_pedido'] ?>">
                             <button type="submit" class="menu-item normal">
@@ -3194,7 +3231,7 @@ $status_map = [
                         </form>
                         <?php endif; ?>
 
-                        <?php if (!empty($acoes) && ($pedidoMeu || $fluxoLivre)): ?>
+                        <?php if (!empty($acoes) && ($pedidoMeu || $fluxoLivre || $pedidoEncerradoLab)): ?>
                         <?php if ($mostrarOpcaoAtraso && $pedidoAtrasado): ?>
                             <button
                                 type="button"
@@ -3262,6 +3299,7 @@ $status_map = [
                             <?php else: ?>
                             <!-- Outras ações → POST direto -->
                             <form method="POST" action="./acessar.php" style="margin:0">
+                                <?= csrfCampoInput() ?>
                                 <input type="hidden" name="action"    value="<?= htmlspecialchars($acao['action']) ?>">
                                 <input type="hidden" name="id_pedido" value="<?= (int) $p['id_pedido'] ?>">
                                 <button
@@ -3410,7 +3448,12 @@ function svgIcon(string $name): string {
         fd.append('acao', 'arquivar');
 
         try {
-            const res  = await fetch('../api/pedido_arquivar_lab.php', { method: 'POST', body: fd });
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res  = await fetch('../api/pedido_arquivar_lab.php', {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+                body: fd,
+            });
             const data = await res.json();
 
             if (!data.ok) { btn.disabled = false; return; }
@@ -3716,10 +3759,10 @@ function svgIcon(string $name): string {
             const nome = aluno.nome || 'Aluno';
             const email = (aluno.email || '').trim();
             const atrasoDias = Number(data.dias_atraso || 0);
-            const msgAutomatica = `${nome}, ${atrasoDias} dia(s) de atraso! Caso fique mais tempo sem devolver, vamos ter que bloquear seu acesso. Você está pré-bloqueado, no momento. Devolva o pacote ou contate alguém da CTI para mais informações.`;
+            const msgAutomatica = `${nome}, ${atrasoDias} dia(s) de atraso! Caso fique mais tempo sem devolver, vamos ter que banir seu acesso. Você está bloqueado para novos pedidos no momento. Devolva o pacote ou contate o laboratório para mais informações.`;
 
             header.innerHTML = `
-                ${foto ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(nome)}" class="nota-avatar">` : '<div class="nota-avatar-placeholder">👤</div>'}
+                ${foto ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(nome)}" class="nota-avatar" onerror="this.outerHTML='<div class=&quot;nota-avatar-placeholder&quot;>👤</div>'">` : '<div class="nota-avatar-placeholder">👤</div>'}
                 <div class="nota-header-text">
                     <p class="nota-nome">${escapeHtml(nome)}</p>
                     <p class="nota-prazo">${atrasoDias > 0 ? `${escapeHtml(nome)}, ${atrasoDias} dia(s) de atraso!` : 'Pedido dentro do prazo nos 3 riscos.'}</p>

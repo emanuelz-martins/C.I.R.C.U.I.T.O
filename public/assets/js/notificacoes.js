@@ -3,6 +3,7 @@
     if (!page) return;
     const tabs = [...page.querySelectorAll('[role="tab"]')];
     const erro = page.querySelector('[data-notif-error]');
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     const timersVisual = new WeakMap();
 
     function aplicarLeituraVisual(cards) {
@@ -41,7 +42,7 @@
             const res = await fetch(page.dataset.actionUrl, {
                 method: 'POST',
                 body: fd,
-                headers: { Accept: 'application/json' },
+                headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
                 keepalive: true,
             });
             const data = await res.json();
@@ -116,7 +117,7 @@
             const fd = new FormData();
             fd.append('acao', botao.dataset.acao);
             fd.append('id', botao.dataset.id);
-            const res = await fetch(page.dataset.actionUrl, { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+            const res = await fetch(page.dataset.actionUrl, { method: 'POST', body: fd, headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken } });
             const data = await res.json();
             if (!res.ok || !data.ok) throw new Error(data.erro || data.mensagem || 'Não foi possível atualizar a notificação. Tente novamente.');
             if (botao.dataset.acao === 'marcar_lida') {

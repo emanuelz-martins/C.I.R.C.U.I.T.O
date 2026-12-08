@@ -99,7 +99,7 @@ try {
                 'descricao'    => $row['descricao'],
                 'estoque'      => $estoqueEmprestavel,
                 'qtd_max_user' => $row['qtd_max_user'],
-                'img'          => $row['imagem_url'],
+                'img'          => resolverUrlImagem($row['imagem_url'] ?? ''),
                 'disponivel'   => $estoqueEmprestavel > 0,
             ];
             $total_itens++;
@@ -335,16 +335,25 @@ require_once 'includes/header.php';
            RESPONSIVO
         ══════════════════════════════════════════ */
         @media (max-width: 860px) {
-            .navbar { padding: 0 20px; gap: 12px; }
-            .main   { padding: 24px 20px 48px; }
+            .main   { padding: 20px 16px 48px; }
 
             .how-to-card {
                 grid-template-columns: 1fr;
-                gap: 32px;
-                padding: 32px 28px;
+                gap: 24px;
+                padding: 24px 20px;
+                margin-bottom: 32px;
             }
 
-            .how-to-title { font-size: 1.9rem; }
+            .how-to-title { font-size: 1.75rem; }
+            .category-title { font-size: 1.15rem; }
+            .component-card { flex: 0 0 220px; }
+        }
+
+        @media (max-width: 480px) {
+            .component-card { flex: 0 0 205px; }
+            .card-img, .card-img-placeholder { height: 145px; }
+            .how-to-card { padding: 20px 16px; border-radius: 16px; }
+            .how-to-title { font-size: 1.55rem; }
         }
 
         .site-footer {
@@ -470,8 +479,9 @@ require_once 'includes/header.php';
 <main class="main">
 
     <?php if ($alunoPreBloqueado): ?>
-    <div style="background-color:var(--bg-erro-card);border:1px solid var(--borda-erro);border-radius:14px;padding:14px 16px;color:var(--texto-erro);font-size:0.88rem;margin-bottom:18px;">
-        Você está pré-bloqueado, resolva sua situação com um superior, abra suas notificações e entenda mais...
+    <div style="background-color:var(--bg-erro-card);border:1px solid var(--borda-erro);border-radius:14px;padding:14px 16px;color:var(--texto-erro);font-size:0.88rem;line-height:1.5;margin-bottom:18px;">
+        <strong>Sua conta está bloqueada para novos pedidos.</strong>
+        Resolva sua situação com um responsável ou <a href="pages_aluno/notificacoes.php" style="color:inherit;text-decoration:underline;font-weight:700;">abra suas notificações</a> para ver o motivo.
     </div>
     <?php endif; ?>
 
@@ -553,7 +563,16 @@ require_once 'includes/header.php';
                     <?php if (!empty($item['img'])): ?>
                         <img class="card-img"
                              src="<?= htmlspecialchars($item['img']) ?>"
-                             alt="<?= htmlspecialchars($item['nome']) ?>">
+                             alt="<?= htmlspecialchars($item['nome']) ?>"
+                             onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                        <div class="card-img-placeholder" style="display:none;">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1" width="48" height="48">
+                                <rect x="7" y="7" width="10" height="10" rx="1"/>
+                                <path d="M9 7V4M12 7V4M15 7V4M9 20v-3M12 20v-3M15 20v-3
+                                         M4 9h3M4 12h3M4 15h3M17 9h3M17 12h3M17 15h3"/>
+                            </svg>
+                        </div>
                     <?php else: ?>
                         <div class="card-img-placeholder">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"

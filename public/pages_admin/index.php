@@ -68,10 +68,34 @@ try {
         }
     }
 
-    /* Usuários bloqueados */
+    /* Usuários bloqueados (banidos, bloqueados manualmente ou com empréstimo em atraso) */
+    $pedidoCols = $getCols($pdo, 'Pedido');
+    $statusCol = in_array('status_pedido', $pedidoCols, true)
+        ? 'status_pedido'
+        : (in_array('status', $pedidoCols, true) ? 'status' : null);
+    $devolucaoCol = in_array('data_devolucao_prevista', $pedidoCols, true) ? 'data_devolucao_prevista' : null;
+    $hoje = (new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+
+    $condicoesBloq = [];
+    $paramsBloq = [];
     if ($bloqueadoCol !== null) {
-        $stmt = $pdo->query("SELECT COUNT(*) AS total FROM Usuario WHERE bloqueado = 1");
-        $usuarios_bloqueados = (int) ($stmt->fetch()['total'] ?? 0);
+        $condicoesBloq[] = 'u.bloqueado = 1';
+    }
+    if (in_array('pre_bloqueado_manual', $usuarioCols, true)) {
+        $condicoesBloq[] = 'u.pre_bloqueado_manual = 1';
+    }
+    if ($statusCol !== null) {
+        $condAtraso = "p.{$statusCol} = 'em-atraso'";
+        if ($devolucaoCol !== null) {
+            $condAtraso .= " OR (p.{$statusCol} IN ('em-andamento','renovacao-solicitada') AND p.{$devolucaoCol} IS NOT NULL AND DATE(p.{$devolucaoCol}) < :hoje_atraso)";
+            $paramsBloq['hoje_atraso'] = $hoje;
+        }
+        $condicoesBloq[] = "EXISTS (SELECT 1 FROM Pedido p WHERE p.id_user = u.id_user AND ({$condAtraso}))";
+    }
+    if (!empty($condicoesBloq)) {
+        $stmtBloq = $pdo->prepare('SELECT COUNT(*) AS total FROM Usuario u WHERE ' . implode(' OR ', $condicoesBloq));
+        $stmtBloq->execute($paramsBloq);
+        $usuarios_bloqueados = (int) ($stmtBloq->fetch()['total'] ?? 0);
     }
 
     $db_ok = true;
@@ -82,15 +106,13 @@ try {
 
 <style>
     html, body {
-        height: 100%;
+        min-height: 100%;
     }
 
     body {
         display: flex;
         flex-direction: column;
-        height: 100dvh;
         min-height: 100dvh;
-        overflow: hidden;
     }
 
     .navbar {
@@ -305,26 +327,27 @@ try {
     }
 
     /* ── Responsivo ───────────────────────── */
-    @media (max-width: 900px), (max-height: 600px) {
-        body {
-            height: auto;
-            overflow-y: auto;
-        }
+    @media (max-width: 900px) {
         .main {
             justify-content: flex-start;
-            padding: 36px 20px 48px;
+            padding: 28px 18px 40px;
         }
+        .ocorrencia-row { flex-direction: column; gap: 12px; margin-bottom: 28px; }
+        .card-emprestimos { min-width: 0; width: 100%; padding: 20px 22px; }
+        .card-emprestimos-num { font-size: 2.4rem; }
+        .card-stats { flex-direction: column; gap: 18px; align-items: stretch; padding: 20px 22px; }
+        .stat-item { gap: 16px; }
+        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 18px; }
+        .stat-num { font-size: 2.3rem; }
+        .funcionalidades-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .func-card { min-height: 152px; padding: 20px 18px 22px; gap: 18px; border-radius: 14px; }
+        .func-icon { width: 42px; height: 42px; }
+        .func-icon svg { width: 22px; height: 22px; }
+        .func-label { font-size: 1rem; }
+        .section-title { font-size: 1.75rem; margin-bottom: 18px; }
     }
 
-    @media (max-width: 900px) {
-        .ocorrencia-row { flex-direction: column; }
-        .card-stats { flex-direction: column; gap: 24px; align-items: flex-start; }
-        .stat-item + .stat-item { border-left: none; padding-left: 0; border-top: 1px solid var(--borda-padrao); padding-top: 24px; }
-        .funcionalidades-grid { grid-template-columns: repeat(2, 1fr); }
-        .section-title { font-size: 2rem; }
-    }
-
-    @media (max-width: 480px) {
+    @media (max-width: 340px) {
         .funcionalidades-grid { grid-template-columns: 1fr; }
     }
 </style>
@@ -402,7 +425,7 @@ try {
         <div class="card-emprestimos">
             <div class="card-emprestimos-pattern" aria-hidden="true"></div>
             <span class="card-emprestimos-num"><?= (int) $usuarios_ativos ?></span>
-            <span class="card-emprestimos-label">usuários<br>ativos</span>
+            <span class="card-emprestimos-label"><?= $usuarios_ativos === 1 ? 'usuário<br>ativo' : 'usuários<br>ativos' ?></span>
         </div>
 
         <!-- Estatísticas -->
@@ -410,12 +433,12 @@ try {
 
             <div class="stat-item">
                 <span class="stat-num blue"><?= (int) $relatorios_vistos ?></span>
-                <span class="stat-label blue">relatórios para<br>serem vistos</span>
+                <span class="stat-label blue"><?= $relatorios_vistos === 1 ? 'relatório para<br>ser visto' : 'relatórios para<br>serem vistos' ?></span>
             </div>
 
             <div class="stat-item">
                 <span class="stat-num red"><?= (int) $usuarios_bloqueados ?></span>
-                <span class="stat-label red">usuários<br>bloqueados</span>
+                <span class="stat-label red"><?= $usuarios_bloqueados === 1 ? 'usuário<br>bloqueado' : 'usuários<br>bloqueados' ?></span>
             </div>
 
         </div>
@@ -487,5 +510,6 @@ try {
     </div>
 </main>
 
+<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 </body>
 </html>
