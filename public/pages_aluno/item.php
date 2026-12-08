@@ -65,7 +65,7 @@ if ($db_ok && !$item) {
     exit;
 }
 
-$page_title = $item ? htmlspecialchars($item['nome']) : 'Item';
+$page_title = $item ? (string) $item['nome'] : 'Item';
 require_once '../includes/header.php';
 ?>
 

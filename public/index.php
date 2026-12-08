@@ -113,7 +113,7 @@ try {
     /* BD indisponível – será exibido aviso na página */
 }
 
-$page_title = 'C.I.R.C.U.I.T.O';
+$page_title = 'C.I.R.C.U.I.T.O.';
 require_once 'includes/header.php';
 ?>
 

@@ -6,7 +6,7 @@ $_SESSION['csrf_visualizacao_admin'] ??= bin2hex(random_bytes(32));
 
 require_once '../../src/config/database.php';
 
-$page_title = 'Admin';
+$page_title = 'C.I.R.C.U.I.T.O.';
 require_once '../includes/header.php';
 
 /* ── Estatísticas ── */

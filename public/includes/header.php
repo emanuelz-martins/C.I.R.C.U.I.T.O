@@ -38,7 +38,7 @@ $csrfGeralMeta = function_exists('csrfTokenGeral')
     <link rel="stylesheet" href="<?= htmlspecialchars($animCssUrl, ENT_QUOTES, 'UTF-8') ?>">
     <script src="<?= htmlspecialchars($animJsUrl, ENT_QUOTES, 'UTF-8') ?>" defer></script>
     <link rel="icon" type="image/svg+xml" sizes="any" href="<?= htmlspecialchars($faviconUrl, ENT_QUOTES, 'UTF-8') ?>">
-    <title><?= isset($page_title) ? htmlspecialchars($page_title) . ' – C.I.R.C.U.I.T.O.' : 'C.I.R.C.U.I.T.O.' ?></title>
+    <title><?= isset($page_title) && trim((string) $page_title) !== '' ? htmlspecialchars((string) $page_title, ENT_QUOTES, 'UTF-8') : 'C.I.R.C.U.I.T.O.' ?></title>
     <?php if (($authUser['perfil'] ?? '') === 'admin'):
         $previewScript = rawurldecode(str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? '')));
         $previewArquivo = basename($previewScript);

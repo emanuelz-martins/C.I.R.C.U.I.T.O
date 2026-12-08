@@ -4,7 +4,7 @@ checkAccess(['laboratorista', 'admin']);
 
 require_once '../../src/config/database.php';
 
-$page_title = 'Dashboard';
+$page_title = 'C.I.R.C.U.I.T.O.';
 require_once '../includes/header.php';
 
 /* ── Estatísticas: serão carregadas do BD ── */

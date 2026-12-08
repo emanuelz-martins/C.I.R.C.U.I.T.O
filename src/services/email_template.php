@@ -80,7 +80,7 @@ function emailHtmlBase(string $preheader, string $titulo, string $corpoHtml, str
                     </tr>
                     <tr>
                         <td class="email-header" align="center" style="background-color:#ffffff;padding:24px 28px 20px 28px;border-bottom:1px solid #ececef;">
-                            <img src="cid:circuito-logo" alt="C.I.R.C.U.I.T.O. — Controle Integrado de Registro e Catálogo Unificado de Itens Tecnológicos e Operacionais" style="display:block;width:100%;max-width:450px;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none;">
+                            <img src="cid:circuito-logo" alt="C.I.R.C.U.I.T.O. (Controle Integrado de Registro e Catálogo Unificado de Itens Tecnológicos e Operacionais)" style="display:block;width:100%;max-width:450px;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none;">
                         </td>
                     </tr>
                     <tr>

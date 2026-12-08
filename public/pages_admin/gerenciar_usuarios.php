@@ -2388,13 +2388,13 @@ function openEditMailto() {
     const email = (editUserData.email || '').replace(/[\r\n\s]+/g, '');
     if (!email) return;
     const nomeAlvo = editUserData.nome || 'usuário';
-    const assunto = 'Contato da Administração — C.I.R.C.U.I.T.O.';
+    const assunto = 'Contato da Administração (C.I.R.C.U.I.T.O.)';
     const corpo =
         'Olá, ' + nomeAlvo + '!\r\n\r\n' +
-        'Estou entrando em contato pela administração do sistema C.I.R.C.U.I.T.O. (Laboratório de Hardware - IFFar) para falar sobre o seu cadastro na plataforma.\r\n\r\n' +
+        'Estou entrando em contato pela administração do sistema C.I.R.C.U.I.T.O. (Laboratório de Hardware / IFFar) para falar sobre o seu cadastro na plataforma.\r\n\r\n' +
         'Atenciosamente,\r\n' +
         adminNomeContato + '\r\n' +
-        'Administração — C.I.R.C.U.I.T.O.';
+        'Administração C.I.R.C.U.I.T.O.';
 
     window.location.href =
         'mailto:' + email +

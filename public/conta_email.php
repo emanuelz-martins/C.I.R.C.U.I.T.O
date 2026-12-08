@@ -32,7 +32,7 @@ $config = ['etapa' => $etapa, 'endpoint' => $base . '/api/email_conta.php', 'csr
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title><?= $inicial ? 'Complete sua conta' : 'E-mail da conta' ?> – C.I.R.C.U.I.T.O.</title>
+    <title><?= $inicial ? 'Complete sua conta' : 'E-mail da conta' ?></title>
     <script src="<?= $esc($base) ?>/assets/js/tema.js"></script>
     <link rel="stylesheet" href="<?= $esc($base) ?>/assets/css/tema.css">
     <link rel="stylesheet" href="<?= $esc($base) ?>/assets/css/conta-email.css?v=2">

@@ -114,7 +114,7 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
     <link rel="stylesheet" href="<?= htmlspecialchars($temaCssUrl, ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="<?= htmlspecialchars($animCssUrl, ENT_QUOTES, 'UTF-8') ?>">
     <link rel="icon" type="image/svg+xml" sizes="any" href="assets/img/sempre/circuito.svg?v=2">
-    <title>C.I.R.C.U.I.T.O. — Login</title>
+    <title>Login</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { min-height: 100vh; background: var(--bg-pagina); color: var(--texto-principal); font-family: 'Segoe UI', Arial, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
