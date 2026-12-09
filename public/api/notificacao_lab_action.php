@@ -20,10 +20,17 @@ if (!$id_usuario) {
 }
 
 if ($acao === 'marcar_todas_lidas') {
+    $grupo = $_POST['grupo'] ?? 'avisos';
+    if (!in_array($grupo, ['avisos', 'novos_pedidos'], true)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'erro' => 'Grupo inválido']);
+        exit;
+    }
     try {
         $pdo = db();
         $ids = notificacoesIdsValidos($_POST['ids'] ?? '');
-        $marcadas = marcarNotificacoesLidas($pdo, (int) $id_usuario, 'avisos', $ids);
+        $marcadas = $ids === [] && (isset($_POST['ids']) || $grupo === 'novos_pedidos')
+            ? 0 : marcarNotificacoesLidas($pdo, (int) $id_usuario, $grupo, $ids);
         echo json_encode([
             'ok' => true,
             'marcadas' => $marcadas,
@@ -47,9 +54,9 @@ try {
 
     $stmtNot = $pdo->prepare('
         SELECT id_not FROM Notificacao
-        WHERE id_not = ? AND id_user = ? AND tipo IN (\'aviso_adm\', \'aviso\')
+        WHERE id_not = ? AND id_user = ? AND tipo IN (\'aviso_adm\', \'aviso\', ?)
     ');
-    $stmtNot->execute([$id, $id_usuario]);
+    $stmtNot->execute([$id, $id_usuario, NOTIFICACAO_NOVO_PEDIDO_LAB]);
 
     if (!$stmtNot->fetch()) {
         http_response_code(404);

@@ -904,6 +904,7 @@ $pedidos = [];
 $db_ok   = false;
 $busca   = trim($_GET['q'] ?? '');
 $filtro  = trim($_GET['status'] ?? '');
+$pedidoAlvo = (int) (filter_var($_GET['pedido'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0);
 $erro    = $_GET['erro'] ?? '';
 $kpiTotal = 0;
 $kpiAguardando = 0;
@@ -1040,8 +1041,10 @@ try {
         $params['status'] = $filtro;
     }
 
-    /* Exclui pedidos arquivados pelo laboratorista */
-    if ($temArquivadoLab) {
+    if ($pedidoAlvo > 0) {
+        $where[] = 'p.id_pedido = :pedido_alvo';
+        $params['pedido_alvo'] = $pedidoAlvo;
+    } elseif ($temArquivadoLab) {
         $where[] = '(p.arquivado_lab IS NULL OR p.arquivado_lab = 0)';
     }
 
@@ -3772,7 +3775,7 @@ $status_map = [
     </div>
 
     <?php elseif (empty($pedidos)): ?>
-    <p class="empty-state">Nenhum pedido encontrado<?= $busca !== '' || $filtro !== '' ? ' para os filtros aplicados' : '' ?>.</p>
+    <p class="empty-state"><?= $pedidoAlvo ? 'O pedido da notificação não está mais disponível.' : 'Nenhum pedido encontrado' . ($busca !== '' || $filtro !== '' ? ' para os filtros aplicados' : '') . '.' ?></p>
 
     <?php else: ?>
     <div class="pedidos-list">
@@ -4776,6 +4779,10 @@ function svgIcon(string $name): string {
             }
         });
     });
+    <?php if ($pedidoAlvo > 0): ?>
+    const cardDaNotificacao = document.getElementById('card-<?= $pedidoAlvo ?>');
+    if (cardDaNotificacao) abrirPreview(cardDaNotificacao);
+    <?php endif; ?>
 
     document.getElementById('modalPreview').addEventListener('keydown', function (e) {
         if (e.key !== 'Tab') return;

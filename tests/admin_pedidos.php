@@ -65,16 +65,24 @@ try {
         conferirPedidos($status === 200 && $json['ok'] === true, 'Administrador consulta ' . $chave);
         $respostas[$chave] = $json;
     }
-    $listaLab = $respostas['lab']['pedidos'];
+    $somenteAtendidos = static fn (array $resposta): array => array_values(array_filter(
+        $resposta['pedidos'], static fn (array $pedido): bool => $pedido['atendido_pelo_laboratorista']
+    ));
+    $listaLab = $somenteAtendidos($respostas['lab']);
     conferirPedidos(array_map('intval', array_column($listaLab, 'id_pedido')) === [$pendente, $ativo, $finalizado], 'Lista somente os pedidos vinculados ao ID do responsável, em ordem');
     conferirPedidos(array_column($listaLab, 'status') === ['pendente', 'em-andamento', 'finalizado'], 'Inclui pendentes, em andamento e finalizados');
     conferirPedidos($listaLab[0]['nome_aluno'] === $prefixo . ' aluno' && $listaLab[1]['nome_aluno'] === $prefixo . ' outro_aluno', 'Identifica o aluno de cada pedido');
     conferirPedidos($listaLab[0]['data_criacao'] === '2026-11-18' && $listaLab[0]['data_devolucao_prevista'] === '2026-11-25', 'Retorna criação e devolução prevista');
     conferirPedidos($listaLab[2]['data_devolucao_prevista'] === null, 'Aceita pedido sem previsão de devolução');
     conferirPedidos(array_column($listaLab, 'tem_relatorio') === [false, false, false], 'Pedidos sem relatório enviado são exibidos como não entregues');
-    conferirPedidos(array_map('intval', array_column($respostas['outro_lab']['pedidos'], 'id_pedido')) === [$outroLab, $pedidoFeitoPeloLab], 'Não confunde responsáveis com o mesmo nome');
+    conferirPedidos(array_map('intval', array_column($somenteAtendidos($respostas['outro_lab']), 'id_pedido')) === [$outroLab, $pedidoFeitoPeloLab], 'Não confunde responsáveis com o mesmo nome');
     conferirPedidos(array_map('intval', array_column($respostas['aluno']['pedidos'], 'id_pedido')) === [$pendente, $outroLab, $semLab, $finalizado], 'Mantém consulta de todos os pedidos do estudante');
-    conferirPedidos($respostas['lab_sem_pedidos']['pedidos'] === [], 'Laboratorista sem pedidos retorna lista vazia');
+    conferirPedidos($somenteAtendidos($respostas['lab_sem_pedidos']) === [], 'Laboratorista sem atuação continua sem atendimentos');
+    foreach (['lab', 'outro_lab', 'lab_sem_pedidos'] as $chave) {
+        $abertos = array_filter($respostas[$chave]['pedidos'], static fn (array $pedido): bool => $pedido['disponivel_para_todos']);
+        conferirPedidos(in_array($semLab, array_map('intval', array_column($abertos, 'id_pedido')), true),
+            'Pedido aguardando responsável aparece como aberto a todos para ' . $chave);
+    }
     foreach (['aluno', 'lab'] as $perfil) {
         [$status] = consultarPedidos($clientes[$perfil], '/api/admin_pedidos_usuario.php?id_user=' . $usuarios['lab']);
         conferirPedidos($status === 403, 'Impede acesso à consulta administrativa por ' . $perfil);

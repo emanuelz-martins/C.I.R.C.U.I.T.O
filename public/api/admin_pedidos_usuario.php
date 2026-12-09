@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['admin']);
 
 require_once '../../src/config/database.php';
+require_once '../../src/services/pedidos_limites.php';
 
 header('Content-Type: application/json');
 
@@ -56,13 +57,18 @@ try {
     $filtroUsuario = 'p.id_user = ?';
     $joinAtendente = $joinEncerramento = '';
     $encerradoPeloLab = '0';
+    $atendidoPeloLab = '0';
+    $disponivelParaTodos = '(p.status ' . PEDIDOS_STATUS_ABERTOS_SQL
+        . " AND ({$selectFluxo} = 1 OR COALESCE({$selectLabId}, 0) = 0)"
+        . (in_array('arquivado_lab', $pedidoCols, true) ? ' AND COALESCE(p.arquivado_lab, 0) = 0' : '') . ')';
+    $temHistorico = $getCols($pdo, 'Pedido_Historico') !== [];
     $resumoRelatorios = null;
     if ($ehLaboratorista) {
         $joinAtendente = 'JOIN Usuario atendente ON atendente.id_user = ?';
-        $filtroUsuario = "{$selectLabId} = atendente.id_user";
-        $encerramentoLegado = "p.status IN ('finalizado', 'devolvido') AND {$filtroUsuario}";
+        $atendidoPeloLab = "COALESCE({$selectLabId} = atendente.id_user, 0)";
+        $encerramentoLegado = "p.status IN ('finalizado', 'devolvido') AND {$atendidoPeloLab}";
         $encerradoPeloLab = "({$encerramentoLegado})";
-        if ($getCols($pdo, 'Pedido_Historico') !== []) {
+        if ($temHistorico) {
             $joinEncerramento = "LEFT JOIN Pedido_Historico encerramento ON encerramento.id_historico = (
                 SELECT h.id_historico FROM Pedido_Historico h
                 WHERE h.id_pedido = p.id_pedido
@@ -72,12 +78,12 @@ try {
             )";
             $encerradoPeloLab = "CASE WHEN encerramento.id_historico IS NULL THEN ({$encerramentoLegado})
                 ELSE COALESCE(encerramento.id_ator = atendente.id_user AND encerramento.papel_ator = 'laboratorista', 0) END";
-            $filtroUsuario .= " OR EXISTS (
+            $atendidoPeloLab = "({$atendidoPeloLab} OR EXISTS (
                 SELECT 1 FROM Pedido_Historico h
                 WHERE h.id_pedido = p.id_pedido AND h.id_ator = atendente.id_user AND h.papel_ator = 'laboratorista'
-            )";
+            ))";
         }
-        $filtroUsuario = "p.id_user <> atendente.id_user AND ({$filtroUsuario})";
+        $filtroUsuario = "p.id_user <> atendente.id_user AND ({$atendidoPeloLab} OR {$disponivelParaTodos})";
 
         if ($getCols($pdo, 'Relatorio') !== []) {
             $stmtResumo = $pdo->prepare('SELECT COUNT(*) AS gerados, COUNT(enviado_em) AS enviados FROM Relatorio WHERE id_autor = ?');
@@ -103,6 +109,8 @@ try {
                {$selectMat} AS matricula_aluno,
                {$selectTurma} AS turma_aluno,
                {$encerradoPeloLab} AS encerrado_pelo_laboratorista,
+               {$atendidoPeloLab} AS atendido_pelo_laboratorista,
+               {$disponivelParaTodos} AS disponivel_para_todos,
                (SELECT COUNT(*) FROM Item_Pedido ip WHERE ip.id_pedido = p.id_pedido) AS total_itens
         FROM Pedido p
         {$joinAtendente}
@@ -119,10 +127,31 @@ try {
     $relatoriosEnviadosPorPedido = [];
     $relatoriosRascunhoPorPedido = [];
     $avaliacaoPorPedido = [];
+    $acoesLaboratorioPorPedido = [];
 
     if (!empty($pedidos)) {
         $ids = array_map(static fn (array $row): int => (int) $row['id_pedido'], $pedidos);
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        if ($temHistorico) {
+            $stmtAcoes = $pdo->prepare("
+                SELECT h.id_pedido, h.id_ator, COALESCE(NULLIF(h.nome_ator, ''), u.nome) AS autor,
+                       h.descricao, h.criado_em
+                FROM Pedido_Historico h
+                LEFT JOIN Usuario u ON u.id_user = h.id_ator
+                WHERE h.id_pedido IN ({$placeholders}) AND h.papel_ator = 'laboratorista'
+                ORDER BY h.criado_em DESC, h.id_historico DESC
+            ");
+            $stmtAcoes->execute($ids);
+            foreach ($stmtAcoes->fetchAll(PDO::FETCH_ASSOC) as $acao) {
+                $acoesLaboratorioPorPedido[(int) $acao['id_pedido']][] = [
+                    'id_ator' => $acao['id_ator'] !== null ? (int) $acao['id_ator'] : null,
+                    'autor' => $acao['autor'],
+                    'descricao' => $acao['descricao'],
+                    'criado_em' => $acao['criado_em'],
+                ];
+            }
+        }
 
         try {
             $qtdAprovSql = in_array('qtd_aprovada', $itemCols, true) ? 'ip.qtd_aprovada' : 'NULL';
@@ -221,6 +250,9 @@ try {
         $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
         $ped['id_laboratorista_responsavel'] = !empty($ped['id_laboratorista_responsavel']) ? (int) $ped['id_laboratorista_responsavel'] : null;
         $ped['encerrado_pelo_laboratorista'] = (bool) $ped['encerrado_pelo_laboratorista'];
+        $ped['atendido_pelo_laboratorista'] = (bool) $ped['atendido_pelo_laboratorista'];
+        $ped['disponivel_para_todos'] = (bool) $ped['disponivel_para_todos'];
+        $ped['acoes_laboratorio'] = $acoesLaboratorioPorPedido[$pid] ?? [];
     }
     unset($ped);
 

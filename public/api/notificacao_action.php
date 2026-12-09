@@ -85,10 +85,10 @@ try {
     $stmtNot = $pdo->prepare('
         SELECT id_not, id_nota_atraso, resposta_pendente
         FROM Notificacao
-        WHERE id_not = :id AND id_user = :uid
+        WHERE id_not = :id AND id_user = :uid AND (tipo IS NULL OR tipo <> :tipo_lab)
         LIMIT 1
     ');
-    $stmtNot->execute(['id' => $id, 'uid' => $id_usuario]);
+    $stmtNot->execute(['id' => $id, 'uid' => $id_usuario, 'tipo_lab' => NOTIFICACAO_NOVO_PEDIDO_LAB]);
     $notif = $stmtNot->fetch();
 
     if (!$notif) {

@@ -372,6 +372,10 @@ try {
     .pedidos-relatorios-dialog dl { margin:0 0 20px; }
     .pedidos-relatorios-dialog dl div { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--borda-sutil); }
     .pedidos-relatorios-dialog dd { margin:0; font-weight:700; }
+    .pedido-acoes-historico { list-style:none; display:grid; gap:8px; margin:0; padding:0; }
+    .pedido-acoes-historico li { padding:10px 12px; border:1px solid var(--borda-sutil); border-radius:8px; overflow-wrap:anywhere; }
+    .pedido-acoes-historico small, .pedido-acoes-vazio { color:var(--texto-secundario); }
+    .pedido-acoes-historico p { margin:3px 0 0; }
     .btn-primary {
         padding:10px 22px;
         background:var(--cor-primaria);
@@ -869,8 +873,9 @@ try {
             <h2 class="panel-title" id="panelTitle">Pedidos</h2>
         </div>
         <div class="pedidos-lab-acoes" id="pedidosLabAcoes" hidden>
-            <button type="button" class="btn-cancel" id="filtroEncerrados" aria-pressed="true" onclick="filtrarAtendimentos(true)">Encerrados pelo laboratorista</button>
-            <button type="button" class="btn-cancel" id="filtroAtendidos" aria-pressed="false" onclick="filtrarAtendimentos(false)">Todos os atendidos</button>
+            <button type="button" class="btn-cancel" data-filtro-atendimento="encerrados" aria-pressed="true" onclick="filtrarAtendimentos('encerrados')">Encerrados pelo laboratorista</button>
+            <button type="button" class="btn-cancel" data-filtro-atendimento="atendidos" aria-pressed="false" onclick="filtrarAtendimentos('atendidos')">Todos os atendidos</button>
+            <button type="button" class="btn-cancel" data-filtro-atendimento="compartilhados" aria-pressed="false" onclick="filtrarAtendimentos('compartilhados')">Abertos a todos <span id="totalPedidosCompartilhados"></span></button>
             <button type="button" class="btn-cancel consultar-relatorios" onclick="consultarRelatoriosLaboratorista()">Consultar relatórios</button>
         </div>
 
@@ -991,6 +996,12 @@ try {
                 </dl>
             </section>
 
+            <section class="preview-section" aria-labelledby="detalheAcoesTitulo">
+                <h3 class="preview-subtitle" id="detalheAcoesTitulo">Ações do laboratório</h3>
+                <ol class="pedido-acoes-historico" id="detalheAcoes"></ol>
+                <p class="pedido-acoes-vazio" id="detalheAcoesVazio">Nenhuma ação do laboratório registrada para este pedido.</p>
+            </section>
+
             <section class="preview-section" id="detalheCalendarioSection" aria-labelledby="detalheCalendarioTitulo" hidden>
                 <div class="pedido-cal-head">
                     <h3 class="preview-subtitle" id="detalheCalendarioTitulo" style="margin:0;">Período solicitado</h3>
@@ -1038,7 +1049,7 @@ try {
     let usuarioAtualEhLab = false;
     let pedidosDoUsuario = [];
     let resumoRelatoriosLab = null;
-    let apenasEncerrados = true;
+    let escopoAtendimento = 'encerrados';
     let consultaPedidos = 0;
     let pedidosCache = new Map();
     let hojeServidor = '';
@@ -1077,7 +1088,7 @@ try {
     function abrirPedidos(userId, nome, ehLaboratorista) {
         const consulta = ++consultaPedidos;
         document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
-        if (usuarioAtualId !== userId) apenasEncerrados = true;
+        if (usuarioAtualId !== userId) escopoAtendimento = 'encerrados';
         usuarioAtualId   = userId;
         usuarioAtualNome = nome;
         usuarioAtualEhLab = ehLaboratorista;
@@ -1107,17 +1118,27 @@ try {
                 document.getElementById('panelTitle').textContent = (usuarioAtualEhLab ? 'Atendimentos de ' : 'Pedidos de ') + usuarioAtualNome;
                 document.getElementById('pedidoPessoaHeader').textContent = usuarioAtualEhLab ? 'Aluno' : 'Lab. responsável';
                 document.getElementById('pedidosLabAcoes').hidden = !usuarioAtualEhLab;
-                if (usuarioAtualEhLab) filtrarAtendimentos(apenasEncerrados);
+                if (usuarioAtualEhLab) {
+                    const totalCompartilhados = pedidosDoUsuario.filter(p => p.disponivel_para_todos).length;
+                    document.getElementById('totalPedidosCompartilhados').textContent = totalCompartilhados > 0 ? '(' + totalCompartilhados + ')' : '';
+                    filtrarAtendimentos(escopoAtendimento);
+                }
                 else renderPedidos(pedidosDoUsuario);
             })
             .catch(() => { if (consulta === consultaPedidos) renderErro('Erro de comunicação.'); });
     }
 
-    function filtrarAtendimentos(encerrados) {
-        apenasEncerrados = encerrados;
-        document.getElementById('filtroEncerrados').setAttribute('aria-pressed', String(encerrados));
-        document.getElementById('filtroAtendidos').setAttribute('aria-pressed', String(!encerrados));
-        renderPedidos(encerrados ? pedidosDoUsuario.filter(p => p.encerrado_pelo_laboratorista) : pedidosDoUsuario, true);
+    function filtrarAtendimentos(escopo) {
+        escopoAtendimento = escopo;
+        document.querySelectorAll('[data-filtro-atendimento]').forEach(botao => {
+            botao.setAttribute('aria-pressed', String(botao.dataset.filtroAtendimento === escopo));
+        });
+        const campo = {
+            encerrados: 'encerrado_pelo_laboratorista',
+            atendidos: 'atendido_pelo_laboratorista',
+            compartilhados: 'disponivel_para_todos',
+        }[escopo];
+        renderPedidos(pedidosDoUsuario.filter(p => p[campo]), true);
     }
 
     function consultarRelatoriosLaboratorista() {
@@ -1199,9 +1220,11 @@ try {
     function renderPedidos(pedidos, ehLaboratorista = false) {
         pedidosCache = new Map();
         if (!pedidos || pedidos.length === 0) {
-            const mensagem = ehLaboratorista
-                ? (apenasEncerrados ? 'Este laboratorista ainda não encerrou pedidos.' : 'Nenhum pedido associado a este laboratorista.')
-                : 'Nenhum pedido encontrado para este usuário.';
+            const mensagem = ehLaboratorista ? {
+                encerrados: 'Este laboratorista ainda não encerrou pedidos.',
+                atendidos: 'Nenhum atendimento registrado para este laboratorista.',
+                compartilhados: 'Nenhum pedido está aberto a todos no momento.',
+            }[escopoAtendimento] : 'Nenhum pedido encontrado para este usuário.';
             renderErro(mensagem);
             return;
         }
@@ -1218,7 +1241,7 @@ try {
             const podeContatarLab = fluxoLivre || idLabResp > 0;
             const pessoaRaw = ehLaboratorista
                 ? p.nome_aluno
-                : ((p.nome_laboratorista_responsavel || '').trim() || (fluxoLivre ? 'Todos (livre)' : ''));
+                : (p.disponivel_para_todos ? 'Aberto a todos' : (p.nome_laboratorista_responsavel || '').trim());
             const pessoa = escaparPedidoHtml(pessoaRaw || '—');
             const data = formatarDataPedido(p.data_criacao);
             const devolucao = formatarDataPedido(p.data_devolucao_prevista);
@@ -1304,6 +1327,14 @@ try {
             fotoContainer.innerHTML = fotoFallbackHtml;
         }
         document.getElementById('detalheNome').textContent = p.nome_aluno || 'Sem nome';
+
+        const acoes = p.acoes_laboratorio || [];
+        document.getElementById('detalheAcoesVazio').hidden = acoes.length > 0;
+        document.getElementById('detalheAcoes').innerHTML = acoes.map(acao => `
+            <li><strong>${escaparPedidoHtml(acao.autor || 'Laboratorista')}</strong>
+                <small> · ${escaparPedidoHtml(formatarDataHoraPedido(acao.criado_em))}</small>
+                <p>${escaparPedidoHtml(acao.descricao)}</p>
+            </li>`).join('');
 
         const cadastro = [
             p.matricula_aluno ? `Matrícula: ${p.matricula_aluno}` : '',
@@ -1391,8 +1422,8 @@ try {
         /* Resumo do pedido */
         const prazoInfo = (calApi && inicioIso && devPrevIso) ? calApi.calcularPrazoDias(inicioIso, devPrevIso) : null;
         const prazoTxt = calApi ? calApi.formatarPrazoDias(prazoInfo, prazoObs) : (prazoObs || 'Não informado');
-        const responsavelTxt = (p.nome_laboratorista_responsavel || '').trim()
-            || (Number(p.fluxo_livre_laboratoristas) === 1 ? 'Livre para laboratoristas' : 'Aguardando atendimento');
+        const responsavelTxt = p.disponivel_para_todos ? 'Aberto a todos os laboratoristas'
+            : ((p.nome_laboratorista_responsavel || '').trim() || 'Sem responsável registrado');
 
         document.getElementById('detalheCriacao').textContent = formatarDataPedido(p.data_criacao);
         document.getElementById('detalhePrazo').textContent = prazoTxt;

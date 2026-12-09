@@ -210,23 +210,19 @@ function registrarHistoricoPedido(
     }
     $agora = $criadoEm ?? (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
 
-    try {
-        $stmt = $pdo->prepare('
-            INSERT INTO Pedido_Historico (id_pedido, status, descricao, id_ator, nome_ator, papel_ator, criado_em)
-            VALUES (:id_pedido, :status, :descricao, :id_ator, :nome_ator, :papel_ator, :criado_em)
-        ');
-        $stmt->execute([
-            'id_pedido' => $idPedido,
-            'status' => $statusNorm,
-            'descricao' => $descricao,
-            'id_ator' => ($idAtor !== null && $idAtor > 0) ? $idAtor : null,
-            'nome_ator' => $nomeLimpo !== null ? mb_substr($nomeLimpo, 0, 150, 'UTF-8') : null,
-            'papel_ator' => $papelLimpo !== null ? mb_substr($papelLimpo, 0, 30, 'UTF-8') : null,
-            'criado_em' => $agora,
-        ]);
-    } catch (Throwable) {
-        /* Não interrompe o fluxo principal caso o histórico ainda não exista em ambiente legado. */
-    }
+    $stmt = $pdo->prepare('
+        INSERT INTO Pedido_Historico (id_pedido, status, descricao, id_ator, nome_ator, papel_ator, criado_em)
+        VALUES (:id_pedido, :status, :descricao, :id_ator, :nome_ator, :papel_ator, :criado_em)
+    ');
+    $stmt->execute([
+        'id_pedido' => $idPedido,
+        'status' => $statusNorm,
+        'descricao' => $descricao,
+        'id_ator' => ($idAtor !== null && $idAtor > 0) ? $idAtor : null,
+        'nome_ator' => $nomeLimpo !== null ? mb_substr($nomeLimpo, 0, 150, 'UTF-8') : null,
+        'papel_ator' => $papelLimpo !== null ? mb_substr($papelLimpo, 0, 30, 'UTF-8') : null,
+        'criado_em' => $agora,
+    ]);
 }
 
 function pedidoFormatarDataHistorico(?string $valor): string

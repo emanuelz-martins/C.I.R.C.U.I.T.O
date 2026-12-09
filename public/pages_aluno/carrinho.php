@@ -8,6 +8,7 @@ require_once '../../src/services/pedidos_limites.php';
 require_once '../../src/services/carrinho.php';
 require_once '../../src/services/estoque.php';
 require_once '../../src/services/componente_descricao.php';
+require_once '../../src/services/notificacoes.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 
 header('Cache-Control: no-store');
@@ -350,6 +351,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'final
             $id_usuario,
             (string) ($_SESSION['auth_user']['nome'] ?? ''),
             (string) ($_SESSION['auth_user']['perfil'] ?? 'estudante')
+        );
+
+        $nomeAluno = (string) ($_SESSION['auth_user']['nome'] ?? 'Um aluno');
+        $numeroPedido = (int) ($nextNumero ?: $id_pedido);
+        notificarLaboratoristasNovoPedido(
+            $pdo, $id_pedido, 'Novo pedido #' . $numeroPedido,
+            $nomeAluno . ' enviou um pedido para avaliação do laboratório.'
         );
 
         $pdo->prepare('DELETE FROM Carrinho_Item WHERE id_user = ? AND navegador = ?')->execute([$id_usuario, $navegadorCarrinho]);
