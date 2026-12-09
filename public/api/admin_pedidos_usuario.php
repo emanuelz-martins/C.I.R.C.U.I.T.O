@@ -46,6 +46,7 @@ try {
     $selectRetReal = in_array('data_retirada_real', $pedidoCols, true) ? 'p.data_retirada_real' : 'NULL';
     $selectObs = in_array('obs_laboratorista', $pedidoCols, true) ? 'p.obs_laboratorista' : 'NULL';
     $selectFluxo = in_array('fluxo_livre_laboratoristas', $pedidoCols, true) ? 'p.fluxo_livre_laboratoristas' : '0';
+    $selectLabId = in_array('id_laboratorista_responsavel', $pedidoCols, true) ? 'p.id_laboratorista_responsavel' : 'NULL';
     $selectFoto = in_array('foto_perfil', $usuarioCols, true) ? 'aluno.foto_perfil' : 'NULL';
     $selectMat = in_array('matricula', $usuarioCols, true) ? 'aluno.matricula' : 'NULL';
     $selectTurma = in_array('turma', $usuarioCols, true) ? 'aluno.turma' : 'NULL';
@@ -64,6 +65,7 @@ try {
                p.data_devolucao_real,
                {$selectObs} AS obs_laboratorista,
                {$selectFluxo} AS fluxo_livre_laboratoristas,
+               {$selectLabId} AS id_laboratorista_responsavel,
                COALESCE(NULLIF(lab.nome, ''), NULLIF(p.nome_laboratorista_responsavel, '')) AS nome_laboratorista_responsavel,
                aluno.nome AS nome_aluno,
                {$selectFoto} AS foto_aluno,
@@ -183,6 +185,7 @@ try {
         $ped['avaliacao_devolucao'] = $avaliacaoPorPedido[$pid] ?? null;
         $ped['foto_aluno'] = !empty($ped['foto_aluno']) ? resolverUrlImagem((string) $ped['foto_aluno']) : null;
         $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
+        $ped['id_laboratorista_responsavel'] = !empty($ped['id_laboratorista_responsavel']) ? (int) $ped['id_laboratorista_responsavel'] : null;
     }
     unset($ped);
 

@@ -181,6 +181,15 @@ try {
     .dot-dropdown button svg { width: 16px; height: 16px; color: var(--texto-suave); flex-shrink: 0; }
     .dot-dropdown button.danger { color: var(--cor-erro-claro); }
     .dot-dropdown button.danger svg { color: var(--cor-erro-claro); }
+    .dot-dropdown button.contact { color: var(--texto-info); }
+    .dot-dropdown button.contact svg { color: var(--texto-info); }
+    .dot-dropdown button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        color: var(--texto-auxiliar);
+    }
+    .dot-dropdown button:disabled svg { color: var(--texto-auxiliar); }
+    .dot-dropdown button:disabled:hover { background: none; }
 
     /* Painel de pedidos */
     #pedidosPanel { display: none; margin-top: 4px; }
@@ -315,7 +324,10 @@ try {
         color: var(--texto-principal);
         font-size: 0.9rem;
         resize: none;
-        min-height: 120px;
+        height: 136px;
+        min-height: 136px;
+        max-height: 136px;
+        overflow-y: auto;
         outline: none;
         transition: border-color .2s;
         font-family: inherit;
@@ -376,6 +388,38 @@ try {
     }
     .btn-danger:hover { background:var(--cor-erro-hover); }
     .btn-danger:disabled { opacity:.6; cursor:not-allowed; }
+    .btn-contatar-lab {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        background: var(--cor-primaria);
+        border: none;
+        border-radius: 10px;
+        color: #ffffff;
+        font-size: .88rem;
+        font-weight: 600;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background .15s, opacity .15s;
+    }
+    .btn-contatar-lab svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .btn-contatar-lab:hover:not(:disabled) { background: var(--cor-primaria-hover); }
+    .btn-contatar-lab:disabled {
+        background: var(--bg-controle);
+        color: var(--texto-auxiliar);
+        border: 1px solid var(--borda-padrao);
+        cursor: not-allowed;
+        opacity: .6;
+    }
+    .overlay.overlay-top { z-index: 340; }
+    .contato-erro {
+        margin: -8px 0 0;
+        font-size: .82rem;
+        color: var(--cor-erro-claro);
+        min-height: 18px;
+    }
+    .contato-erro:empty { display: none; }
 
     @keyframes fadeUp { from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none} }
 
@@ -853,6 +897,28 @@ try {
     </div>
 </div>
 
+<!-- ══ MODAL: Contatar Laboratorista ══ -->
+<div class="overlay overlay-top" id="modalContatarLab" onclick="if(event.target===this)fecharModalContatarLab()">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="contatarLabTitulo">
+        <h2 class="modal-title" id="contatarLabTitulo">Contatar laboratorista</h2>
+        <p class="modal-sub" id="contatarLabSub">—</p>
+        <div>
+            <textarea
+                id="contatarLabMensagem"
+                maxlength="500"
+                placeholder="Escreva a orientação ou aviso sobre este pedido…"
+                oninput="atualizarContadorContatoLab()"
+            ></textarea>
+        </div>
+        <div class="char-counter" id="contatarLabContador">0/500</div>
+        <p class="contato-erro" id="contatarLabErro" role="alert"></p>
+        <div class="modal-btns">
+            <button type="button" class="btn-cancel" onclick="fecharModalContatarLab()">Cancelar</button>
+            <button type="button" class="btn-primary" id="btnEnviarContatoLab" onclick="enviarContatoLab()">Enviar notificação</button>
+        </div>
+    </div>
+</div>
+
 <!-- ══ MODAL: Detalhes do Pedido ══ -->
 <div class="preview-overlay" id="modalDetalhesPedido" role="dialog" aria-modal="true" aria-labelledby="detalheTitulo" aria-hidden="true" onclick="if(event.target===this)fecharDetalhesPedido()">
     <div class="preview-box">
@@ -924,7 +990,13 @@ try {
                 <div id="detalheObs" class="preview-msg-box"></div>
             </section>
         </div>
-        <div class="preview-close">
+        <div class="preview-close" style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn-contatar-lab" id="detalheContatarLabBtn">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+                <span>Contatar laboratorista</span>
+            </button>
             <button type="button" class="btn-cancel" id="detalheFecharBtn" onclick="fecharDetalhesPedido()">Fechar</button>
         </div>
     </div>
@@ -933,6 +1005,7 @@ try {
 <script src="../assets/js/pedido-calendario-preview.js?v=2"></script>
 <script>
     let pedidoAtual      = null;
+    let pedidoContatoId  = null;
     let usuarioAtualId   = null;
     let usuarioAtualNome = null;
     let consultaPedidos = 0;
@@ -1077,7 +1150,13 @@ try {
             const rel = temRelatorio
                 ? '<span class="relatorio-badge relatorio-sim">✓ Sim</span>'
                 : '<span class="relatorio-badge relatorio-nao">✗ Não</span>';
-            const pessoa = escaparPedidoHtml((ehLaboratorista ? p.nome_aluno : p.nome_laboratorista_responsavel) || '—');
+            const fluxoLivre = Number(p.fluxo_livre_laboratoristas) === 1;
+            const idLabResp = Number(p.id_laboratorista_responsavel || 0);
+            const podeContatarLab = fluxoLivre || idLabResp > 0;
+            const pessoaRaw = ehLaboratorista
+                ? p.nome_aluno
+                : ((p.nome_laboratorista_responsavel || '').trim() || (fluxoLivre ? 'Todos (livre)' : ''));
+            const pessoa = escaparPedidoHtml(pessoaRaw || '—');
             const data = formatarDataPedido(p.data_criacao);
             const devolucao = formatarDataPedido(p.data_devolucao_prevista);
             const temRel = temRelatorio ? 'true' : 'false';
@@ -1085,6 +1164,21 @@ try {
             pedidosCache.set(pedidoId, p);
 
             const pessoaLabel = ehLaboratorista ? 'Estudante' : 'Lab. responsável';
+            const btnContatarHtml = podeContatarLab
+                ? `<button type="button" class="contact" onclick="abrirModalContatarLab(${pedidoId})">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                        </svg>
+                        Contatar laboratorista
+                   </button>`
+                : `<button type="button" disabled title="Este pedido ainda não possui laboratorista responsável">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                        </svg>
+                        Contatar laboratorista
+                   </button>`;
 
             return `<div class="pedido-row" role="button" tabindex="0" aria-label="Ver detalhes do pedido #${pedidoId}" onclick="abrirDetalhesPedido(${pedidoId}, event, this)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();abrirDetalhesPedido(${pedidoId},event,this);}">
                 <span class="pedido-id pedido-col-id">#${pedidoId}</span>
@@ -1102,6 +1196,7 @@ try {
                         </svg>
                     </button>
                     <div class="dot-dropdown" id="pedMenu-${pedidoId}">
+                        ${btnContatarHtml}
                         <button class="danger" onclick="abrirModalApagar(${pedidoId},${temRel})">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1298,6 +1393,17 @@ try {
         document.getElementById('detalheObsWrap').hidden = temEstruturado || obs === '';
         document.getElementById('detalheObs').textContent = obs;
 
+        /* Botão Contatar laboratorista no rodapé do pop-up */
+        const btnContatar = document.getElementById('detalheContatarLabBtn');
+        const fluxoLivre = Number(p.fluxo_livre_laboratoristas) === 1;
+        const idLabResp = Number(p.id_laboratorista_responsavel || 0);
+        const podeContatar = fluxoLivre || idLabResp > 0;
+        btnContatar.disabled = !podeContatar;
+        btnContatar.title = podeContatar
+            ? (fluxoLivre ? 'Enviar notificação para todos os laboratoristas' : `Enviar notificação para ${responsavelTxt}`)
+            : 'Este pedido ainda não possui laboratorista responsável';
+        btnContatar.onclick = podeContatar ? () => abrirModalContatarLab(Number(p.id_pedido)) : null;
+
         detalheTrigger = triggerEl || null;
         const modal = document.getElementById('modalDetalhesPedido');
         modal.classList.add('open');
@@ -1332,6 +1438,101 @@ try {
         const searchBar = document.querySelector('.search-bar');
         if (searchBar) searchBar.style.display = '';
         usuarioAtualId = usuarioAtualNome = null;
+    }
+
+    /* Modal Contatar Laboratorista */
+    function abrirModalContatarLab(pedidoId) {
+        document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
+        const p = pedidosCache.get(Number(pedidoId));
+        if (!p) return;
+
+        const fluxoLivre = Number(p.fluxo_livre_laboratoristas) === 1;
+        const idLabResp = Number(p.id_laboratorista_responsavel || 0);
+        if (!fluxoLivre && idLabResp <= 0) return;
+
+        pedidoContatoId = Number(p.id_pedido);
+        const numFmt = String(Number(p.numero_pedido || p.id_pedido)).padStart(3, '0');
+        const destino = fluxoLivre
+            ? 'Todos os laboratoristas (pedido liberado para todos)'
+            : ((p.nome_laboratorista_responsavel || '').trim() || 'Laboratorista responsável');
+
+        document.getElementById('contatarLabSub').textContent = `Pedido #${numFmt} · Para: ${destino}`;
+        const campo = document.getElementById('contatarLabMensagem');
+        campo.value = '';
+        atualizarContadorContatoLab();
+        document.getElementById('contatarLabErro').textContent = '';
+
+        const btn = document.getElementById('btnEnviarContatoLab');
+        btn.disabled = false;
+        btn.textContent = 'Enviar notificação';
+
+        document.getElementById('modalContatarLab').classList.add('open');
+        setTimeout(() => campo.focus(), 40);
+    }
+
+    function fecharModalContatarLab() {
+        const modal = document.getElementById('modalContatarLab');
+        if (!modal || !modal.classList.contains('open')) return;
+        modal.classList.remove('open');
+        pedidoContatoId = null;
+    }
+
+    function atualizarContadorContatoLab() {
+        const campo = document.getElementById('contatarLabMensagem');
+        const cont = document.getElementById('contatarLabContador');
+        if (campo && cont) cont.textContent = `${campo.value.length}/500`;
+    }
+
+    function enviarContatoLab() {
+        if (!pedidoContatoId) return;
+        const campo = document.getElementById('contatarLabMensagem');
+        const erroEl = document.getElementById('contatarLabErro');
+        const btn = document.getElementById('btnEnviarContatoLab');
+        const msg = (campo.value || '').trim();
+
+        erroEl.textContent = '';
+        if (!msg) {
+            erroEl.textContent = 'Escreva uma mensagem antes de enviar.';
+            campo.focus();
+            return;
+        }
+        if (msg.length > 500) {
+            erroEl.textContent = 'A mensagem pode ter no máximo 500 caracteres.';
+            campo.focus();
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Enviando…';
+
+        const fd = new FormData();
+        fd.append('id_pedido', String(pedidoContatoId));
+        fd.append('mensagem', msg);
+
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const csrfToken = csrfMeta ? csrfMeta.content : '';
+
+        fetch('../api/admin_notificar_lab.php', {
+            method: 'POST',
+            headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+            body: fd
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.ok) {
+                    fecharModalContatarLab();
+                    toast(`Notificação enviada para ${data.destino || 'o laboratorista'}!`, 'ok');
+                } else {
+                    erroEl.textContent = data.erro || 'Não foi possível enviar a notificação.';
+                    btn.disabled = false;
+                    btn.textContent = 'Enviar notificação';
+                }
+            })
+            .catch(() => {
+                erroEl.textContent = 'Erro de comunicação ao enviar a notificação.';
+                btn.disabled = false;
+                btn.textContent = 'Enviar notificação';
+            });
     }
 
     /* Modal Apagar */
@@ -1405,7 +1606,14 @@ try {
 
     /* Esc fecha modais */
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { fecharModalApagar(); fecharDetalhesPedido(); }
+        if (e.key === 'Escape') {
+            if (document.getElementById('modalContatarLab')?.classList.contains('open')) {
+                fecharModalContatarLab();
+                return;
+            }
+            fecharModalApagar();
+            fecharDetalhesPedido();
+        }
     });
 </script>
 
