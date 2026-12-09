@@ -147,3 +147,11 @@ python scripts/requirements.py
 | [`docs/ATUALIZACAO_PHPMYADMIN.md`](docs/ATUALIZACAO_PHPMYADMIN.md) | Procedimento seguro de backup e importação do `schema.sql` no phpMyAdmin antes de publicar alterações |
 | [`docs/BRANCH_LOCAL.md`](docs/BRANCH_LOCAL.md) | Funcionamento da branch `local` para testes, diferenças em relação à `main` (login Local e rodapés nos painéis admin/laboratorista) e regra de atualização contínua |
 | [`src/database/README.md`](src/database/README.md) | Referência rápida do modelo físico MySQL e importação do schema |
+
+---
+
+## Ambiente de Demonstração para Visitantes
+
+Quer testar o **C.I.R.C.U.I.T.O.** sem precisar de vínculo institucional? Acesse o ambiente de visitantes (baseado na branch `local`), onde é possível entrar diretamente como **Visitante**, com **qualquer conta Google** ou pelo **SIGAA**, escolhendo livremente entre os perfis de **Aluno** e **Laboratorista**:
+
+**[Acessar ambiente de visitantes (iffarcircuito.alwaysdata.net)](https://iffarcircuito.alwaysdata.net/)**
