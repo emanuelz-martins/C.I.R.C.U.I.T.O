@@ -130,35 +130,295 @@ try {
         justify-content: flex-start;
     }
 
-    .dropdown-form {
-        margin: 0;
-        border-bottom: 1px solid var(--borda-padrao);
+    /* ── Redirecionador discreto abaixo das 4 caixas ── */
+    .visualizar-bar {
+        margin-top: 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding: 14px 20px;
+        border-radius: 14px;
+        background-color: var(--bg-superficie);
+        border: 1px solid var(--borda-card);
     }
 
-    .dropdown-item-btn {
-        width: 100%;
+    .visualizar-bar-info {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 14px 20px;
-        background: none;
-        border: none;
+        min-width: 0;
+    }
+
+    .visualizar-bar-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background-color: var(--bg-controle);
+        color: var(--texto-secundario);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .visualizar-bar-icon svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .visualizar-bar-text {
+        min-width: 0;
+    }
+
+    .visualizar-bar-title {
+        font-size: 0.9rem;
+        font-weight: 700;
         color: var(--texto-principal);
-        font: 400 0.9rem/1.3 'Segoe UI', Arial, sans-serif;
-        text-align: left;
+        line-height: 1.3;
+    }
+
+    .visualizar-bar-desc {
+        font-size: 0.8rem;
+        color: var(--texto-secundario);
+        line-height: 1.4;
+        margin-top: 2px;
+    }
+
+    .btn-abrir-visualizacao {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 10px;
+        background-color: var(--bg-controle);
+        border: 1px solid var(--borda-controle);
+        color: var(--texto-principal);
+        font-size: 0.86rem;
+        font-weight: 600;
+        font-family: inherit;
         cursor: pointer;
         white-space: nowrap;
+        transition: background-color 0.16s, border-color 0.16s, transform 0.16s;
+    }
+
+    .btn-abrir-visualizacao:hover {
+        background-color: var(--bg-controle-hover);
+        border-color: var(--borda-foco);
+    }
+
+    .btn-abrir-visualizacao svg {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+    }
+
+    /* ── Modal de visualização de outros painéis ── */
+    .vis-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background-color: var(--overlay-modal);
+        z-index: 300;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+    }
+
+    .vis-overlay.open {
+        display: flex;
+    }
+
+    .vis-modal {
+        width: 100%;
+        max-width: 500px;
+        background-color: var(--bg-modal);
+        border: 1px solid var(--borda-padrao);
+        border-radius: 20px;
+        padding: 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        box-shadow: var(--sombra-modal);
+    }
+
+    .vis-modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 14px;
+    }
+
+    .vis-modal-title {
+        font-size: 1.32rem;
+        font-weight: 800;
+        color: var(--texto-principal);
+        line-height: 1.25;
+        margin: 0;
+    }
+
+    .vis-modal-sub {
+        font-size: 0.85rem;
+        color: var(--texto-secundario);
+        margin-top: 4px;
+        line-height: 1.45;
+    }
+
+    .vis-close {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background-color: var(--bg-controle);
+        border: 1px solid var(--borda-controle);
+        color: var(--texto-principal);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
         transition: background-color 0.15s;
     }
 
-    .dropdown-item-btn:hover { background-color: var(--bg-hover-menu); }
+    .vis-close:hover { background-color: var(--bg-controle-hover); }
+    .vis-close svg { width: 16px; height: 16px; }
 
-    .dropdown-item-btn svg {
-        width: 18px;
-        height: 18px;
-        color: var(--texto-secundario);
+    .vis-info-box {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        padding: 16px 18px;
+        border-radius: 14px;
+        background-color: var(--bg-subpainel);
+        border: 1px solid var(--borda-card);
+        color: var(--texto-medio);
+        font-size: 0.9rem;
+        line-height: 1.6;
+    }
+
+    .vis-info-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background-color: var(--bg-info-icone);
+        color: var(--texto-info-icone);
+        display: flex;
+        align-items: center;
+        justify-content: center;
         flex-shrink: 0;
     }
+
+    .vis-info-icon svg { width: 20px; height: 20px; }
+    .vis-info-box p + p { margin-top: 10px; }
+
+    .vis-opcoes {
+        display: grid;
+        gap: 12px;
+    }
+
+    .vis-opcao-form { margin: 0; }
+
+    .vis-opcao-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 16px 18px;
+        border-radius: 14px;
+        background-color: var(--bg-subpainel);
+        border: 1.5px solid var(--borda-padrao);
+        color: var(--texto-principal);
+        text-align: left;
+        font-family: inherit;
+        cursor: pointer;
+        transition: border-color 0.16s, background-color 0.16s;
+    }
+
+    .vis-opcao-btn:hover {
+        background-color: var(--bg-controle);
+        border-color: var(--borda-foco);
+    }
+
+    .vis-opcao-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        background-color: var(--bg-controle);
+        color: var(--texto-principal);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .vis-opcao-icon svg { width: 20px; height: 20px; }
+
+    .vis-opcao-texto {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .vis-opcao-texto strong {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--texto-principal);
+    }
+
+    .vis-opcao-texto span {
+        font-size: 0.8rem;
+        color: var(--texto-secundario);
+        line-height: 1.4;
+    }
+
+    .vis-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding-top: 4px;
+    }
+
+    .vis-btn-sec,
+    .vis-btn-pri {
+        padding: 10px 20px;
+        border-radius: 10px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .vis-btn-sec {
+        background: none;
+        border: 1.5px solid var(--borda-padrao);
+        color: var(--texto-suave);
+    }
+
+    .vis-btn-sec:hover {
+        border-color: var(--borda-forte);
+        color: var(--texto-principal);
+    }
+
+    .vis-btn-pri {
+        background-color: var(--bg-acao-primaria);
+        border: 1.5px solid transparent;
+        color: var(--texto-acao-primaria);
+        font-weight: 700;
+    }
+
+    .vis-btn-pri:hover {
+        background-color: var(--bg-acao-primaria-hover);
+    }
+
+    .vis-step {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .vis-step[hidden] { display: none; }
 
     /* ── Seção de estatísticas ─────────────── */
     .section-label {
@@ -345,6 +605,9 @@ try {
         .func-icon svg { width: 22px; height: 22px; }
         .func-label { font-size: 1rem; }
         .section-title { font-size: 1.75rem; margin-bottom: 18px; }
+        .visualizar-bar { padding: 14px 16px; }
+        .btn-abrir-visualizacao { width: 100%; justify-content: center; }
+        .vis-modal { padding: 22px 20px; }
     }
 
     @media (max-width: 340px) {
@@ -375,20 +638,6 @@ try {
 
             <div class="dropdown" role="menu">
                 <?php require __DIR__ . '/../includes/menu_perfil.php'; ?>
-                <?php foreach (['estudante' => 'Entrar como Estudante', 'laboratorista' => 'Entrar como Laboratorista'] as $modo => $rotulo): ?>
-                <form method="POST" action="./visualizar.php" class="dropdown-form">
-                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
-                    <input type="hidden" name="visualizacao" value="<?= $modo ?>">
-                    <button type="submit" class="dropdown-item-btn" role="menuitem">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                            <circle cx="12" cy="12" r="3"/>
-                        </svg>
-                        <?= $rotulo ?>
-                    </button>
-                </form>
-                <?php endforeach; ?>
                 <a href="../logout.php" role="menuitem">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -508,8 +757,149 @@ try {
         </a>
 
     </div>
+
+    <!-- ── Redirecionador para visualização de outros painéis ── -->
+    <section class="visualizar-bar" aria-label="Visualização de outros painéis">
+        <div class="visualizar-bar-info">
+            <div class="visualizar-bar-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                </svg>
+            </div>
+            <div class="visualizar-bar-text">
+                <p class="visualizar-bar-title">Visualizar outros painéis</p>
+                <p class="visualizar-bar-desc">Acesse as interfaces de laboratorista ou aluno para conferência e testes.</p>
+            </div>
+        </div>
+        <button type="button" class="btn-abrir-visualizacao" id="btnAbrirVisualizacao" onclick="abrirModalVisualizacao()">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <span>Acessar modo de visualização</span>
+        </button>
+    </section>
 </main>
 
 <?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
+
+<!-- ══════════════════ MODAL: VISUALIZAÇÃO DE OUTROS PAINÉIS ══════════════════ -->
+<div class="vis-overlay" id="modalVisualizacao" role="dialog" aria-modal="true" aria-labelledby="visModalTitulo" onclick="if (event.target === this) fecharModalVisualizacao()">
+    <div class="vis-modal">
+        <!-- Etapa 1: Explicação -->
+        <div class="vis-step" id="visEtapaAviso">
+            <div class="vis-modal-head">
+                <div>
+                    <h2 class="vis-modal-title" id="visModalTitulo">Visualização de outros painéis</h2>
+                    <p class="vis-modal-sub">Informação sobre este recurso administrativo.</p>
+                </div>
+                <button type="button" class="vis-close" onclick="fecharModalVisualizacao()" aria-label="Fechar janela">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+
+            <div class="vis-info-box">
+                <span class="vis-info-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                        <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </span>
+                <div>
+                    <p>Este recurso tem o intuito de apresentar os respectivos painéis dos demais perfis do sistema, possibilitando a conferência das funcionalidades, a demonstração da plataforma e a realização de testes operacionais.</p>
+                    <p>Ao prosseguir, você poderá escolher qual interface deseja explorar e retornar ao painel administrativo a qualquer momento.</p>
+                </div>
+            </div>
+
+            <div class="vis-actions">
+                <button type="button" class="vis-btn-sec" onclick="fecharModalVisualizacao()">Cancelar</button>
+                <button type="button" class="vis-btn-pri" id="btnVisOk" onclick="mostrarOpcoesVisualizacao()">OK</button>
+            </div>
+        </div>
+
+        <!-- Etapa 2: Escolha do perfil -->
+        <div class="vis-step" id="visEtapaOpcoes" hidden>
+            <div class="vis-modal-head">
+                <div>
+                    <h2 class="vis-modal-title">Escolha o perfil de visualização</h2>
+                    <p class="vis-modal-sub">Selecione qual painel você deseja abrir agora.</p>
+                </div>
+                <button type="button" class="vis-close" onclick="fecharModalVisualizacao()" aria-label="Fechar janela">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+
+            <div class="vis-opcoes">
+                <form method="POST" action="./visualizar.php" class="vis-opcao-form">
+                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="visualizacao" value="laboratorista">
+                    <button type="submit" class="vis-opcao-btn">
+                        <span class="vis-opcao-icon" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </span>
+                        <span class="vis-opcao-texto">
+                            <strong>Entrar como Laboratorista</strong>
+                            <span>Acessar pedidos, catálogo, gerenciamento de usuários e emissão de relatórios.</span>
+                        </span>
+                    </button>
+                </form>
+
+                <form method="POST" action="./visualizar.php" class="vis-opcao-form">
+                    <input type="hidden" name="csrf_visualizacao_admin" value="<?= htmlspecialchars($_SESSION['csrf_visualizacao_admin'], ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="visualizacao" value="estudante">
+                    <button type="submit" class="vis-opcao-btn">
+                        <span class="vis-opcao-icon" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </span>
+                        <span class="vis-opcao-texto">
+                            <strong>Entrar como Aluno</strong>
+                            <span>Acessar o catálogo de componentes, o carrinho de solicitações e o acompanhamento de pedidos.</span>
+                        </span>
+                    </button>
+                </form>
+            </div>
+
+            <div class="vis-actions">
+                <button type="button" class="vis-btn-sec" onclick="fecharModalVisualizacao()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function abrirModalVisualizacao() {
+        document.getElementById('visEtapaAviso').hidden = false;
+        document.getElementById('visEtapaOpcoes').hidden = true;
+        document.getElementById('modalVisualizacao').classList.add('open');
+        const okBtn = document.getElementById('btnVisOk');
+        if (okBtn) setTimeout(() => okBtn.focus(), 40);
+    }
+
+    function mostrarOpcoesVisualizacao() {
+        document.getElementById('visEtapaAviso').hidden = true;
+        document.getElementById('visEtapaOpcoes').hidden = false;
+    }
+
+    function fecharModalVisualizacao() {
+        document.getElementById('modalVisualizacao').classList.remove('open');
+    }
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') fecharModalVisualizacao();
+    });
+</script>
+
 </body>
 </html>
