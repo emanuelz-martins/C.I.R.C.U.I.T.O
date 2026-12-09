@@ -36,7 +36,10 @@ function contaNomeValido(string $nome): bool
 
 function contaCadastroPendente(array $u, ?string $origem = null): bool
 {
-    if ($u['google_sub'] !== null || (!(bool) ($u['cadastro_sigaa'] ?? false)
+    if (($u['forma_login'] ?? null) === 'visitante' || $origem === 'visitante') {
+        return false;
+    }
+    if (($u['google_sub'] ?? null) !== null || (!(bool) ($u['cadastro_sigaa'] ?? false)
         && !in_array('sigaa', [$u['forma_login'] ?? null, $origem], true))) return false;
     return empty($u['email_verificado_em']) || empty($u['email'])
         || empty($u['nome_confirmado_em']) || !contaNomeValido((string) $u['nome']);
@@ -45,6 +48,9 @@ function contaCadastroPendente(array $u, ?string $origem = null): bool
 function contaDestino(array $u): string
 {
     $base = rtrim((string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH), '/');
+    if (!empty($_SESSION['escolher_perfil_pendente']) && ($u['tipo_perfil'] ?? '') !== 'admin') {
+        return $base . '/escolher_perfil.php';
+    }
     return $base . match ($u['tipo_perfil']) {
         'admin' => '/pages_admin/index.php', 'laboratorista' => '/pages_laboratorista/index.php', default => '/index.php',
     };

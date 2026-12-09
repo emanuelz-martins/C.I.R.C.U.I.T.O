@@ -12,7 +12,7 @@ if (env('APP_ENV') === 'production' && (empty($_SERVER['HTTPS']) || $_SERVER['HT
 }
 $u = contaUsuario(db(), (int) $_SESSION['auth_user']['id']);
 $base = rtrim((string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH), '/');
-if ($u['google_sub'] !== null) { header('Location: ' . $base . '/perfil.php'); exit; }
+if ($u['google_sub'] !== null || ($u['forma_login'] ?? '') === 'visitante') { header('Location: ' . $base . '/perfil.php'); exit; }
 $inicial = contaCadastroPendente($u, $_SESSION['auth_user']['origem'] ?? null);
 $autorizado = emailAutorizacaoValida($u);
 $d = $autorizado ? emailDesafio(db(), (int) $u['id_user']) : null;

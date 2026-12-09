@@ -33,6 +33,7 @@ try {
     $id = (int) $_SESSION['auth_user']['id'];
     $u = contaUsuario($pdo, $id);
     if ($u['google_sub'] !== null) throw new ErroEmailConta('O e-mail desta conta é gerenciado pelo Google.', 403);
+    if (($u['forma_login'] ?? '') === 'visitante') throw new ErroEmailConta('Contas de visitante não possuem troca de e-mail.', 403);
     switch ($_POST['acao'] ?? '') {
         case 'autenticar':
             emailReautenticar($pdo, $id, $_POST['login'] ?? '', $_POST['senha'] ?? '');
