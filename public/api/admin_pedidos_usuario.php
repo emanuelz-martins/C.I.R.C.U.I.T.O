@@ -47,13 +47,44 @@ try {
     $selectObs = in_array('obs_laboratorista', $pedidoCols, true) ? 'p.obs_laboratorista' : 'NULL';
     $selectFluxo = in_array('fluxo_livre_laboratoristas', $pedidoCols, true) ? 'p.fluxo_livre_laboratoristas' : '0';
     $selectLabId = in_array('id_laboratorista_responsavel', $pedidoCols, true) ? 'p.id_laboratorista_responsavel' : 'NULL';
+    $selectLabNome = in_array('nome_laboratorista_responsavel', $pedidoCols, true) ? 'p.nome_laboratorista_responsavel' : 'NULL';
     $selectFoto = in_array('foto_perfil', $usuarioCols, true) ? 'aluno.foto_perfil' : 'NULL';
     $selectMat = in_array('matricula', $usuarioCols, true) ? 'aluno.matricula' : 'NULL';
     $selectTurma = in_array('turma', $usuarioCols, true) ? 'aluno.turma' : 'NULL';
 
-    // Estudante: pedidos que fez. Laboratorista: pedidos sob sua responsabilidade.
     $ehLaboratorista = $usuario['tipo_perfil'] === 'laboratorista';
-    $colunaUsuario = $ehLaboratorista ? 'p.id_laboratorista_responsavel' : 'p.id_user';
+    $filtroUsuario = 'p.id_user = ?';
+    $joinAtendente = $joinEncerramento = '';
+    $encerradoPeloLab = '0';
+    $resumoRelatorios = null;
+    if ($ehLaboratorista) {
+        $joinAtendente = 'JOIN Usuario atendente ON atendente.id_user = ?';
+        $filtroUsuario = "{$selectLabId} = atendente.id_user";
+        $encerramentoLegado = "p.status IN ('finalizado', 'devolvido') AND {$filtroUsuario}";
+        $encerradoPeloLab = "({$encerramentoLegado})";
+        if ($getCols($pdo, 'Pedido_Historico') !== []) {
+            $joinEncerramento = "LEFT JOIN Pedido_Historico encerramento ON encerramento.id_historico = (
+                SELECT h.id_historico FROM Pedido_Historico h
+                WHERE h.id_pedido = p.id_pedido
+                  AND h.status IN ('finalizado', 'devolvido', 'negado', 'cancelado')
+                  AND (h.status = p.status OR (h.status IN ('finalizado', 'devolvido') AND p.status IN ('finalizado', 'devolvido')))
+                ORDER BY h.criado_em DESC, h.id_historico DESC LIMIT 1
+            )";
+            $encerradoPeloLab = "CASE WHEN encerramento.id_historico IS NULL THEN ({$encerramentoLegado})
+                ELSE COALESCE(encerramento.id_ator = atendente.id_user AND encerramento.papel_ator = 'laboratorista', 0) END";
+            $filtroUsuario .= " OR EXISTS (
+                SELECT 1 FROM Pedido_Historico h
+                WHERE h.id_pedido = p.id_pedido AND h.id_ator = atendente.id_user AND h.papel_ator = 'laboratorista'
+            )";
+        }
+        $filtroUsuario = "p.id_user <> atendente.id_user AND ({$filtroUsuario})";
+
+        if ($getCols($pdo, 'Relatorio') !== []) {
+            $stmtResumo = $pdo->prepare('SELECT COUNT(*) AS gerados, COUNT(enviado_em) AS enviados FROM Relatorio WHERE id_autor = ?');
+            $stmtResumo->execute([$id_user]);
+            $resumoRelatorios = array_map('intval', $stmtResumo->fetch(PDO::FETCH_ASSOC));
+        }
+    }
     $stmt = $pdo->prepare("
         SELECT p.id_pedido,
                {$selectNumero} AS numero_pedido,
@@ -66,16 +97,19 @@ try {
                {$selectObs} AS obs_laboratorista,
                {$selectFluxo} AS fluxo_livre_laboratoristas,
                {$selectLabId} AS id_laboratorista_responsavel,
-               COALESCE(NULLIF(lab.nome, ''), NULLIF(p.nome_laboratorista_responsavel, '')) AS nome_laboratorista_responsavel,
+               COALESCE(NULLIF(lab.nome, ''), NULLIF({$selectLabNome}, '')) AS nome_laboratorista_responsavel,
                aluno.nome AS nome_aluno,
                {$selectFoto} AS foto_aluno,
                {$selectMat} AS matricula_aluno,
                {$selectTurma} AS turma_aluno,
+               {$encerradoPeloLab} AS encerrado_pelo_laboratorista,
                (SELECT COUNT(*) FROM Item_Pedido ip WHERE ip.id_pedido = p.id_pedido) AS total_itens
         FROM Pedido p
+        {$joinAtendente}
         LEFT JOIN Usuario aluno ON aluno.id_user = p.id_user
-        LEFT JOIN Usuario lab ON lab.id_user = p.id_laboratorista_responsavel
-        WHERE {$colunaUsuario} = ?
+        LEFT JOIN Usuario lab ON lab.id_user = {$selectLabId}
+        {$joinEncerramento}
+        WHERE {$filtroUsuario}
         ORDER BY p.data_criacao DESC, p.id_pedido DESC
     ");
     $stmt->execute([$id_user]);
@@ -186,6 +220,7 @@ try {
         $ped['foto_aluno'] = !empty($ped['foto_aluno']) ? resolverUrlImagem((string) $ped['foto_aluno']) : null;
         $ped['fluxo_livre_laboratoristas'] = (int) ($ped['fluxo_livre_laboratoristas'] ?? 0);
         $ped['id_laboratorista_responsavel'] = !empty($ped['id_laboratorista_responsavel']) ? (int) $ped['id_laboratorista_responsavel'] : null;
+        $ped['encerrado_pelo_laboratorista'] = (bool) $ped['encerrado_pelo_laboratorista'];
     }
     unset($ped);
 
@@ -194,6 +229,7 @@ try {
         'hoje' => $hojeIso,
         'usuario' => $usuario,
         'pedidos' => $pedidos,
+        'resumo_relatorios' => $resumoRelatorios,
     ]);
 
 } catch (Throwable $e) {

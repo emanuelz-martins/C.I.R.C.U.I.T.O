@@ -11,6 +11,23 @@ function registrarFormaLogin(PDO $pdo, int $usuarioId, string $forma): void
         ->execute(['sigaa' => $forma, 'forma' => $forma, 'id' => $usuarioId]);
 }
 
+function usuarioOrigemAcesso(array $usuario): string
+{
+    return match (strtolower(trim((string) ($usuario['forma_login'] ?? '')))) {
+        'google' => 'Google',
+        'sigaa' => 'SIGAA',
+        'teste', 'local' => 'Local',
+        default => !empty($usuario['google_sub']) ? 'Google'
+            : (!empty($usuario['cadastro_sigaa']) ? 'SIGAA' : 'Origem não registrada'),
+    };
+}
+
+function usuarioOrdemSituacao(array $usuario, bool $bloqueioAutomatico): int
+{
+    if ((int) $usuario['bloqueado'] === 1) return 2;
+    return (int) ($usuario['pre_bloqueado_manual'] ?? 0) === 1 || $bloqueioAutomatico ? 1 : 0;
+}
+
 /** A autenticação identifica o usuário; somente o administrador define seu perfil. */
 function sincronizarUsuario(PDO $pdo, ?array $usuario, string $login, string $nome): array
 {

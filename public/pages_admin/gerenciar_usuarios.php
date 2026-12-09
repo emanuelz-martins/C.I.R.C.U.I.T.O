@@ -504,7 +504,7 @@ try {
     $userCols = $colStmt->fetchAll(PDO::FETCH_COLUMN);
 
     $selectCols = ['id_user', 'nome', 'login', 'tipo_perfil', 'bloqueado', 'foto_perfil'];
-    foreach (['matricula', 'email', 'turma', 'forma_login', 'google_sub', 'pre_bloqueado_manual', 'pre_bloqueio_motivo', 'pre_bloqueado_por_nome', 'pre_bloqueado_por_tipo'] as $col) {
+    foreach (['matricula', 'email', 'turma', 'forma_login', 'google_sub', 'cadastro_sigaa', 'pre_bloqueado_manual', 'pre_bloqueio_motivo', 'pre_bloqueado_por_nome', 'pre_bloqueado_por_tipo'] as $col) {
         if (in_array($col, $userCols, true)) $selectCols[] = $col;
     }
 
@@ -542,16 +542,11 @@ try {
         $sql .= ')';
     }
 
-    $sql .= ' ORDER BY nome ASC';
+    $sql .= ' ORDER BY nome ASC, id_user ASC';
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $usuarios = $stmt->fetchAll();
     $usuariosFixados = usuariosFixadosAvisos($pdo, (int) ($_SESSION['auth_user']['id'] ?? 0));
-    foreach ($usuarios as $indice => &$usuario) $usuario['ordem_nome'] = $indice;
-    unset($usuario);
-    $posicoesFixadas = array_flip($usuariosFixados);
-    usort($usuarios, static fn (array $a, array $b): int =>
-        ($posicoesFixadas[(int) $a['id_user']] ?? 3) <=> ($posicoesFixadas[(int) $b['id_user']] ?? 3));
 
     foreach ($usuarios as $usr) {
         $uid = (int) ($usr['id_user'] ?? 0);
@@ -571,16 +566,15 @@ try {
         }
     }
 
+    foreach ($usuarios as &$usuario) {
+        $usuario['ordem_situacao'] = usuarioOrdemSituacao($usuario, $preBloqueioAutoMap[(int) $usuario['id_user']]['pre_bloqueado'] ?? false);
+    }
+    unset($usuario);
+    usort($usuarios, static fn (array $a, array $b): int => $a['ordem_situacao'] <=> $b['ordem_situacao']);
     if ($situacoesFiltro) {
-        $usuarios = array_values(array_filter($usuarios, static function (array $usuario) use ($situacoesFiltro, $preBloqueioAutoMap): bool {
-            $banido = (int) $usuario['bloqueado'] === 1;
-            $bloqueado = !$banido && (
-                (int) ($usuario['pre_bloqueado_manual'] ?? 0) === 1
-                || ($preBloqueioAutoMap[(int) $usuario['id_user']]['pre_bloqueado'] ?? false) === true
-            );
-            return (in_array('banidos', $situacoesFiltro, true) && $banido)
-                || (in_array('bloqueados', $situacoesFiltro, true) && $bloqueado);
-        }));
+        $usuarios = array_values(array_filter($usuarios, static fn (array $u): bool =>
+            in_array(['ativos', 'bloqueados', 'banidos'][$u['ordem_situacao']], $situacoesFiltro, true)
+        ));
     }
 
     $db_ok    = true;
@@ -751,7 +745,7 @@ require_once '../includes/header.php';
         margin-bottom: 4px;
     }
 
-    .user-sub { font-size: 0.85rem; color: var(--texto-secundario); }
+    .user-sub { display:inline-block; padding:2px 8px; border:1px solid var(--borda-sutil); border-radius:9px; background:var(--bg-controle-alt); font-size:0.78rem; color:var(--texto-secundario); }
 
     .user-badges {
         display: flex;
@@ -1285,6 +1279,7 @@ require_once '../includes/header.php';
     }
 </style>
 <link rel="stylesheet" href="<?= htmlspecialchars($basePath . '/assets/css/recorte-foto-perfil.css?v=1', ENT_QUOTES, 'UTF-8') ?>">
+<script src="../assets/js/gestao-usuarios.js?v=1"></script>
 </head>
 <body>
 
@@ -1422,7 +1417,7 @@ require_once '../includes/header.php';
                 : ($preBloqueadoAuto ? 'auto' : 'bloquear');
             $preBlockIsUnblock = ($preBlockMode !== 'bloquear');
         ?>
-        <div class="user-card <?= trim($cardClass) ?>" id="card-<?= $u['id_user'] ?>" data-user-id="<?= (int) $u['id_user'] ?>" data-ordem-nome="<?= (int) $u['ordem_nome'] ?>">
+        <div class="user-card <?= trim($cardClass) ?>" id="card-<?= $u['id_user'] ?>" data-user-id="<?= (int) $u['id_user'] ?>">
 
             <?php $fotoResolvida = resolverUrlImagem((string) ($u['foto_perfil'] ?? '')); ?>
             <div class="user-avatar" id="avatar-<?= $u['id_user'] ?>">
@@ -1441,7 +1436,8 @@ require_once '../includes/header.php';
             <div class="user-info">
                 <p class="user-nome" id="nome-<?= $u['id_user'] ?>"><?= htmlspecialchars($u['nome']) ?></p>
                 <p class="user-sub" id="sub-<?= $u['id_user'] ?>">
-                    <?= htmlspecialchars(['estudante' => 'Aluno', 'laboratorista' => 'Laboratorista', 'admin' => 'Administrador'][$u['tipo_perfil']] ?? 'Usuário') ?>
+                    <span class="user-role"><?= htmlspecialchars(['estudante' => 'Aluno', 'laboratorista' => 'Laboratorista', 'admin' => 'Administrador'][$u['tipo_perfil']] ?? 'Usuário') ?></span>
+                    • <?= htmlspecialchars(usuarioOrigemAcesso($u)) ?>
                 </p>
             </div>
 
@@ -1919,6 +1915,7 @@ function limparFiltroAvisos() {
 }
 
 function atualizarFiltroSituacao(card, dados) {
+    reordenarUsuariosPorSituacao();
     if (!situacoesFiltroAtivas.length) return;
     const banido = card.classList.contains('bloqueado');
     const bloqueado = !banido && (Boolean(dados.pre_manual_ativo)
@@ -1960,12 +1957,6 @@ function atualizarFixacoes() {
             ? 'Limite de 3 usuários fixados. Desafixe um para fixar outro.' : 'Fixar usuário');
         botao.disabled = salvandoFixacao || (!fixado && usuariosFixados.length >= 3);
     });
-    const posicao = card => {
-        const indice = usuariosFixados.indexOf(Number(card.dataset.userId));
-        return indice < 0 ? 3 : indice;
-    };
-    cards.sort((a, b) => posicao(a) - posicao(b) || Number(a.dataset.ordemNome) - Number(b.dataset.ordemNome));
-    cards.forEach(card => card.parentElement.appendChild(card));
 }
 
 async function alternarFixacao(id) {
@@ -2476,6 +2467,7 @@ function saveEditField() {
                 editUserData.nome = (perfil.nome ?? valor).trim();
                 const nomeEl = document.getElementById('nome-' + editUserId);
                 if (nomeEl) nomeEl.textContent = editUserData.nome;
+                reordenarUsuariosPorSituacao();
             } else {
                 editUserData.matricula = String(perfil.matricula ?? valor).trim();
             }
@@ -2578,7 +2570,7 @@ function saveRoleModal() {
         if (data.ok) {
             const usuario = data.usuario || {};
             const perfilSalvo = usuario.tipo_perfil || novoPerfil;
-            const subEl = document.getElementById('sub-' + roleUserId);
+            const subEl = document.querySelector('#sub-' + roleUserId + ' .user-role');
             if (subEl) subEl.textContent = rotulosPerfisMap[perfilSalvo] || 'Usuário';
             const btnRole = document.getElementById('btn-role-' + roleUserId);
             if (btnRole) {

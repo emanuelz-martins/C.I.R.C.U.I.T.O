@@ -122,6 +122,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('O estoque mudou desde que você abriu a edição. Abra o item novamente e confira as quantidades antes de salvar.');
                 }
 
+                $qtdManutNova = $temManutCol ? max(0, (int) ($_POST['qtd_manutencao'] ?? $atual['qtd_manutencao'])) : 0;
+                $qtdIndispNova = $temIndispCol ? max(0, (int) ($_POST['qtd_indisponivel'] ?? $atual['qtd_indisponivel'])) : 0;
+                if (isset($_POST['qtd_disponivel']) && !array_key_exists('qtd_total_estoque', $_POST)) {
+                    // Compatibilidade com o formulário que enviava diretamente a quantidade de unidades boas.
+                    $qtdDispNova = max(0, (int) $_POST['qtd_disponivel']);
+                } else {
+                    $totalAnterior = (int) $atual['qtd_disponivel'] + (int) $atual['qtd_manutencao'] + (int) $atual['qtd_indisponivel'];
+                    $totalNovo = filter_var($_POST['qtd_total_estoque'] ?? $totalAnterior, FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 0, 'max_range' => 3 * 2147483647],
+                    ]);
+                    if ($totalNovo === false || $qtdManutNova + $qtdIndispNova > $totalNovo) {
+                        throw new RuntimeException('A soma de unidades em manutenção e indisponíveis deve caber no total em estoque.');
+                    }
+                    $qtdDispNova = $totalNovo - $qtdManutNova - $qtdIndispNova;
+                }
+                if (max($qtdDispNova, $qtdManutNova, $qtdIndispNova) > 2147483647) {
+                    throw new RuntimeException('Quantidade de unidades acima do limite permitido.');
+                }
+
                 $imagem_url_nova = null;
                 $file = $_FILES['imagem'] ?? null;
                 if ($file && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
@@ -166,13 +185,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                $qtdDispNova = max(0, (int) ($_POST['qtd_disponivel'] ?? $atual['qtd_disponivel']));
-                $qtdManutNova = array_key_exists('qtd_manutencao', $_POST)
-                    ? max(0, (int) $_POST['qtd_manutencao'])
-                    : (int) $atual['qtd_manutencao'];
-                $qtdIndispNova = array_key_exists('qtd_indisponivel', $_POST)
-                    ? max(0, (int) $_POST['qtd_indisponivel'])
-                    : (int) $atual['qtd_indisponivel'];
                 $qtdMaxUserNovo = array_key_exists('qtd_max_user', $_POST)
                     ? max(0, (int) $_POST['qtd_max_user'])
                     : (int) $atual['qtd_max_user'];
@@ -1683,9 +1695,9 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
                         <dl class="estoque-resumo-bar">
                             <div class="estoque-resumo-metrica stock-help">
-                                <dt>Em estoque</dt>
-                                <dd id="editarTotalGeral">0</dd>
-                                <?php $tooltipTag($descricoesTags['em_estoque']); ?>
+                                <dt>Boas no estoque</dt>
+                                <dd id="editarQtdBoas">0</dd>
+                                <?php $tooltipTag($descricoesTags['aptas']); ?>
                             </div>
                             <div class="estoque-resumo-metrica disponiveis stock-help">
                                 <dt>Disponíveis</dt>
@@ -1701,17 +1713,17 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
                         <div class="estoque-grid-3">
                             <div class="estoque-box disp stock-help">
-                                <label class="estoque-box-label" for="editarQtdDisponivel">Boas no estoque</label>
-                                <?php $tooltipTag($descricoesTags['aptas']); ?>
+                                <label class="estoque-box-label" for="editarTotalEstoque">Total em estoque</label>
+                                <?php $tooltipTag('Inclui as unidades boas, em manutenção e indisponíveis.'); ?>
                                 <div class="stepper">
-                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', -1)" aria-label="Diminuir disponíveis">−</button>
-                                    <input type="number" id="editarQtdDisponivel" name="qtd_disponivel" min="0" value="0" oninput="atualizarResumoEstoqueModal()">
-                                    <button type="button" onclick="ajustarCampoEstoque('editarQtdDisponivel', 1)" aria-label="Aumentar disponíveis">+</button>
+                                    <button type="button" onclick="ajustarCampoEstoque('editarTotalEstoque', -1)" aria-label="Diminuir total em estoque">−</button>
+                                    <input type="number" id="editarTotalEstoque" name="qtd_total_estoque" min="0" max="2147483647" step="1" value="0" required oninput="atualizarResumoEstoqueModal()">
+                                    <button type="button" onclick="ajustarCampoEstoque('editarTotalEstoque', 1)" aria-label="Aumentar total em estoque">+</button>
                                 </div>
                             </div>
 
                             <div class="estoque-box manut stock-help">
-                                <span class="estoque-box-label">Em manutenção</span>
+                                <label class="estoque-box-label" for="editarQtdManutencao">Em manutenção</label>
                                 <?php $tooltipTag($descricoesTags['manutencao']); ?>
                                 <div class="stepper">
                                     <button type="button" onclick="ajustarCampoEstoque('editarQtdManutencao', -1)" aria-label="Diminuir em manutenção">−</button>
@@ -1724,7 +1736,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                             </div>
 
                             <div class="estoque-box indisp stock-help">
-                                <span class="estoque-box-label">Indisponíveis</span>
+                                <label class="estoque-box-label" for="editarQtdIndisponivel">Indisponíveis</label>
                                 <?php $tooltipTag($descricoesTags['indisponiveis']); ?>
                                 <div class="stepper">
                                     <button type="button" onclick="ajustarCampoEstoque('editarQtdIndisponivel', -1)" aria-label="Diminuir indisponíveis">−</button>
@@ -1736,6 +1748,7 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
                                 </button>
                             </div>
                         </div>
+                        <p class="modal-help" id="editarEstoqueErro" role="alert" style="color:var(--texto-erro)" hidden>A soma das unidades em manutenção e indisponíveis excede o total em estoque.</p>
 
                         <div class="modal-grid-2 modal-field">
                             <div>
@@ -2198,17 +2211,28 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     });
 
     /* ── Modal de edição redesenhado ─────── */
-    let modalReservados = 0;
     let modalEmprestados = 0;
 
+    function quantidadeEstoque(id) {
+        return Math.max(0, Number(document.getElementById(id).value) || 0);
+    }
+
     function atualizarResumoEstoqueModal() {
-        const disp   = Math.max(0, parseInt(document.getElementById('editarQtdDisponivel').value || '0', 10) || 0);
-        const manut  = Math.max(0, parseInt(document.getElementById('editarQtdManutencao').value || '0', 10) || 0);
-        const indisp = Math.max(0, parseInt(document.getElementById('editarQtdIndisponivel').value || '0', 10) || 0);
-        const minimo = Math.max(0, parseInt(document.getElementById('editarNivelMinimo').value || '0', 10) || 0);
+        const total = quantidadeEstoque('editarTotalEstoque');
+        const manut = quantidadeEstoque('editarQtdManutencao');
+        const indisp = quantidadeEstoque('editarQtdIndisponivel');
+        const minimo = quantidadeEstoque('editarNivelMinimo');
+        const aptas = Math.max(0, total - manut - indisp);
+        const limitePorCondicao = 2147483647;
+        const campoTotal = document.getElementById('editarTotalEstoque');
+        campoTotal.min = String(manut + indisp);
+        campoTotal.max = String(manut + indisp + limitePorCondicao);
+        document.getElementById('editarQtdManutencao').max = String(Math.max(0, Math.min(limitePorCondicao, total - indisp)));
+        document.getElementById('editarQtdIndisponivel').max = String(Math.max(0, Math.min(limitePorCondicao, total - manut)));
+        document.getElementById('editarEstoqueErro').hidden = manut + indisp <= total;
         document.getElementById('editarEmprestados').textContent = String(modalEmprestados);
-        document.getElementById('editarTotalGeral').textContent = String(disp + manut + indisp);
-        document.getElementById('editarEmprestavel').textContent = String(Math.max(0, disp - minimo));
+        document.getElementById('editarQtdBoas').textContent = String(aptas);
+        document.getElementById('editarEmprestavel').textContent = String(Math.max(0, aptas - minimo));
         document.getElementById('btnConsertarModal').disabled = manut <= 0;
         document.getElementById('btnRecuperarModal').disabled = indisp <= 0;
     }
@@ -2216,20 +2240,14 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
     function ajustarCampoEstoque(inputId, delta) {
         const el = document.getElementById(inputId);
         if (!el) return;
-        const atual = parseInt(el.value || '0', 10) || 0;
-        el.value = String(Math.max(0, atual + delta));
+        const novo = quantidadeEstoque(inputId) + delta;
+        if (novo < Number(el.min) || (el.max !== '' && novo > Number(el.max))) return;
+        el.value = String(novo);
         atualizarResumoEstoqueModal();
     }
 
     function moverParaDisponivel(origemId) {
-        const origem = document.getElementById(origemId);
-        const disp = document.getElementById('editarQtdDisponivel');
-        if (!origem || !disp) return;
-        const valOrigem = parseInt(origem.value || '0', 10) || 0;
-        if (valOrigem <= 0) return;
-        origem.value = String(valOrigem - 1);
-        disp.value = String((parseInt(disp.value || '0', 10) || 0) + 1);
-        atualizarResumoEstoqueModal();
+        ajustarCampoEstoque(origemId, -1);
     }
 
     const MAX_SPEC_LINHAS = <?= ESPECIFICACOES_MAX_LINHAS ?>;
@@ -2288,14 +2306,13 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
 
         document.getElementById('editarDescricao').value = d.descricao || '';
         atualizarContadorDescricaoModal();
-        document.getElementById('editarQtdDisponivel').value = String(d.qtd_disponivel != null ? d.qtd_disponivel : 0);
+        document.getElementById('editarTotalEstoque').value = String(Number(d.qtd_disponivel || 0) + Number(d.qtd_manutencao || 0) + Number(d.qtd_indisponivel || 0));
         document.getElementById('editarQtdManutencao').value = String(d.qtd_manutencao != null ? d.qtd_manutencao : 0);
         document.getElementById('editarQtdIndisponivel').value = String(d.qtd_indisponivel != null ? d.qtd_indisponivel : 0);
         document.getElementById('editarMotivoAjuste').value = '';
 
         document.getElementById('editarNivelMinimo').value = String(d.nivel_minimo || 0);
 
-        modalReservados = Number(d.reservados || 0);
         modalEmprestados = Number(d.emprestados || 0);
         atualizarResumoEstoqueModal();
 
@@ -2376,6 +2393,10 @@ $filtrosAtivos = ($busca !== '' || $filtroCat > 0 || $filtroSit !== '' || $desta
             fecharModalDeletar();
         }
     });
+
+    document.getElementById('formEditar').addEventListener('invalid', function (e) {
+        if (e.target.closest('#painelEditarEstoque')) trocarAbaEditar('estoque');
+    }, true);
 
     document.getElementById('formEditar').addEventListener('submit', function (e) {
         const nome = document.getElementById('editarNome').value.trim();

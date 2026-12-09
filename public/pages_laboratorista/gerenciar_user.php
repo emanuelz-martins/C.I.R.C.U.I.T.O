@@ -3,6 +3,7 @@ require_once '../includes/auth_check.php';
 checkAccess(['laboratorista', 'admin']);
 require_once '../../src/config/database.php';
 require_once '../../src/services/schema_compat.php';
+require_once '../../src/services/usuarios.php';
 require_once '../includes/pre_bloqueio_aluno.php';
 $_SESSION['csrf_gerenciar_user'] ??= bin2hex(random_bytes(32));
 
@@ -30,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $atorLabel = $atorPerfil === 'admin' ? 'Administrador' : 'Laboratorista';
 
         // A lista mostra alunos; o mesmo limite vale para IDs enviados manualmente.
-        if ($atorPerfil !== 'admin') {
+        if ($atorPerfil !== 'admin' && $_POST['action'] !== 'toggle_preblock') {
             $alvo = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id');
             $alvo->execute(['id' => $id_user]);
             if ($alvo->fetchColumn() !== 'estudante') {
@@ -52,78 +53,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
 
         if ($_POST['action'] === 'toggle_preblock') {
-            $motivo = trim((string) ($_POST['motivo'] ?? ''));
-
-            $stmtStatus = $pdo->prepare('SELECT nome, pre_bloqueado_manual FROM Usuario WHERE id_user = :id LIMIT 1');
-            $stmtStatus->execute(['id' => $id_user]);
-            $row = $stmtStatus->fetch();
-
-            if (!$row) {
-                echo json_encode(['ok' => false, 'error' => 'Usuário não encontrado']);
-                exit;
+            $motivo = mb_substr(trim((string) ($_POST['motivo'] ?? '')), 0, 500);
+            $acaoBloqueio = $_POST['bloquear'] ?? null;
+            if ($acaoBloqueio !== null && !in_array($acaoBloqueio, ['0', '1'], true)) {
+                negarAcesso(422, 'Ação de bloqueio inválida.');
             }
-
-            $jaPreBloqueado = (int) ($row['pre_bloqueado_manual'] ?? 0) === 1;
-            $nomeAluno = (string) ($row['nome'] ?? 'Usuário');
-
-            if (!$jaPreBloqueado && $motivo === '') {
-                echo json_encode(['ok' => false, 'error' => 'Informe o motivo do bloqueio.']);
-                exit;
-            }
-
-            if ($jaPreBloqueado) {
-                $pdo->prepare('UPDATE Usuario SET pre_bloqueado_manual = 0, pre_bloqueio_motivo = NULL, pre_bloqueado_por_nome = NULL, pre_bloqueado_por_tipo = NULL, pre_bloqueado_em = NULL WHERE id_user = :id')
-                    ->execute(['id' => $id_user]);
-
-                $statusAuto = aluno_pre_bloqueio_status($pdo, $id_user);
-                echo json_encode([
-                    'ok' => true,
-                    'pre_bloqueado' => 0,
-                    'motivo' => '',
-                    'pre_bloqueado_auto' => (($statusAuto['pre_bloqueado'] ?? false) === true),
-                    'motivo_auto' => (string) ($statusAuto['motivo'] ?? ''),
-                    'pre_manual_ativo' => false,
-                    'pre_manual_label' => '',
-                ]);
-                exit;
-            }
-
-            $pdo->prepare('UPDATE Usuario SET pre_bloqueado_manual = 1, pre_bloqueio_motivo = :motivo, pre_bloqueado_por_nome = :ator_nome, pre_bloqueado_por_tipo = :ator_tipo, pre_bloqueado_em = NOW() WHERE id_user = :id')
-                ->execute([
-                    'motivo' => $motivo,
-                    'ator_nome' => $atorNome,
-                    'ator_tipo' => $atorPerfil,
-                    'id' => $id_user,
-                ]);
-
-            $mensagemNotif = sprintf(
-                'Prezado, %s. Você foi bloqueado pelo %s: %s.',
-                $nomeAluno,
-                $atorLabel,
-                $atorNome
-            );
-            $atorTipoLabel = $atorPerfil === 'admin' ? 'Adm.' : 'Lab.';
-            $preManualLabel = 'Bloqueado, por ' . $atorTipoLabel . ': ' . $atorNome;
-
             garantirColunasTabela($pdo, 'Notificacao', [
                 'tipo'         => "VARCHAR(20) NOT NULL DEFAULT 'automatica'",
                 'humor'        => 'VARCHAR(10) NULL DEFAULT NULL',
                 'id_remetente' => 'INT NULL',
             ]);
 
-            $atorIdRemetente = (int) ($authUser['id'] ?? 0) ?: null;
-            $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, humor) VALUES (:u, :rem, :t, :m, :tp, :h)')
-                ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => 'Bloqueio aplicado', 'm' => $mensagemNotif, 'tp' => 'aviso', 'h' => 'neutro']);
+            $pdo->beginTransaction();
+            $stmtStatus = $pdo->prepare('SELECT nome, tipo_perfil, bloqueado, pre_bloqueado_manual, pre_bloqueio_motivo,
+                pre_bloqueado_por_nome, pre_bloqueado_por_tipo FROM Usuario WHERE id_user = :id FOR UPDATE');
+            $stmtStatus->execute(['id' => $id_user]);
+            $row = $stmtStatus->fetch();
 
+            if (!$row) {
+                $pdo->rollBack();
+                negarAcesso(404, 'Usuário não encontrado.');
+            }
+            if ($row['tipo_perfil'] !== 'estudante') {
+                $pdo->rollBack();
+                negarAcesso(403, 'O bloqueio nesta tela se aplica a alunos.');
+            }
+            if ((int) $row['bloqueado'] === 1) {
+                $pdo->rollBack();
+                negarAcesso(422, 'Esta conta está banida. O administrador pode rever o banimento.');
+            }
+
+            $jaPreBloqueado = (int) ($row['pre_bloqueado_manual'] ?? 0) === 1;
+            $bloquear = $acaoBloqueio === null ? !$jaPreBloqueado : $acaoBloqueio === '1';
+            if ($bloquear && !$jaPreBloqueado && $motivo === '') {
+                $pdo->rollBack();
+                negarAcesso(422, 'Informe o motivo do bloqueio.');
+            }
+            if (!$bloquear && $jaPreBloqueado) {
+                $pdo->prepare('UPDATE Usuario SET pre_bloqueado_manual = 0, pre_bloqueio_motivo = NULL, pre_bloqueado_por_nome = NULL, pre_bloqueado_por_tipo = NULL, pre_bloqueado_em = NULL WHERE id_user = :id')
+                    ->execute(['id' => $id_user]);
+            }
+            if ($bloquear && !$jaPreBloqueado) {
+                $pdo->prepare('UPDATE Usuario SET pre_bloqueado_manual = 1, pre_bloqueio_motivo = :motivo, pre_bloqueado_por_nome = :ator_nome, pre_bloqueado_por_tipo = :ator_tipo, pre_bloqueado_em = NOW() WHERE id_user = :id')
+                    ->execute([
+                    'motivo' => $motivo,
+                    'ator_nome' => $atorNome,
+                    'ator_tipo' => $atorPerfil,
+                    'id' => $id_user,
+                    ]);
+                $mensagemNotif = sprintf(
+                    'Prezado, %s. Você foi bloqueado pelo %s %s para novos pedidos.' . "\n\nMotivo: %s",
+                    $row['nome'], $atorLabel, $atorNome, $motivo
+                );
+                $atorIdRemetente = (int) ($authUser['id'] ?? 0) ?: null;
+                $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, humor) VALUES (:u, :rem, :t, :m, :tp, :h)')
+                    ->execute(['u' => $id_user, 'rem' => $atorIdRemetente, 't' => 'Bloqueio aplicado', 'm' => $mensagemNotif, 'tp' => 'aviso', 'h' => 'neutro']);
+            }
             $statusAuto = aluno_pre_bloqueio_status($pdo, $id_user);
+            $pdo->commit();
+            $nomeBloqueador = $jaPreBloqueado ? $row['pre_bloqueado_por_nome'] : $atorNome;
+            $papelBloqueador = ($jaPreBloqueado ? $row['pre_bloqueado_por_tipo'] : $atorPerfil) === 'admin' ? 'Adm.' : 'Lab.';
             echo json_encode([
                 'ok' => true,
-                'pre_bloqueado' => 1,
-                'motivo' => $motivo,
-                'pre_bloqueado_auto' => (($statusAuto['pre_bloqueado'] ?? false) === true),
-                'motivo_auto' => (string) ($statusAuto['motivo'] ?? ''),
-                'pre_manual_ativo' => true,
-                'pre_manual_label' => $preManualLabel,
+                'pre_bloqueado' => (int) $bloquear,
+                'motivo' => $bloquear ? ($jaPreBloqueado ? $row['pre_bloqueio_motivo'] : $motivo) : '',
+                'pre_bloqueado_auto' => (bool) ($statusAuto['pre_bloqueado_auto'] ?? false),
+                'motivo_auto' => !$bloquear ? (string) ($statusAuto['motivo'] ?? '') : '',
+                'pre_manual_ativo' => $bloquear,
+                'pre_manual_label' => $bloquear ? 'Bloqueado, por ' . $papelBloqueador . ': ' . ($nomeBloqueador ?: 'Usuário') : '',
             ]);
             exit;
         }
@@ -179,7 +176,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         echo json_encode(['ok' => false, 'error' => 'Ação desconhecida']);
     } catch (Throwable $e) {
-        echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+        if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+        error_log('Gerenciar alunos: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Não foi possível concluir a ação. Tente novamente.']);
     }
     exit;
 }
@@ -200,7 +200,8 @@ try {
     ]);
 
     $atorId = (int) ($_SESSION['auth_user']['id'] ?? 0);
-    $sql    = "SELECT id_user, nome, matricula, bloqueado, foto_perfil, pre_bloqueado_manual, pre_bloqueio_motivo, pre_bloqueado_por_nome, pre_bloqueado_por_tipo
+    $sql    = "SELECT id_user, nome, matricula, tipo_perfil, forma_login, google_sub, cadastro_sigaa, bloqueado, foto_perfil,
+                      pre_bloqueado_manual, pre_bloqueio_motivo, pre_bloqueado_por_nome, pre_bloqueado_por_tipo
                FROM   Usuario
                WHERE  tipo_perfil = 'estudante' AND id_user <> :ator_id";
     $params = ['ator_id' => $atorId];
@@ -211,7 +212,7 @@ try {
         $params['q_matricula'] = '%' . $search . '%';
     }
 
-    $sql .= ' ORDER BY nome ASC';
+    $sql .= ' ORDER BY nome ASC, id_user ASC';
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $usuarios = $stmt->fetchAll();
@@ -234,6 +235,11 @@ try {
         }
     }
 
+    foreach ($usuarios as &$usuario) {
+        $usuario['ordem_situacao'] = usuarioOrdemSituacao($usuario, $preBloqueioAutoMap[(int) $usuario['id_user']]['pre_bloqueado'] ?? false);
+    }
+    unset($usuario);
+    usort($usuarios, static fn (array $a, array $b): int => $a['ordem_situacao'] <=> $b['ordem_situacao']);
     $db_ok    = true;
 } catch (Throwable) { /* BD indisponível */ }
 
@@ -402,7 +408,8 @@ require_once '../includes/header.php';
         margin-bottom: 4px;
     }
 
-    .user-sub { font-size: 0.85rem; color: var(--texto-secundario); }
+    .user-sub { display:inline-block; padding:2px 8px; border:1px solid var(--borda-sutil); border-radius:9px; background:var(--bg-controle-alt); font-size:0.78rem; color:var(--texto-secundario); }
+    .user-matricula { margin-top:4px; color:var(--texto-auxiliar); font-size:.78rem; }
 
     .user-badges {
         display: flex;
@@ -544,6 +551,11 @@ require_once '../includes/header.php';
     }
 
     .modal-overlay.open { display: flex; }
+    .block-dialog { width:min(520px, calc(100% - 32px)); margin:auto; padding:0; border:0; background:transparent; }
+    .block-dialog::backdrop { background:var(--overlay-modal); }
+    .block-dialog .modal { margin:0; }
+    .block-dialog [hidden] { display:none; }
+    .block-dialog .block-error { color:var(--texto-erro); font-size:.85rem; }
 
     .modal {
         background-color: var(--bg-modal);
@@ -938,7 +950,7 @@ require_once '../includes/header.php';
                 : ($preBloqueadoAuto ? 'auto' : 'bloquear');
             $preBlockIsUnblock = ($preBlockMode !== 'bloquear');
         ?>
-        <div class="user-card <?= $u['bloqueado'] ? 'bloqueado' : '' ?> <?= $mostrarPreBadge ? 'prebloqueado' : '' ?>" id="card-<?= $u['id_user'] ?>" data-banido="<?= $u['bloqueado'] ? '1' : '0' ?>" data-bloqueado="<?= $mostrarPreBadge ? '1' : '0' ?>">
+        <div class="user-card <?= $u['bloqueado'] ? 'bloqueado' : '' ?> <?= $mostrarPreBadge ? 'prebloqueado' : '' ?>" id="card-<?= $u['id_user'] ?>" data-user-id="<?= (int) $u['id_user'] ?>" data-user-name="<?= htmlspecialchars($u['nome'], ENT_QUOTES, 'UTF-8') ?>">
 
             <div class="user-avatar">
                 <?php $fotoUserUrl = resolverUrlImagem($u['foto_perfil'] ?? ''); ?>
@@ -956,11 +968,10 @@ require_once '../includes/header.php';
 
             <div class="user-info">
                 <p class="user-nome"><?= htmlspecialchars($u['nome']) ?></p>
-                <p class="user-sub">
-                    <?= $u['matricula'] !== null && $u['matricula'] !== ''
-                        ? 'Matrícula: ' . htmlspecialchars($u['matricula'])
-                        : 'Aluno' ?>
-                </p>
+                <p class="user-sub">Aluno • <?= htmlspecialchars(usuarioOrigemAcesso($u)) ?></p>
+                <?php if ($u['matricula'] !== null && $u['matricula'] !== ''): ?>
+                    <p class="user-matricula">Matrícula: <?= htmlspecialchars($u['matricula']) ?></p>
+                <?php endif; ?>
             </div>
 
             <div class="user-badges">
@@ -997,7 +1008,7 @@ require_once '../includes/header.php';
 
                 <div class="action-dropdown" role="menu">
 
-                    <button onclick="openNoticeModal(<?= $u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>')">
+                    <button type="button" onclick="openNoticeModal(<?= (int) $u['id_user'] ?>, this.closest('.user-card').dataset.userName)">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -1006,11 +1017,12 @@ require_once '../includes/header.php';
                         Mandar aviso
                     </button>
 
-                    <button
+                    <?php if (!$u['bloqueado']): ?>
+                    <button type="button"
                         class="<?= $preBlockIsUnblock ? 'unblock' : 'danger' ?>"
                         id="btn-preblock-<?= $u['id_user'] ?>"
                         data-pre-mode="<?= $preBlockMode ?>"
-                        onclick="togglePreBlock(<?= $u['id_user'] ?>, '<?= htmlspecialchars(addslashes($u['nome'])) ?>')"
+                        onclick="togglePreBlock(this)"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1020,6 +1032,7 @@ require_once '../includes/header.php';
                         </svg>
                         <?= $preBlockIsUnblock ? 'Remover bloqueio' : 'Bloquear' ?>
                     </button>
+                    <?php endif; ?>
 
                 </div>
             </div>
@@ -1142,8 +1155,25 @@ require_once '../includes/header.php';
 </div>
 
 <!-- Toast -->
-<div class="toast" id="toast"></div>
+<dialog class="block-dialog" id="manualBlockDialog" aria-labelledby="manualBlockTitle">
+    <form class="modal" id="manualBlockForm">
+        <h2 class="modal-title" id="manualBlockTitle">Bloquear novos pedidos</h2>
+        <p class="modal-recipient" id="manualBlockStudent"></p>
+        <div id="manualBlockReasonField">
+            <label for="manualBlockReason">Motivo do bloqueio</label>
+            <textarea id="manualBlockReason" maxlength="500"></textarea>
+        </div>
+        <p class="block-error" id="manualBlockError" role="alert" hidden></p>
+        <div class="modal-actions">
+            <button type="button" class="btn-cancel" id="manualBlockCancel">Cancelar</button>
+            <button type="submit" class="btn-send" id="manualBlockSubmit">Confirmar</button>
+        </div>
+    </form>
+</dialog>
 
+<div class="toast" id="toast" role="status"></div>
+
+<script src="../assets/js/gestao-usuarios.js?v=1"></script>
 <script>
 /* ── Menus de ação ───────────────────────────────── */
 function toggleMenu(id, e) {
@@ -1196,42 +1226,62 @@ function closeAutoBlockModal() {
     document.getElementById('autoBlockModal')?.classList.remove('open');
 }
 
-function togglePreBlock(id, nome) {
+const manualBlockDialog = document.getElementById('manualBlockDialog');
+const manualBlockForm = document.getElementById('manualBlockForm');
+const manualBlockReason = document.getElementById('manualBlockReason');
+const manualBlockError = document.getElementById('manualBlockError');
+const manualBlockSubmit = document.getElementById('manualBlockSubmit');
+const manualBlockCancel = document.getElementById('manualBlockCancel');
+
+function togglePreBlock(botao) {
+    const card = botao.closest('.user-card');
     closeAllMenus();
 
-    const btn = document.getElementById('btn-preblock-' + id);
-    const modo = btn?.dataset.preMode || 'bloquear';
-    if (modo === 'auto') {
-        openAutoBlockModal(nome);
+    if (botao.dataset.preMode === 'auto') {
+        openAutoBlockModal(card.dataset.userName);
         return;
     }
-    const removendo = modo === 'remover_manual';
+    const bloquear = botao.dataset.preMode !== 'remover_manual';
+    manualBlockForm.dataset.userId = card.dataset.userId;
+    manualBlockForm.dataset.bloquear = bloquear ? '1' : '0';
+    document.getElementById('manualBlockTitle').textContent = bloquear ? 'Bloquear novos pedidos' : 'Remover bloqueio manual';
+    document.getElementById('manualBlockStudent').textContent = card.dataset.userName;
+    document.getElementById('manualBlockReasonField').hidden = !bloquear;
+    manualBlockReason.required = bloquear;
+    manualBlockReason.value = '';
+    manualBlockError.hidden = true;
+    manualBlockDialog.showModal();
+    (bloquear ? manualBlockReason : manualBlockCancel).focus();
+}
 
-    let motivo = '';
-    if (!removendo) {
-        motivo = (window.prompt('Informe o motivo do bloqueio para ' + nome + ':') || '').trim();
-        if (!motivo) {
-            showToast('Motivo obrigatório para bloquear.', 'error');
-            return;
-        }
-    }
+manualBlockCancel.addEventListener('click', () => manualBlockDialog.close());
+manualBlockDialog.addEventListener('cancel', event => {
+    if (manualBlockSubmit.disabled) event.preventDefault();
+});
 
-    fetch('', {
+manualBlockForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (manualBlockSubmit.disabled) return;
+    const id = manualBlockForm.dataset.userId;
+    manualBlockError.hidden = true;
+    manualBlockSubmit.disabled = manualBlockCancel.disabled = true;
+    fetch('./gerenciar_user.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': csrfGerenciarUser, 'Accept': 'application/json' },
         body: new URLSearchParams({
             action: 'toggle_preblock',
             id_user: id,
-            motivo: motivo,
+            bloquear: manualBlockForm.dataset.bloquear,
+            motivo: manualBlockReason.value.trim(),
         })
     })
     .then(r => r.json())
     .then(data => {
         if (!data.ok) {
-            showToast('Erro: ' + data.error, 'error');
-            return;
+            throw new Error(data.error || 'Não foi possível alterar o bloqueio.');
         }
 
+        manualBlockDialog.close();
         const card = document.getElementById('card-' + id);
         const badge = document.getElementById('prebadge-' + id);
         const botao = document.getElementById('btn-preblock-' + id);
@@ -1267,9 +1317,18 @@ function togglePreBlock(id, nome) {
             atualizarBotaoPreBlock(botao, false, preAutoAtivo);
             showToast('Bloqueio removido.', 'success');
         }
+        reordenarUsuariosPorSituacao();
+        aplicarFiltroUsuarios();
+        if (!card.hidden) card.querySelector('.btn-menu').focus();
     })
-    .catch(() => showToast('Falha de comunicação.', 'error'));
-}
+    .catch(erro => {
+        manualBlockError.textContent = erro instanceof SyntaxError
+            ? 'A resposta do servidor foi inválida. Recarregue a página.'
+            : erro.message || 'Falha de comunicação.';
+        manualBlockError.hidden = false;
+    })
+    .finally(() => { manualBlockSubmit.disabled = manualBlockCancel.disabled = false; });
+});
 
 /* ── Modal de aviso ──────────────────────────────── */
 let currentUserId = null;

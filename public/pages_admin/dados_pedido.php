@@ -27,7 +27,7 @@ try {
         FROM Usuario
         WHERE tipo_perfil IN ('estudante','laboratorista')
           AND id_user <> :ator_id
-        ORDER BY nome ASC
+        ORDER BY CASE WHEN tipo_perfil = 'estudante' THEN 0 ELSE 1 END, nome ASC, id_user ASC
     ");
     $stmt->execute(['ator_id' => $atorId]);
     $usuarios = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -362,6 +362,16 @@ try {
         transition:border-color .15s,color .15s;
     }
     .btn-cancel:hover { border-color:var(--borda-forte); color:var(--texto-principal); }
+    .pedidos-lab-acoes { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 14px; }
+    .pedidos-lab-acoes[hidden] { display:none; }
+    .pedidos-lab-acoes .btn-cancel[aria-pressed="true"] { background:var(--bg-acao-primaria); color:var(--texto-acao-primaria); }
+    .pedidos-lab-acoes .consultar-relatorios { margin-inline-start:auto; }
+    .pedidos-relatorios-dialog { width:min(420px, calc(100% - 32px)); margin:auto; padding:24px; border:1px solid var(--borda-controle); border-radius:16px; color:var(--texto-principal); background:var(--bg-superficie); }
+    .pedidos-relatorios-dialog::backdrop { background:var(--overlay-modal); }
+    .pedidos-relatorios-dialog p { margin:8px 0 18px; color:var(--texto-secundario); overflow-wrap:anywhere; }
+    .pedidos-relatorios-dialog dl { margin:0 0 20px; }
+    .pedidos-relatorios-dialog dl div { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--borda-sutil); }
+    .pedidos-relatorios-dialog dd { margin:0; font-weight:700; }
     .btn-primary {
         padding:10px 22px;
         background:var(--cor-primaria);
@@ -807,7 +817,7 @@ try {
             }
         ?>
         <div class="user-row" data-nome="<?= htmlspecialchars(mb_strtolower($u['nome'], 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>">
-            <button type="button" class="user-name" onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><?= htmlspecialchars($u['nome']) ?></button>
+            <button type="button" class="user-name" onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= $u['tipo_perfil'] === 'laboratorista' ? 'true' : 'false' ?>)"><?= htmlspecialchars($u['nome']) ?></button>
             <span><?= $badge ?></span>
             <div class="dot-menu-wrap">
                 <button class="dot-btn" onclick="toggleUserMenu(event, <?= (int)$u['id_user'] ?>)" title="Opções">
@@ -818,7 +828,7 @@ try {
                     </svg>
                 </button>
                 <div class="dot-dropdown" id="userMenu-<?= (int)$u['id_user'] ?>">
-                    <button onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
+                    <button onclick="abrirPedidos(<?= (int)$u['id_user'] ?>, <?= htmlspecialchars(json_encode($u['nome'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= $u['tipo_perfil'] === 'laboratorista' ? 'true' : 'false' ?>)">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -858,6 +868,11 @@ try {
             </button>
             <h2 class="panel-title" id="panelTitle">Pedidos</h2>
         </div>
+        <div class="pedidos-lab-acoes" id="pedidosLabAcoes" hidden>
+            <button type="button" class="btn-cancel" id="filtroEncerrados" aria-pressed="true" onclick="filtrarAtendimentos(true)">Encerrados pelo laboratorista</button>
+            <button type="button" class="btn-cancel" id="filtroAtendidos" aria-pressed="false" onclick="filtrarAtendimentos(false)">Todos os atendidos</button>
+            <button type="button" class="btn-cancel consultar-relatorios" onclick="consultarRelatoriosLaboratorista()">Consultar relatórios</button>
+        </div>
 
         <div class="table-card">
             <div class="pedidos-header">
@@ -877,6 +892,18 @@ try {
 
     <?php endif; ?>
 </main>
+
+<dialog class="pedidos-relatorios-dialog" id="resumoRelatoriosDialog" aria-labelledby="resumoRelatoriosTitulo">
+    <h2 id="resumoRelatoriosTitulo">Relatórios do laboratorista</h2>
+    <p id="resumoRelatoriosNome"></p>
+    <dl id="resumoRelatoriosNumeros">
+        <div><dt>Relatórios gerados</dt><dd id="resumoRelatoriosGerados">0</dd></div>
+        <div><dt>Enviados</dt><dd id="resumoRelatoriosEnviados">0</dd></div>
+        <div><dt>Rascunhos</dt><dd id="resumoRelatoriosRascunhos">0</dd></div>
+    </dl>
+    <p id="resumoRelatoriosErro" hidden>O resumo de relatórios está indisponível.</p>
+    <form method="dialog" class="modal-btns"><button type="submit" class="btn-cancel" autofocus>Fechar</button></form>
+</dialog>
 
 <!-- ══ MODAL: Confirmar Apagar ══ -->
 <div class="overlay" id="modalApagar" onclick="if(event.target===this)fecharModalApagar()">
@@ -1008,6 +1035,10 @@ try {
     let pedidoContatoId  = null;
     let usuarioAtualId   = null;
     let usuarioAtualNome = null;
+    let usuarioAtualEhLab = false;
+    let pedidosDoUsuario = [];
+    let resumoRelatoriosLab = null;
+    let apenasEncerrados = true;
     let consultaPedidos = 0;
     let pedidosCache = new Map();
     let hojeServidor = '';
@@ -1043,13 +1074,17 @@ try {
     }
 
     /* Abrir painel de pedidos */
-    function abrirPedidos(userId, nome) {
+    function abrirPedidos(userId, nome, ehLaboratorista) {
         const consulta = ++consultaPedidos;
         document.querySelectorAll('.dot-dropdown.open').forEach(d => d.classList.remove('open'));
+        if (usuarioAtualId !== userId) apenasEncerrados = true;
         usuarioAtualId   = userId;
         usuarioAtualNome = nome;
+        usuarioAtualEhLab = ehLaboratorista;
 
-        document.getElementById('panelTitle').textContent = 'Pedidos de ' + nome;
+        document.getElementById('panelTitle').textContent = (ehLaboratorista ? 'Atendimentos de ' : 'Pedidos de ') + nome;
+        document.getElementById('pedidosLabAcoes').hidden = true;
+        document.getElementById('pedidoPessoaHeader').textContent = ehLaboratorista ? 'Aluno' : 'Lab. responsável';
         document.getElementById('pedidosBody').innerHTML  = '<div class="loading-row">Carregando…</div>';
         const panel = document.getElementById('pedidosPanel');
         panel.style.display = 'block';
@@ -1064,12 +1099,38 @@ try {
             .then(data => {
                 if (consulta !== consultaPedidos) return;
                 if (!data.ok) { renderErro(data.erro || 'Erro ao carregar pedidos.'); return; }
-                const ehLaboratorista = data.usuario.tipo_perfil === 'laboratorista';
+                usuarioAtualEhLab = data.usuario.tipo_perfil === 'laboratorista';
+                usuarioAtualNome = data.usuario.nome;
                 hojeServidor = data.hoje || '';
-                document.getElementById('pedidoPessoaHeader').textContent = ehLaboratorista ? 'Aluno' : 'Lab. responsável';
-                renderPedidos(data.pedidos, ehLaboratorista);
+                pedidosDoUsuario = data.pedidos;
+                resumoRelatoriosLab = data.resumo_relatorios;
+                document.getElementById('panelTitle').textContent = (usuarioAtualEhLab ? 'Atendimentos de ' : 'Pedidos de ') + usuarioAtualNome;
+                document.getElementById('pedidoPessoaHeader').textContent = usuarioAtualEhLab ? 'Aluno' : 'Lab. responsável';
+                document.getElementById('pedidosLabAcoes').hidden = !usuarioAtualEhLab;
+                if (usuarioAtualEhLab) filtrarAtendimentos(apenasEncerrados);
+                else renderPedidos(pedidosDoUsuario);
             })
             .catch(() => { if (consulta === consultaPedidos) renderErro('Erro de comunicação.'); });
+    }
+
+    function filtrarAtendimentos(encerrados) {
+        apenasEncerrados = encerrados;
+        document.getElementById('filtroEncerrados').setAttribute('aria-pressed', String(encerrados));
+        document.getElementById('filtroAtendidos').setAttribute('aria-pressed', String(!encerrados));
+        renderPedidos(encerrados ? pedidosDoUsuario.filter(p => p.encerrado_pelo_laboratorista) : pedidosDoUsuario, true);
+    }
+
+    function consultarRelatoriosLaboratorista() {
+        document.getElementById('resumoRelatoriosNome').textContent = usuarioAtualNome;
+        document.getElementById('resumoRelatoriosNumeros').hidden = !resumoRelatoriosLab;
+        document.getElementById('resumoRelatoriosErro').hidden = Boolean(resumoRelatoriosLab);
+        if (resumoRelatoriosLab) {
+            const { gerados, enviados } = resumoRelatoriosLab;
+            document.getElementById('resumoRelatoriosGerados').textContent = gerados;
+            document.getElementById('resumoRelatoriosEnviados').textContent = enviados;
+            document.getElementById('resumoRelatoriosRascunhos').textContent = gerados - enviados;
+        }
+        document.getElementById('resumoRelatoriosDialog').showModal();
     }
 
     function renderErro(msg) {
@@ -1138,8 +1199,10 @@ try {
     function renderPedidos(pedidos, ehLaboratorista = false) {
         pedidosCache = new Map();
         if (!pedidos || pedidos.length === 0) {
-            document.getElementById('pedidosBody').innerHTML =
-                '<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 12px;width:40px;height:40px;color:var(--icone-vazio)"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg><p>Nenhum pedido encontrado para este usuário.</p></div>';
+            const mensagem = ehLaboratorista
+                ? (apenasEncerrados ? 'Este laboratorista ainda não encerrou pedidos.' : 'Nenhum pedido associado a este laboratorista.')
+                : 'Nenhum pedido encontrado para este usuário.';
+            renderErro(mensagem);
             return;
         }
 
@@ -1163,7 +1226,7 @@ try {
             const pedidoId = Number(p.id_pedido);
             pedidosCache.set(pedidoId, p);
 
-            const pessoaLabel = ehLaboratorista ? 'Estudante' : 'Lab. responsável';
+            const pessoaLabel = ehLaboratorista ? 'Aluno' : 'Lab. responsável';
             const btnContatarHtml = podeContatarLab
                 ? `<button type="button" class="contact" onclick="abrirModalContatarLab(${pedidoId})">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -1581,7 +1644,7 @@ try {
                 if (data.ok) {
                     fecharModalApagar();
                     toast('Pedido apagado com sucesso.', 'ok');
-                    if (usuarioAtualId) abrirPedidos(usuarioAtualId, usuarioAtualNome);
+                    if (usuarioAtualId) abrirPedidos(usuarioAtualId, usuarioAtualNome, usuarioAtualEhLab);
                 } else {
                     alert('Erro: ' + (data.erro || 'Erro desconhecido'));
                     btn.disabled = false;
