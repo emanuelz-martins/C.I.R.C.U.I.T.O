@@ -62,12 +62,18 @@ try {
     .breadcrumb a:hover { color: var(--texto-principal); }
     .breadcrumb span { color: var(--texto-placeholder); }
 
+    .notif-page-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+
     .page-title {
         font-size: 2rem;
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 18px;
+        margin: 0;
     }
+    .notif-voltar { display:grid; place-items:center; flex:none; width:42px; height:42px; border:1px solid var(--borda-controle); border-radius:50%; color:var(--texto-principal); background:var(--bg-controle); }
+    .notif-voltar:hover { background:var(--bg-controle-hover); }
+    .notif-voltar:focus-visible { outline:2px solid var(--texto-info-icone); outline-offset:2px; }
+    .notif-voltar svg { width:20px; height:20px; }
 
     .notif-tabs { display:inline-flex; gap:4px; max-width:100%; flex-wrap:wrap; padding:4px; margin-bottom:22px; border:1px solid var(--borda-controle); border-radius:14px; background:var(--bg-controle); }
     .notif-tabs a { display:flex; align-items:center; justify-content:center; gap:7px; padding:8px 13px; border-radius:10px; color:var(--texto-secundario); font-size:.87rem; font-weight:650; text-decoration:none; }
@@ -258,7 +264,12 @@ try {
         <span>Notificações</span>
     </nav>
 
-    <h1 class="page-title">Notificações</h1>
+    <div class="notif-page-header">
+        <h1 class="page-title">Notificações</h1>
+        <a class="notif-voltar" href="./index.php" aria-label="Voltar ao painel do laboratório" title="Voltar ao painel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        </a>
+    </div>
 
     <nav class="notif-tabs" aria-label="Categorias de notificações">
         <?php foreach (['avisos' => 'Avisos do administrador', 'pedidos' => 'Novos pedidos'] as $aba => $rotulo): ?>
