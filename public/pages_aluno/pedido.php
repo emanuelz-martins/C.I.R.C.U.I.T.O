@@ -827,20 +827,26 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     }
 
     /* ── Itens do pedido ──────────────────── */
+    .itens-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 32px;
+    }
+
     .item-card {
         background-color: var(--bg-superficie);
         border: 1px solid var(--borda-card);
-        border-radius: 16px;
-        padding: 20px;
+        border-radius: 14px;
+        padding: 12px 16px;
         display: flex;
         align-items: center;
-        gap: 20px;
-        margin-bottom: 40px;
+        gap: 14px;
     }
 
     .item-img {
-        width: 90px;
-        height: 90px;
+        width: 58px;
+        height: 58px;
         border-radius: 10px;
         background-color: var(--bg-controle);
         object-fit: cover;
@@ -848,8 +854,8 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     }
 
     .item-img-placeholder {
-        width: 90px;
-        height: 90px;
+        width: 58px;
+        height: 58px;
         border-radius: 10px;
         background-color: var(--bg-controle);
         display: flex;
@@ -861,19 +867,20 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
 
     .item-info {
         flex: 1;
+        min-width: 0;
     }
 
     .item-categoria {
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         color: var(--texto-secundario);
-        margin-bottom: 4px;
+        margin-bottom: 2px;
     }
 
     .item-nome {
-        font-size: 1rem;
+        font-size: 0.96rem;
         font-weight: 700;
         color: var(--texto-principal);
-        margin-bottom: 4px;
+        margin-bottom: 0;
     }
 
     .item-descricao {
@@ -882,7 +889,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     }
 
     .item-quantidade {
-        font-size: 1rem;
+        font-size: 0.94rem;
         font-weight: 700;
         color: var(--texto-principal);
         white-space: nowrap;
@@ -1033,23 +1040,28 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
             grid-column: 1 / -1;
         }
 
+        .itens-list {
+            gap: 8px;
+            margin-bottom: 24px;
+        }
+
         .item-card {
-            flex-wrap: wrap;
-            padding: 16px;
-            gap: 14px;
+            padding: 10px 12px;
+            gap: 12px;
         }
 
         .item-img,
         .item-img-placeholder {
-            width: 72px;
-            height: 72px;
+            width: 48px;
+            height: 48px;
+        }
+
+        .item-nome {
+            font-size: 0.9rem;
         }
 
         .item-quantidade {
-            width: 100%;
-            text-align: left;
-            padding-top: 10px;
-            border-top: 1px solid var(--borda-sutil);
+            font-size: 0.85rem;
         }
     }
 </style>
@@ -1209,13 +1221,14 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
     <h2 class="section-title">Itens do pedido</h2>
 
     <?php if (isset($pedido['itens']) && !empty($pedido['itens'])): ?>
+    <div class="itens-list">
     <?php foreach ($pedido['itens'] as $item): ?>
     <?php $itemPedImg = resolverUrlImagem($item['imagem'] ?? ''); ?>
     <div class="item-card">
         <?php if ($itemPedImg !== ''): ?>
             <img src="<?= htmlspecialchars($itemPedImg) ?>" alt="<?= htmlspecialchars($item['nome']) ?>" class="item-img" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
             <div class="item-img-placeholder" style="display:none;">
-                <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"
+                <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
@@ -1223,7 +1236,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
             </div>
         <?php else: ?>
             <div class="item-img-placeholder">
-                <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"
+                <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
@@ -1239,6 +1252,7 @@ $etapa_ativa_barra = $pedido !== null && in_array($pedido['status'] ?? '', ['em-
         <span class="item-quantidade">Quantidade: <?= (int)$item['quantidade'] ?></span>
     </div>
     <?php endforeach; ?>
+    </div>
     <?php else: ?>
     <p style="color: var(--texto-secundario); text-align: center; padding: 20px;">Nenhum item neste pedido.</p>
     <?php endif; ?>
