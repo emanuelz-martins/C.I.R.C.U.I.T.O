@@ -1200,7 +1200,7 @@ $status_map = [
 ?>
 
 <link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
-<link rel="stylesheet" href="../assets/css/pedidos-agrupados.css?v=1">
+<link rel="stylesheet" href="../assets/css/pedidos-agrupados.css?v=2">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -3828,7 +3828,8 @@ $status_map = [
                     <svg class="pedido-grupo-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
             </div>
-            <div class="pedido-grupo-capa">
+            <div class="pedido-grupo-corpo">
+                <div class="pedido-grupo-capa">
         <?php endif; ?>
         <?php foreach ($pedidosAluno as $indicePedido => $p):
             $status     = $p['status_pedido'] ?? 'pendente';
@@ -4303,13 +4304,14 @@ $status_map = [
             </div>
         </div>
         <?php if ($temPilha && $indicePedido === 0): ?>
-            </div>
-            <div class="pedido-grupo-revelar" id="pedidos-aluno-<?= $idEstudante ?>">
-                <div class="pedido-grupo-janela">
-                    <div class="pedido-grupo-outros">
+                </div>
+                <div class="pedido-grupo-revelar" id="pedidos-aluno-<?= $idEstudante ?>">
+                    <div class="pedido-grupo-janela">
+                        <div class="pedido-grupo-outros">
         <?php endif; ?>
         <?php endforeach; ?>
         <?php if ($temPilha): ?>
+                        </div>
                     </div>
                 </div>
             </div>
