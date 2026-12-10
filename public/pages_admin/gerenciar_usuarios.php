@@ -1161,6 +1161,7 @@ require_once '../includes/header.php';
     .perfil-overlay.overlay-top { z-index: 230; }
     .perfil-btn-remover { color: var(--cor-erro); }
     #removerUsuarioModal { margin: auto; max-width: min(480px, calc(100% - 32px)); color: var(--texto-principal); }
+    #removerUsuarioModal:not([open]) { display: none; }
     #removerUsuarioModal::backdrop { background: rgba(0, 0, 0, .6); }
     .remover-total-label { display: flex; gap: 10px; align-items: start; margin: 18px 0 8px; }
     #removerUsuarioModal input[type="checkbox"] { width: 16px; margin-top: 3px; }
@@ -1602,6 +1603,13 @@ require_once '../includes/header.php';
                         <?php endif; ?>
                     </button>
 
+                    <button type="button" class="danger" onclick="abrirRemocaoUsuario(this)" aria-haspopup="dialog" aria-controls="removerUsuarioModal">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 6h18M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
+                        </svg>
+                        Remover usuário
+                    </button>
                 </div>
             </div>
 
@@ -1854,7 +1862,6 @@ require_once '../includes/header.php';
         </div>
 
         <div class="perfil-modal-actions">
-            <button type="button" class="perfil-btn-cancel perfil-btn-remover" onclick="abrirRemocaoUsuario()">Remover usuário</button>
             <button type="button" class="perfil-btn-cancel" onclick="closeEditModal()">Fechar</button>
         </div>
     </div>
@@ -1862,6 +1869,7 @@ require_once '../includes/header.php';
 
 <dialog id="removerUsuarioModal" class="perfil-modal perfil-modal-sm" aria-labelledby="removerUsuarioTitulo">
     <form id="removerUsuarioForm">
+        <input type="hidden" name="id_user">
         <div class="perfil-modal-header">
             <div>
                 <h2 id="removerUsuarioTitulo">Remover usuário</h2>
@@ -2424,23 +2432,42 @@ function closeEditModalOnBackdrop(e) {
     if (e.target === document.getElementById('editModal')) closeEditModal();
 }
 
-function abrirRemocaoUsuario() {
-    if (!editUserId) return;
-    document.getElementById('removerUsuarioForm').reset();
-    document.getElementById('removerUsuarioNome').textContent = editUserData.nome;
+const modalRemocao = document.getElementById('removerUsuarioModal');
+const formRemocao = document.getElementById('removerUsuarioForm');
+const confirmarRemocao = formRemocao.querySelector('[type="submit"]');
+let botaoAcoesRemocao = null;
+
+function abrirRemocaoUsuario(gatilho) {
+    const conta = gatilho.closest('.user-card');
+    if (!conta?.dataset.userId || modalRemocao.open) return;
+    botaoAcoesRemocao = conta.querySelector('.menu-wrap .btn-menu');
+    closeAllMenus();
+    formRemocao.reset();
+    formRemocao.elements.id_user.value = conta.dataset.userId;
+    document.getElementById('removerUsuarioNome').textContent = conta.querySelector('.user-nome').textContent.trim();
     document.getElementById('removerUsuarioErro').className = 'perfil-notice';
-    document.getElementById('removerUsuarioModal').showModal();
+    modalRemocao.showModal();
 }
 
-document.getElementById('removerUsuarioForm').addEventListener('submit', async event => {
+modalRemocao.addEventListener('cancel', event => {
+    if (confirmarRemocao.disabled) event.preventDefault();
+});
+
+modalRemocao.addEventListener('close', () => {
+    formRemocao.elements.id_user.value = '';
+    botaoAcoesRemocao?.focus({ preventScroll: true });
+});
+
+formRemocao.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!editUserId) return;
     const form = event.currentTarget;
+    const idUsuario = form.elements.id_user.value;
+    if (!modalRemocao.open || !idUsuario || confirmarRemocao.disabled) return;
     const controles = [...form.elements];
     const erro = document.getElementById('removerUsuarioErro');
     const dados = new FormData();
     dados.set('action', 'remove_user');
-    dados.set('id_user', String(editUserId));
+    dados.set('id_user', idUsuario);
     dados.set('total', form.elements.total.checked ? '1' : '0');
     controles.forEach(controle => controle.disabled = true);
     erro.className = 'perfil-notice';
