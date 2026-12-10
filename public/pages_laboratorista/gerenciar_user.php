@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         // A lista mostra alunos; o mesmo limite vale para IDs enviados manualmente.
         if ($atorPerfil !== 'admin' && $_POST['action'] !== 'toggle_preblock') {
-            $alvo = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id');
+            $alvo = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id AND removido_em IS NULL');
             $alvo->execute(['id' => $id_user]);
             if ($alvo->fetchColumn() !== 'estudante') {
                 negarAcesso(403, 'Laboratoristas só podem gerenciar alunos.');
@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
             $pdo->beginTransaction();
             $stmtStatus = $pdo->prepare('SELECT nome, tipo_perfil, bloqueado, pre_bloqueado_manual, pre_bloqueio_motivo,
-                pre_bloqueado_por_nome, pre_bloqueado_por_tipo FROM Usuario WHERE id_user = :id FOR UPDATE');
+                pre_bloqueado_por_nome, pre_bloqueado_por_tipo FROM Usuario WHERE id_user = :id AND removido_em IS NULL FOR UPDATE');
             $stmtStatus->execute(['id' => $id_user]);
             $row = $stmtStatus->fetch();
 
@@ -127,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         /* ── Mandar aviso (hierarquia: Laboratorista envia somente para Estudante) ── */
         if ($_POST['action'] === 'send_notice') {
-            $stmtDestLab = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id LIMIT 1');
+            $stmtDestLab = $pdo->prepare('SELECT tipo_perfil FROM Usuario WHERE id_user = :id AND removido_em IS NULL LIMIT 1');
             $stmtDestLab->execute(['id' => $id_user]);
             $perfilDestLab = $stmtDestLab->fetchColumn();
             if ($perfilDestLab === false) {
@@ -203,7 +203,7 @@ try {
     $sql    = "SELECT id_user, nome, matricula, tipo_perfil, forma_login, google_sub, cadastro_sigaa, bloqueado, foto_perfil,
                       pre_bloqueado_manual, pre_bloqueio_motivo, pre_bloqueado_por_nome, pre_bloqueado_por_tipo
                FROM   Usuario
-               WHERE  tipo_perfil = 'estudante' AND id_user <> :ator_id";
+               WHERE  removido_em IS NULL AND tipo_perfil = 'estudante' AND id_user <> :ator_id";
     $params = ['ator_id' => $atorId];
 
     if ($search !== '') {

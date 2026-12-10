@@ -75,7 +75,7 @@ function atualizarPerfilComFoto(PDO $pdo, int $usuario, array $campos, array $pa
 {
     $atualizar = static function (array $atribuicoes, array $valores) use ($pdo, $usuario): void {
         if ($atribuicoes) {
-            $pdo->prepare('UPDATE Usuario SET ' . implode(', ', $atribuicoes) . ' WHERE id_user = :id')
+            $pdo->prepare('UPDATE Usuario SET ' . implode(', ', $atribuicoes) . ' WHERE id_user = :id AND removido_em IS NULL')
                 ->execute(['id' => $usuario] + $valores);
         }
     };
@@ -94,7 +94,7 @@ function atualizarPerfilComFoto(PDO $pdo, int $usuario, array $campos, array $pa
     $movida = false;
     $pdo->beginTransaction();
     try {
-        $stmt = $pdo->prepare('SELECT foto_perfil FROM Usuario WHERE id_user = ? FOR UPDATE');
+        $stmt = $pdo->prepare('SELECT foto_perfil FROM Usuario WHERE id_user = ? AND removido_em IS NULL FOR UPDATE');
         $stmt->execute([$usuario]);
         $antiga = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($antiga === false) {

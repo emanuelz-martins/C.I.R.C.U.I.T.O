@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS Usuario (
     turma                 VARCHAR(100)       NULL,
     descricao             TEXT               NULL,
     bloqueado             TINYINT(1)     NOT NULL DEFAULT 0,
+    removido_em           DATETIME           NULL,
     pre_bloqueado_manual   TINYINT(1)     NOT NULL DEFAULT 0,
     pre_bloqueio_motivo    TEXT               NULL,
     pre_bloqueado_por_nome VARCHAR(150)       NULL,
@@ -112,6 +113,14 @@ CREATE TABLE IF NOT EXISTS Configuracao_Pedidos (
     limite_ativos INT UNSIGNED NOT NULL DEFAULT 5,
     PRIMARY KEY (id_configuracao)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Retencao_Historicos (
+    id_configuracao TINYINT UNSIGNED NOT NULL,
+    ultima_limpeza DATETIME NOT NULL,
+    PRIMARY KEY (id_configuracao)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO Retencao_Historicos (id_configuracao, ultima_limpeza) VALUES (1, '1970-01-02 00:00:00');
 
 -- ------------------------------------------------------------
 -- Movimentacao_Estoque
@@ -372,6 +381,15 @@ DEALLOCATE PREPARE stmt;
 -- Google usa google_sub e um login técnico próprio.
 -- ------------------------------------------------------------
 ALTER TABLE Usuario ALTER COLUMN tipo_perfil SET DEFAULT 'estudante';
+
+SET @circuito_ddl = IF(
+    EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Usuario' AND COLUMN_NAME = 'removido_em'),
+    'SELECT 1',
+    'ALTER TABLE Usuario ADD COLUMN removido_em DATETIME NULL'
+);
+PREPARE circuito_stmt FROM @circuito_ddl;
+EXECUTE circuito_stmt;
+DEALLOCATE PREPARE circuito_stmt;
 
 SET @circuito_ddl = IF(
     EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Usuario' AND COLUMN_NAME = 'forma_login'),

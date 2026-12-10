@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../src/config/database.php';
 require_once __DIR__ . '/../../src/services/sessao.php';
 require_once __DIR__ . '/../../src/services/visualizacao_admin.php';
 require_once __DIR__ . '/../../src/services/url_imagem.php';
+require_once __DIR__ . '/../../src/services/retencao_historicos.php';
 
 iniciarSessaoSegura();
 
@@ -74,8 +75,9 @@ function checkAccess(string|array $allowed_roles): void
     }
 
     try {
-        $stmt = db()->prepare('SELECT nome, login, tipo_perfil, bloqueado, forma_login, google_sub,
-            email, email_verificado_em, nome_confirmado_em, cadastro_sigaa FROM Usuario WHERE id_user = :id');
+        $pdo = db();
+        $stmt = $pdo->prepare('SELECT nome, login, tipo_perfil, bloqueado, forma_login, google_sub,
+            email, email_verificado_em, nome_confirmado_em, cadastro_sigaa FROM Usuario WHERE id_user = :id AND removido_em IS NULL');
         $stmt->execute(['id' => (int) ($_SESSION['auth_user']['id'] ?? 0)]);
         $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
     } catch (Throwable) {
@@ -103,6 +105,15 @@ function checkAccess(string|array $allowed_roles): void
 
     if (!in_array($usuario['tipo_perfil'], (array) $allowed_roles, true)) {
         negarAcesso(403, 'Acesso negado. Você não tem permissão para acessar esta página.');
+    }
+
+    if ((int) ($_SESSION['ultima_verificacao_historicos'] ?? 0) < time() - 600) {
+        $_SESSION['ultima_verificacao_historicos'] = time();
+        try {
+            limparHistoricosVencidos($pdo);
+        } catch (Throwable $erro) {
+            error_log('Limpeza dos históricos: ' . $erro::class . ' (' . $erro->getCode() . ')');
+        }
     }
 
     // A regra vale também para requisições POST diretas: fechar o aviso não libera pedidos.

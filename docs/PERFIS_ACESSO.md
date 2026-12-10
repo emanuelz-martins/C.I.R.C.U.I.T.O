@@ -82,6 +82,18 @@ CSRF e grava autor, alvo e perfis anterior/novo em `Log_Auditoria`.
 Para alterar o próprio perfil, é necessário outro administrador; essa regra
 evita que o único administrador remova seu próprio acesso.
 
+Em **Gerenciar usuários → Editar perfil**, **Remover usuário** encerra o acesso
+e retira a conta das listas de gestão. A opção **Excluir também os dados da
+conta** apaga perfil, credenciais, carrinho, notificações e preferências. Os
+pedidos, movimentações de estoque e relatórios permanecem vinculados ao
+registro da conta removida. Pedidos em atendimento por um laboratorista
+removido ficam disponíveis para a equipe do laboratório.
+
+O histórico de ações do administrador e as notificações lidas sem resposta
+pendente expiram após 30 dias. O perfil do aluno exibe pedidos encerrados dos
+últimos 30 dias e todos os pedidos ainda ativos. A limpeza roda no acesso ao
+sistema e, na produção, também diariamente pelo GitHub Actions.
+
 ## Banco existente e XAMPP
 
 O [`schema.sql`](../src/database/seeds/schema.sql) reúne a estrutura atual e os

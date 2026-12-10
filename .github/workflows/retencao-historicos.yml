@@ -1,0 +1,21 @@
+name: Limpar históricos expirados
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  limpar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Limpar históricos pelo servidor de produção
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.CIRCUITO_HOST }}
+          username: ${{ secrets.CIRCUITO_USER }}
+          password: ${{ secrets.CIRCUITO_SENHA }}
+          script: php "$HOME/www/src/cli/limpar_historicos.php"

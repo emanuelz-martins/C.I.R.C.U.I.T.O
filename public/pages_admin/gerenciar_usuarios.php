@@ -7,6 +7,7 @@ require_once '../includes/pre_bloqueio_aluno.php';
 require_once '../../src/services/avisos_fixados.php';
 require_once '../../src/services/foto_perfil.php';
 require_once '../../src/services/usuarios.php';
+require_once '../../src/services/remocao_usuario.php';
 require_once '../../src/services/auditoria_admin.php';
 require_once '../../src/services/schema_compat.php';
 $_SESSION['csrf_avisos'] ??= bin2hex(random_bytes(32));
@@ -54,6 +55,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
         }
 
+        if ($_POST['action'] === 'remove_user') {
+            if (!in_array($_POST['total'] ?? null, ['0', '1'], true)) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => 'Selecione um tipo de remoção válido.']);
+                exit;
+            }
+            try {
+                removerUsuario($pdo, (int) ($authUser['id'] ?? 0), $id_user, $_POST['total'] === '1', (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+                echo json_encode(['ok' => true]);
+            } catch (DomainException $erro) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => $erro->getMessage()]);
+            } catch (Throwable $erro) {
+                http_response_code(500);
+                error_log('Remoção de usuário: ' . $erro::class . ' (' . $erro->getCode() . ')');
+                echo json_encode(['ok' => false, 'error' => 'Não foi possível remover este usuário.']);
+            }
+            exit;
+        }
+
         /* ── Banir / Remover banimento ── */
         if ($_POST['action'] === 'toggle_block') {
             if ($id_user === (int) ($authUser['id'] ?? 0)) {
@@ -61,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 echo json_encode(['ok' => false, 'error' => 'Você não pode banir a própria conta.']);
                 exit;
             }
-            $stmtUser = $pdo->prepare('SELECT nome, bloqueado, pre_bloqueado_manual, pre_bloqueado_por_nome, pre_bloqueado_por_tipo FROM Usuario WHERE id_user = :id LIMIT 1');
+            $stmtUser = $pdo->prepare('SELECT nome, bloqueado, pre_bloqueado_manual, pre_bloqueado_por_nome, pre_bloqueado_por_tipo FROM Usuario WHERE id_user = :id AND removido_em IS NULL LIMIT 1');
             $stmtUser->execute(['id' => $id_user]);
             $userRow = $stmtUser->fetch();
 
@@ -99,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     }
                 }
 
-                $pdo->prepare('UPDATE Usuario SET bloqueado = 0 WHERE id_user = :id')
+                $pdo->prepare('UPDATE Usuario SET bloqueado = 0 WHERE id_user = :id AND removido_em IS NULL')
                     ->execute(['id' => $id_user]);
 
                 registrarAuditoriaAdmin(
@@ -174,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if ($_POST['action'] === 'toggle_preblock') {
             $motivo = trim((string) ($_POST['motivo'] ?? ''));
 
-            $stmtStatus = $pdo->prepare('SELECT nome, pre_bloqueado_manual FROM Usuario WHERE id_user = :id LIMIT 1');
+            $stmtStatus = $pdo->prepare('SELECT nome, pre_bloqueado_manual FROM Usuario WHERE id_user = :id AND removido_em IS NULL LIMIT 1');
             $stmtStatus->execute(['id' => $id_user]);
             $row = $stmtStatus->fetch();
 
@@ -268,7 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         /* ── Mandar aviso (hierarquia: Administrador envia somente para Laboratorista) ── */
         if ($_POST['action'] === 'send_notice') {
-            $stmtDestAviso = $pdo->prepare('SELECT nome, tipo_perfil FROM Usuario WHERE id_user = ? LIMIT 1');
+            $stmtDestAviso = $pdo->prepare('SELECT nome, tipo_perfil FROM Usuario WHERE id_user = ? AND removido_em IS NULL LIMIT 1');
             $stmtDestAviso->execute([$id_user]);
             $destAvisoRow = $stmtDestAviso->fetch(PDO::FETCH_ASSOC);
             if (!$destAvisoRow) {
@@ -358,7 +379,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 }
             }
 
-            $identidadeStmt = $pdo->prepare('SELECT google_sub, email FROM Usuario WHERE id_user = ?');
+            $identidadeStmt = $pdo->prepare('SELECT google_sub, email FROM Usuario WHERE id_user = ? AND removido_em IS NULL');
             $identidadeStmt->execute([$id_user]);
             $identidadeAtual = $identidadeStmt->fetch();
             if (!$identidadeAtual) {
@@ -509,7 +530,7 @@ try {
     }
 
     $atorId = (int) ($_SESSION['auth_user']['id'] ?? 0);
-    $sql    = 'SELECT ' . implode(', ', $selectCols) . " FROM Usuario WHERE tipo_perfil IN ('estudante', 'laboratorista', 'admin') AND id_user <> :ator_id";
+    $sql    = 'SELECT ' . implode(', ', $selectCols) . " FROM Usuario WHERE removido_em IS NULL AND tipo_perfil IN ('estudante', 'laboratorista', 'admin') AND id_user <> :ator_id";
     $params = ['ator_id' => $atorId];
 
     if ($perfisFiltro) {
@@ -1138,6 +1159,12 @@ require_once '../includes/header.php';
     /* ── Fluxo Editar Perfil do Usuário (aviso + resumo com lápis + ícone e-mail + sub-aba) ── */
     .perfil-modal.perfil-modal-sm { max-width: 480px; }
     .perfil-overlay.overlay-top { z-index: 230; }
+    .perfil-btn-remover { color: var(--cor-erro); }
+    #removerUsuarioModal { margin: auto; max-width: min(480px, calc(100% - 32px)); color: var(--texto-principal); }
+    #removerUsuarioModal::backdrop { background: rgba(0, 0, 0, .6); }
+    .remover-total-label { display: flex; gap: 10px; align-items: start; margin: 18px 0 8px; }
+    #removerUsuarioModal input[type="checkbox"] { width: 16px; margin-top: 3px; }
+    .remover-total-ajuda { font-size: .85rem; color: var(--texto-secundario); margin-bottom: 16px; }
     .edit-aviso-box {
         display: flex;
         gap: 14px;
@@ -1827,10 +1854,32 @@ require_once '../includes/header.php';
         </div>
 
         <div class="perfil-modal-actions">
+            <button type="button" class="perfil-btn-cancel perfil-btn-remover" onclick="abrirRemocaoUsuario()">Remover usuário</button>
             <button type="button" class="perfil-btn-cancel" onclick="closeEditModal()">Fechar</button>
         </div>
     </div>
 </div>
+
+<dialog id="removerUsuarioModal" class="perfil-modal perfil-modal-sm" aria-labelledby="removerUsuarioTitulo">
+    <form id="removerUsuarioForm">
+        <div class="perfil-modal-header">
+            <div>
+                <h2 id="removerUsuarioTitulo">Remover usuário</h2>
+                <p>A conta de <strong id="removerUsuarioNome"></strong> perderá o acesso. Pedidos e relatórios serão preservados.</p>
+            </div>
+        </div>
+        <label class="remover-total-label">
+            <input type="checkbox" name="total" aria-describedby="removerUsuarioAjuda">
+            <span>Excluir também os dados da conta</span>
+        </label>
+        <p class="remover-total-ajuda" id="removerUsuarioAjuda">Apaga os dados do perfil, carrinho e preferências. A exclusão é permanente.</p>
+        <p class="perfil-notice" id="removerUsuarioErro" role="alert"></p>
+        <div class="perfil-modal-actions">
+            <button type="button" class="perfil-btn-cancel" onclick="document.getElementById('removerUsuarioModal').close()" autofocus>Cancelar</button>
+            <button type="submit" class="perfil-btn-cancel perfil-btn-remover">Confirmar remoção</button>
+        </div>
+    </form>
+</dialog>
 
 <!-- ══════════════════ SUB-ABA: EDITAR NOME OU MATRÍCULA ══════════════════ -->
 <div class="perfil-overlay overlay-top" id="editFieldModal" onclick="if (event.target === this) closeEditFieldModal()">
@@ -2374,6 +2423,38 @@ function closeEditModal() {
 function closeEditModalOnBackdrop(e) {
     if (e.target === document.getElementById('editModal')) closeEditModal();
 }
+
+function abrirRemocaoUsuario() {
+    if (!editUserId) return;
+    document.getElementById('removerUsuarioForm').reset();
+    document.getElementById('removerUsuarioNome').textContent = editUserData.nome;
+    document.getElementById('removerUsuarioErro').className = 'perfil-notice';
+    document.getElementById('removerUsuarioModal').showModal();
+}
+
+document.getElementById('removerUsuarioForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!editUserId) return;
+    const form = event.currentTarget;
+    const controles = [...form.elements];
+    const erro = document.getElementById('removerUsuarioErro');
+    const dados = new FormData();
+    dados.set('action', 'remove_user');
+    dados.set('id_user', String(editUserId));
+    dados.set('total', form.elements.total.checked ? '1' : '0');
+    controles.forEach(controle => controle.disabled = true);
+    erro.className = 'perfil-notice';
+    try {
+        const resposta = await fetch('', { method: 'POST', headers: { 'X-CSRF-Token': csrfAvisos, Accept: 'application/json' }, body: dados });
+        const resultado = await resposta.json();
+        if (!resposta.ok || !resultado.ok) throw new Error(resultado.error || 'Não foi possível remover este usuário.');
+        window.location.reload();
+    } catch (falha) {
+        erro.className = 'perfil-notice erro';
+        erro.textContent = falha.message;
+        controles.forEach(controle => controle.disabled = false);
+    }
+});
 
 function openEditMailto() {
     const email = (editUserData.email || '').replace(/[\r\n\s]+/g, '');

@@ -16,6 +16,7 @@
 
     var STORAGE_KEY = 'circuito_admin_nav_historico_' + adminId;
     var LIMITE_ITENS = 100;
+    var VALIDADE_MS = 30 * 24 * 60 * 60 * 1000;
 
     function pad2(n) {
         return n < 10 ? '0' + n : String(n);
@@ -37,7 +38,11 @@
             var bruto = window.localStorage.getItem(STORAGE_KEY);
             if (!bruto) return [];
             var lista = JSON.parse(bruto);
-            return Array.isArray(lista) ? lista : [];
+            if (!Array.isArray(lista)) return [];
+            var corte = Date.now() - VALIDADE_MS;
+            var recentes = lista.filter(function (evento) { return Number(evento?.ts) >= corte; });
+            if (recentes.length !== lista.length) salvar(recentes);
+            return recentes;
         } catch (e) {
             return [];
         }
