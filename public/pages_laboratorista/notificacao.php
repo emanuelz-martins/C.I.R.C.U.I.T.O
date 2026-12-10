@@ -12,6 +12,8 @@ require_once '../includes/header.php';
 $notificacoes = [];
 $db_ok        = false;
 $id_usuario   = $_SESSION['auth_user']['id'] ?? null;
+$abaPedidos = ($_GET['aba'] ?? '') === 'pedidos';
+$resumoGrupos = ['avisos' => 0, 'pedidos' => 0];
 
 try {
     $pdo = db();
@@ -23,14 +25,18 @@ try {
     ]);
 
     if ($id_usuario) {
+        $filtroTipo = $abaPedidos ? 'tipo = :tipo_pedido' : "tipo IN ('aviso_adm', 'aviso')";
+        $params = ['id_user' => $id_usuario];
+        if ($abaPedidos) $params['tipo_pedido'] = NOTIFICACAO_NOVO_PEDIDO_LAB;
         $stmt = $pdo->prepare("
             SELECT id_not, titulo, mensagem, tipo, humor, lida, data, id_pedido
             FROM Notificacao
-            WHERE id_user = :id_user AND tipo IN ('aviso_adm', 'aviso')
-            ORDER BY data DESC
+            WHERE id_user = :id_user AND {$filtroTipo}
+            ORDER BY data DESC, id_not DESC
         ");
-        $stmt->execute(['id_user' => $id_usuario]);
+        $stmt->execute($params);
         $notificacoes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $resumoGrupos = resumoNotificacoesNaoLidas($pdo, (int) $id_usuario, (string) $_SESSION['auth_user']['perfil']);
     }
 
     $db_ok = true;
@@ -56,13 +62,25 @@ try {
     .breadcrumb a:hover { color: var(--texto-principal); }
     .breadcrumb span { color: var(--texto-placeholder); }
 
+    .notif-page-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+
     .page-title {
         font-size: 2rem;
         font-weight: 800;
         color: var(--texto-principal);
-        margin-bottom: 32px;
+        margin: 0;
     }
+    .notif-voltar { display:grid; place-items:center; flex:none; width:42px; height:42px; border:1px solid var(--borda-controle); border-radius:50%; color:var(--texto-principal); background:var(--bg-controle); }
+    .notif-voltar:hover { background:var(--bg-controle-hover); }
+    .notif-voltar:focus-visible { outline:2px solid var(--texto-info-icone); outline-offset:2px; }
+    .notif-voltar svg { width:20px; height:20px; }
 
+    .notif-tabs { display:inline-flex; gap:4px; max-width:100%; flex-wrap:wrap; padding:4px; margin-bottom:22px; border:1px solid var(--borda-controle); border-radius:14px; background:var(--bg-controle); }
+    .notif-tabs a { display:flex; align-items:center; justify-content:center; gap:7px; padding:8px 13px; border-radius:10px; color:var(--texto-secundario); font-size:.87rem; font-weight:650; text-decoration:none; }
+    .notif-tabs a[aria-current="page"] { color:var(--texto-acao-primaria); background:var(--bg-acao-primaria); }
+    .notif-tabs a:focus-visible { outline:2px solid var(--texto-info-icone); outline-offset:2px; }
+    .notif-tabs .notif-count-badge { margin:0; }
+    .notif-tabs .notif-count-badge[hidden] { display:none; }
     .notif-list { display: flex; flex-direction: column; gap: 12px; }
 
     .notif-card {
@@ -189,6 +207,8 @@ try {
 
     @media (max-width: 600px) {
         .main { padding: 32px 16px 60px; }
+        .notif-tabs a { flex:1; }
+        .notif-card { padding:16px; gap:12px; }
     }
 </style>
 </head>
@@ -244,7 +264,23 @@ try {
         <span>Notificações</span>
     </nav>
 
-    <h1 class="page-title">Avisos do Administrador</h1>
+    <div class="notif-page-header">
+        <h1 class="page-title">Notificações</h1>
+        <a class="notif-voltar" href="./index.php" aria-label="Voltar ao painel do laboratório" title="Voltar ao painel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        </a>
+    </div>
+
+    <nav class="notif-tabs" aria-label="Categorias de notificações">
+        <?php foreach (['avisos' => 'Avisos do administrador', 'pedidos' => 'Novos pedidos'] as $aba => $rotulo): ?>
+            <?php $quantidade = $resumoGrupos[$aba]; ?>
+            <a href="?aba=<?= $aba ?>"<?= ($aba === 'pedidos') === $abaPedidos ? ' aria-current="page"' : '' ?>>
+                <?= $rotulo ?>
+                <span class="notif-count-badge" data-notificacoes-grupo="<?= $aba ?>" aria-label="<?= $quantidade ?> não lidas"<?= $quantidade ? '' : ' hidden' ?>><?= $quantidade ?></span>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+    <p class="error-banner" id="notifErroAcao" role="alert" hidden></p>
 
     <?php if (!$db_ok): ?>
         <div class="error-banner">Banco de dados indisponível no momento.</div>
@@ -255,7 +291,7 @@ try {
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
             </svg>
-            <p>Nenhuma notificação do administrador por enquanto.</p>
+            <p><?= $abaPedidos ? 'Nenhum novo pedido por enquanto.' : 'Nenhum aviso do administrador por enquanto.' ?></p>
         </div>
     <?php else: ?>
         <div class="notif-list" id="notifList">
@@ -270,7 +306,12 @@ try {
         ?>
         <div class="notif-card <?= $lida ? '' : 'nao-lida' ?>" id="notif-<?= $idNot ?>" data-notif-id="<?= $idNot ?>">
             <div class="notif-icon">
-                <?php if (!empty($n['humor']) && in_array($n['humor'], ['feliz', 'neutro', 'triste'], true)):
+                <?php if ($abaPedidos): ?>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="15" rx="2"/>
+                    <path d="M3 9h18M9 13h6"/>
+                </svg>
+                <?php elseif (!empty($n['humor']) && in_array($n['humor'], ['feliz', 'neutro', 'triste'], true)):
                     [$corHumor, $bocaHumor] = match ($n['humor']) {
                         'feliz'  => ['var(--cor-sucesso)', '<path d="M9 14c.8 1 5.2 1 6 0"/>'],
                         'triste' => ['var(--cor-erro)', '<path d="M9 15c.8-1 5.2-1 6 0"/>'],
@@ -309,7 +350,7 @@ try {
                 <p class="notif-msg"><?= htmlspecialchars(trim($texto['mensagem']), ENT_QUOTES, 'UTF-8') ?></p>
 
                 <?php if ($idPedido): ?>
-                <a class="notif-pedido-link" href="./acessar.php?pedido=<?= $idPedido ?>" target="_blank">
+                <a class="notif-pedido-link" href="./acessar.php?pedido=<?= $idPedido ?>" target="_blank" rel="noopener">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -317,7 +358,7 @@ try {
                         <line x1="8"  y1="2" x2="8"  y2="6"/>
                         <line x1="3"  y1="10" x2="21" y2="10"/>
                     </svg>
-                    Clique aqui para ver o Pedido #<?= $idPedido ?>
+                    Ver pedido
                 </a>
                 <?php endif; ?>
 
@@ -354,36 +395,32 @@ try {
                 marcacaoIniciada = true;
                 return;
             }
-            const ids = naoLidas.map(card => card.dataset.notifId).filter(Boolean);
             marcacaoIniciada = true;
 
             try {
-                const fd = new FormData();
-                fd.append('acao', 'marcar_todas_lidas');
-                if (ids.length > 0) fd.append('ids', ids.join(','));
                 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-                const res = await fetch('../api/notificacao_lab_action.php', {
-                    method: 'POST',
-                    body: fd,
-                    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
-                    keepalive: true,
-                });
-                const data = await res.json();
-                if (!res.ok || !data.ok) {
-                    marcacaoIniciada = false;
-                    return;
-                }
-                if (data.resumo) {
-                    document.dispatchEvent(new CustomEvent('notificacoes:atualizadas', { detail: data.resumo }));
-                }
-                setTimeout(() => {
-                    naoLidas.forEach(card => {
-                        if (!card.isConnected) return;
-                        card.classList.remove('nao-lida');
-                        const dot = card.querySelector('.notif-unread-dot');
-                        if (dot) dot.remove();
+                for (let inicio = 0; inicio < naoLidas.length; inicio += 500) {
+                    const lote = naoLidas.slice(inicio, inicio + 500);
+                    const fd = new FormData();
+                    fd.append('acao', 'marcar_todas_lidas');
+                    fd.append('grupo', '<?= $abaPedidos ? 'novos_pedidos' : 'avisos' ?>');
+                    fd.append('ids', lote.map(card => card.dataset.notifId).join(','));
+                    const res = await fetch('../api/notificacao_lab_action.php', {
+                        method: 'POST',
+                        body: fd,
+                        headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+                        keepalive: true,
                     });
-                }, 900);
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) throw new Error();
+                    if (data.resumo) {
+                        document.dispatchEvent(new CustomEvent('notificacoes:atualizadas', { detail: data.resumo }));
+                    }
+                    setTimeout(() => lote.forEach(card => {
+                        card.classList.remove('nao-lida');
+                        card.querySelector('.notif-unread-dot')?.remove();
+                    }), 900);
+                }
             } catch {
                 marcacaoIniciada = false;
             }
@@ -402,6 +439,8 @@ try {
     function excluirNotif(btn, id) {
         if (!confirm('Remover esta notificação?')) return;
         btn.disabled = true;
+        const erro = document.getElementById('notifErroAcao');
+        erro.hidden = true;
         const fd = new FormData();
         fd.append('acao', 'excluir');
         fd.append('id', id);
@@ -412,7 +451,11 @@ try {
             headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
             body: fd,
         })
-            .then(r => r.json())
+            .then(async r => {
+                const data = await r.json();
+                if (!r.ok || !data.ok) throw new Error();
+                return data;
+            })
             .then(data => {
                 if (data.ok) {
                     if (data.resumo) {
@@ -428,6 +471,11 @@ try {
                         }
                     }, 300);
                 }
+            })
+            .catch(() => {
+                btn.disabled = false;
+                erro.textContent = 'Não foi possível remover a notificação. Tente novamente.';
+                erro.hidden = false;
             });
     }
 </script>

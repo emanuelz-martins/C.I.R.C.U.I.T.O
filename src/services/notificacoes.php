@@ -1,13 +1,39 @@
 <?php
 declare(strict_types=1);
 
+const NOTIFICACAO_NOVO_PEDIDO_LAB = 'novo_pedido_lab';
+
+/** Grava uma cópia por laboratorista ativo, dentro da transação do pedido. */
+function notificarLaboratoristasNovoPedido(PDO $pdo, int $idPedido, string $titulo, string $mensagem): int
+{
+    $stmtLabs = $pdo->prepare("
+        SELECT lab.id_user
+        FROM Usuario lab
+        WHERE lab.tipo_perfil = 'laboratorista' AND COALESCE(lab.bloqueado, 0) = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM Notificacao n
+              WHERE n.id_user = lab.id_user AND n.id_pedido = ? AND n.tipo = ?
+          )
+        ORDER BY lab.id_user
+    ");
+    $stmtLabs->execute([$idPedido, NOTIFICACAO_NOVO_PEDIDO_LAB]);
+    $destinatarios = $stmtLabs->fetchAll(PDO::FETCH_COLUMN);
+    $inserir = $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo, id_pedido, lida) VALUES (?, ?, ?, ?, ?, 0)');
+    foreach ($destinatarios as $idLab) {
+        $inserir->execute([$idLab, $titulo, $mensagem, NOTIFICACAO_NOVO_PEDIDO_LAB, $idPedido]);
+    }
+    return count($destinatarios);
+}
+
 function resumoNotificacoesNaoLidas(PDO $pdo, int $idUsuario, string $perfil): array
 {
     $sql = "SELECT
         SUM(CASE WHEN tipo IN ('aviso', 'aviso_adm') THEN 1 ELSE 0 END) AS avisos,
         SUM(CASE WHEN tipo IN ('aviso', 'aviso_adm') THEN 0 ELSE 1 END) AS pedidos
         FROM Notificacao WHERE id_user = :id AND COALESCE(lida, 0) = 0";
-    if ($perfil === 'laboratorista') $sql .= " AND tipo IN ('aviso', 'aviso_adm')";
+    $tipoNovo = NOTIFICACAO_NOVO_PEDIDO_LAB;
+    if ($perfil === 'laboratorista') $sql .= " AND tipo IN ('aviso', 'aviso_adm', '{$tipoNovo}')";
+    if ($perfil === 'estudante') $sql .= " AND (tipo IS NULL OR tipo <> '{$tipoNovo}')";
     $stmt = $pdo->prepare($sql);
     $stmt->execute(['id' => $idUsuario]);
     $contagem = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -41,7 +67,8 @@ function marcarNotificacoesLidas(PDO $pdo, int $idUsuario, string $grupo, array 
 {
     $filtroTipo = match ($grupo) {
         'avisos' => "AND tipo IN ('aviso', 'aviso_adm')",
-        'pedidos' => "AND tipo NOT IN ('aviso', 'aviso_adm')",
+        'pedidos' => "AND tipo NOT IN ('aviso', 'aviso_adm', '" . NOTIFICACAO_NOVO_PEDIDO_LAB . "')",
+        'novos_pedidos' => "AND tipo = '" . NOTIFICACAO_NOVO_PEDIDO_LAB . "'",
         'todas' => '',
         default => throw new InvalidArgumentException('Grupo de notificações inválido.'),
     };

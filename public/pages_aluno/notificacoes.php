@@ -55,10 +55,10 @@ try {
                    rem.tipo_perfil AS remetente_perfil
             FROM   Notificacao n
             LEFT JOIN Usuario rem ON rem.id_user = n.id_remetente
-            WHERE  n.id_user = :id_user
+            WHERE  n.id_user = :id_user AND (n.tipo IS NULL OR n.tipo <> :tipo_lab)
             ORDER  BY n.data DESC
         ');
-        $stmt->execute(['id_user' => $id_usuario]);
+        $stmt->execute(['id_user' => $id_usuario, 'tipo_lab' => NOTIFICACAO_NOVO_PEDIDO_LAB]);
         $todas = $stmt->fetchAll();
 
         /* Fallback para avisos legados (sem id_remetente) enviados por laboratoristas */

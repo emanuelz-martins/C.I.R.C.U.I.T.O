@@ -64,10 +64,11 @@ try {
     $outro = $inserir($usuarios[1], 'aviso_adm');
     $inserir($usuarios[2], 'aviso_adm');
     $inserir($usuarios[2], 'pedido_aprovado');
+    $novoPedidoLab = $inserir($usuarios[2], NOTIFICACAO_NOVO_PEDIDO_LAB);
     [$status, $data] = pedir($clientes[0], '/api/notificacoes_resumo.php');
     conferir($status === 200 && $data['resumo'] === ['total' => 2, 'avisos' => 1, 'pedidos' => 1], 'Conta somente notificações próprias não lidas');
     [$status, $data] = pedir($clientes[2], '/api/notificacoes_resumo.php');
-    conferir($status === 200 && $data['resumo'] === ['total' => 1, 'avisos' => 1, 'pedidos' => 0], 'Laboratorista conta somente avisos da sua tela');
+    conferir($status === 200 && $data['resumo'] === ['total' => 2, 'avisos' => 1, 'pedidos' => 1], 'Laboratorista conta avisos e novos pedidos em grupos separados');
     [$status] = pedir($clientes[0], '/api/notificacoes_resumo.php', []);
     conferir($status === 405, 'Resumo permite somente leitura');
     $csrfAluno = extrairCsrf($clientes[0], '/pages_aluno/notificacoes.php');
@@ -106,7 +107,9 @@ try {
 
     // Leitura automática no painel do laboratorista
     [$status, $data] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas'], $csrfLab);
-    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 0, 'avisos' => 0, 'pedidos' => 0], 'Laboratorista marca avisos como lidos automaticamente');
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo'] === ['total' => 1, 'avisos' => 0, 'pedidos' => 1], 'Ler avisos preserva novos pedidos não lidos');
+    [$status, $data] = pedir($clientes[2], '/api/notificacao_lab_action.php', ['acao' => 'marcar_todas_lidas', 'grupo' => 'novos_pedidos', 'ids' => (string) $novoPedidoLab], $csrfLab);
+    conferir($status === 200 && $data['marcadas'] === 1 && $data['resumo']['total'] === 0, 'A aba de novos pedidos marca o pedido que foi exibido');
 
     $antiga = separarRemetenteNotificacao('Admin Nome completo te enviou: Olá, estudante!');
     conferir($antiga === ['remetente' => 'Admin Nome completo te enviou:', 'mensagem' => 'Olá, estudante!'], 'Separa remetente de avisos antigos');

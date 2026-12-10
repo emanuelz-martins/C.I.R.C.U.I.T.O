@@ -108,13 +108,39 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
         background: var(--bg-modal);
         border: 1px solid var(--borda-padrao);
         border-radius: 12px;
-        min-width: 210px;
-        overflow: hidden;
+        width: max-content;
+        min-width: min(210px, calc(100vw - 24px));
+        max-width: calc(100vw - 24px);
+        max-height: calc(100dvh - 24px);
+        overflow: auto;
         box-shadow: var(--sombra-modal);
         z-index: 50;
     }
 
     .relatorio-menu-wrapper.open .relatorio-dropdown { display: block; }
+
+    .main:has(.relatorio-menu-wrapper.open),
+    .relatorio-card:has(.relatorio-menu-wrapper.open) {
+        position: relative;
+        z-index: 80;
+    }
+
+    .relatorio-dropdown:popover-open {
+        display: block;
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        animation: circuitoFadeIn 140ms ease;
+    }
+
+    @supports (position-area: bottom span-left) and (position-try-fallbacks: flip-block) {
+        .relatorio-dropdown:popover-open {
+            inset: auto;
+            margin: 8px 0;
+            position-area: bottom span-left;
+            position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        }
+    }
 
     .relatorio-dropdown a,
     .relatorio-dropdown button {
@@ -254,8 +280,8 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
             <h3>Emitir relatório de estoque</h3>
             <p>Lista todos os itens, seus códigos, suas categorias e quantos estão sendo emprestados e quantos estão em estoque.</p>
         </div>
-        <div class="relatorio-menu-wrapper" id="menuEstoque">
-            <button class="tres-pontos-btn" onclick="toggleMenu('menuEstoque')" title="Opções">
+        <div class="relatorio-menu-wrapper">
+            <button type="button" class="tres-pontos-btn" popovertarget="menuEstoque" aria-label="Opções do relatório de estoque">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="7" height="7" rx="1"/>
@@ -264,7 +290,7 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
                     <rect x="14" y="14" width="7" height="7" rx="1"/>
                 </svg>
             </button>
-            <div class="relatorio-dropdown">
+            <div class="relatorio-dropdown" id="menuEstoque" popover="auto">
                 <a href="<?= $relatoriosUrl ?>?view=gerar&amp;tipo=estoque">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -294,8 +320,8 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
             <h3>Emitir relatório de empréstimos</h3>
             <p>Lista todos os empréstimos, seus usuários, estado do pedido, data da última atualização e data de entrega.</p>
         </div>
-        <div class="relatorio-menu-wrapper" id="menuEmprestimos">
-            <button class="tres-pontos-btn" onclick="toggleMenu('menuEmprestimos')" title="Opções">
+        <div class="relatorio-menu-wrapper">
+            <button type="button" class="tres-pontos-btn" popovertarget="menuEmprestimos" aria-label="Opções do relatório de empréstimos">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="7" height="7" rx="1"/>
@@ -304,7 +330,7 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
                     <rect x="14" y="14" width="7" height="7" rx="1"/>
                 </svg>
             </button>
-            <div class="relatorio-dropdown">
+            <div class="relatorio-dropdown" id="menuEmprestimos" popover="auto">
                 <a href="<?= $relatoriosUrl ?>?view=gerar&amp;tipo=emprestimos">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -334,20 +360,38 @@ $relatoriosUrl = $is_admin ? '../pages_admin/relatorios.php' : './relatorio.php'
 <?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
 
 <script>
-    /* ── Menus dos cards ── */
-    function toggleMenu(id) {
-        const wrapper = document.getElementById(id);
-        const isOpen = wrapper.classList.contains('open');
-        // Fecha todos
-        document.querySelectorAll('.relatorio-menu-wrapper').forEach(w => w.classList.remove('open'));
-        if (!isOpen) wrapper.classList.add('open');
-    }
+    if (!('showPopover' in HTMLElement.prototype)) {
+        const botoes = document.querySelectorAll('.relatorio-menu-wrapper [popovertarget]');
+        let botaoAberto = null;
 
-    document.addEventListener('click', function (e) {
-        if (!e.target.closest('.relatorio-menu-wrapper')) {
-            document.querySelectorAll('.relatorio-menu-wrapper').forEach(w => w.classList.remove('open'));
+        function fecharMenuLegado() {
+            if (!botaoAberto) return;
+            botaoAberto.parentElement.classList.remove('open');
+            botaoAberto.setAttribute('aria-expanded', 'false');
+            botaoAberto = null;
         }
-    });
+
+        botoes.forEach(botao => {
+            botao.setAttribute('aria-expanded', 'false');
+            botao.setAttribute('aria-controls', botao.getAttribute('popovertarget'));
+            botao.addEventListener('click', () => {
+                const estavaAberto = botao === botaoAberto;
+                fecharMenuLegado();
+                if (estavaAberto) return;
+                botao.parentElement.classList.add('open');
+                botao.setAttribute('aria-expanded', 'true');
+                botaoAberto = botao;
+            });
+        });
+        document.addEventListener('click', evento => {
+            if (!evento.target.closest('.relatorio-menu-wrapper')) fecharMenuLegado();
+        });
+        document.addEventListener('keydown', evento => {
+            if (evento.key !== 'Escape' || !botaoAberto) return;
+            botaoAberto.focus();
+            fecharMenuLegado();
+        });
+    }
 </script>
 
 </body>

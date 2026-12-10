@@ -214,6 +214,7 @@ function aluno_pre_bloqueio_status(PDO $pdo, int $idUsuario): array
 
     return [
         'pre_bloqueado' => $preBloqueado,
+        'pre_bloqueado_auto' => $emAtraso || $pendenciaNota,
         'motivo' => $motivo,
         'dias_atraso' => $maxDiasAtraso,
     ];

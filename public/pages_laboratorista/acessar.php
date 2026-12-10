@@ -904,6 +904,7 @@ $pedidos = [];
 $db_ok   = false;
 $busca   = trim($_GET['q'] ?? '');
 $filtro  = trim($_GET['status'] ?? '');
+$pedidoAlvo = (int) (filter_var($_GET['pedido'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0);
 $erro    = $_GET['erro'] ?? '';
 $kpiTotal = 0;
 $kpiAguardando = 0;
@@ -1040,8 +1041,10 @@ try {
         $params['status'] = $filtro;
     }
 
-    /* Exclui pedidos arquivados pelo laboratorista */
-    if ($temArquivadoLab) {
+    if ($pedidoAlvo > 0) {
+        $where[] = 'p.id_pedido = :pedido_alvo';
+        $params['pedido_alvo'] = $pedidoAlvo;
+    } elseif ($temArquivadoLab) {
         $where[] = '(p.arquivado_lab IS NULL OR p.arquivado_lab = 0)';
     }
 
@@ -1087,6 +1090,7 @@ try {
     $stmt = $pdo->prepare("
         SELECT
             p.id_pedido,
+            p.id_user AS id_estudante,
             p.id_user,
             {$selectNumero},
             {$selectStatus},
@@ -1196,6 +1200,7 @@ $status_map = [
 ?>
 
 <link rel="stylesheet" href="../assets/css/pedido-calendario-preview.css?v=2">
+<link rel="stylesheet" href="../assets/css/pedidos-agrupados.css?v=2">
 <style>
     /* ══════════════════════════════════════════
        CONTEÚDO PRINCIPAL
@@ -3761,7 +3766,7 @@ $status_map = [
     <div class="section-head">
         <h2 class="section-title">Histórico de pedidos</h2>
         <?php if ($db_ok): ?>
-            <span class="section-count"><?= count($pedidos) ?> <?= count($pedidos) === 1 ? 'pedido' : 'pedidos' ?></span>
+            <span class="section-count" id="pedidosTotal"><?= count($pedidos) ?> <?= count($pedidos) === 1 ? 'pedido' : 'pedidos' ?></span>
         <?php endif; ?>
     </div>
 
@@ -3772,11 +3777,15 @@ $status_map = [
     </div>
 
     <?php elseif (empty($pedidos)): ?>
-    <p class="empty-state">Nenhum pedido encontrado<?= $busca !== '' || $filtro !== '' ? ' para os filtros aplicados' : '' ?>.</p>
+    <p class="empty-state"><?= $pedidoAlvo ? 'O pedido da notificação não está mais disponível.' : 'Nenhum pedido encontrado' . ($busca !== '' || $filtro !== '' ? ' para os filtros aplicados' : '') . '.' ?></p>
 
     <?php else: ?>
     <div class="pedidos-list">
         <?php
+            $pedidosPorAluno = [];
+            foreach ($pedidos as $pedido) {
+                $pedidosPorAluno[(int) $pedido['id_estudante']][] = $pedido;
+            }
             $tzEmprestimo = new DateTimeZone('America/Sao_Paulo');
             $hojeDt = new DateTimeImmutable('today', $tzEmprestimo);
             $parseDia = static function (string $raw) use ($tzEmprestimo): ?DateTimeImmutable {
@@ -3798,7 +3807,31 @@ $status_map = [
                 }
             };
         ?>
-        <?php foreach ($pedidos as $p):
+        <?php foreach ($pedidosPorAluno as $idEstudante => $pedidosAluno):
+            $quantidadePedidos = count($pedidosAluno);
+            $temPilha = $quantidadePedidos > 1;
+            if ($temPilha) {
+                usort($pedidosAluno, static fn (array $a, array $b): int =>
+                    strcmp((string) $b['data_criacao_raw'], (string) $a['data_criacao_raw'])
+                    ?: ((int) $b['id_pedido'] <=> (int) $a['id_pedido'])
+                );
+            }
+        ?>
+        <?php if ($temPilha): ?>
+        <div class="pedido-grupo" data-aluno="<?= htmlspecialchars($pedidosAluno[0]['nome_estudante'], ENT_QUOTES) ?>">
+            <div class="pedido-grupo-controle" hidden>
+                <button type="button" class="pedido-grupo-toggle" aria-expanded="false" aria-controls="pedidos-aluno-<?= $idEstudante ?>">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="4" y="3" width="16" height="12" rx="2"/><path d="M6 18h12M8 21h8"/>
+                    </svg>
+                    <span class="pedido-grupo-total"><?= $quantidadePedidos ?> pedidos</span>
+                    <svg class="pedido-grupo-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+            </div>
+            <div class="pedido-grupo-corpo">
+                <div class="pedido-grupo-capa">
+        <?php endif; ?>
+        <?php foreach ($pedidosAluno as $indicePedido => $p):
             $status     = $p['status_pedido'] ?? 'pendente';
             $statusInfo = $status_map[$status] ?? ['label' => ucfirst($status), 'class' => 'pendente'];
             $numFmt     = sprintf('%03d', (int) ($p['numero_pedido'] ?? 0));
@@ -3969,6 +4002,7 @@ $status_map = [
             tabindex="0"
             aria-label="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
             data-resumo="<?= $resumoPreview ?>"
+            data-rotulo-detalhes="Ver detalhes do pedido #<?= htmlspecialchars($numFmt) ?>"
             data-itens="<?= $itensJson ?>"
             data-foto="<?= $fotoEstud ?>"
             data-nome="<?= $nomeEstud ?>"
@@ -4269,6 +4303,20 @@ $status_map = [
 
             </div>
         </div>
+        <?php if ($temPilha && $indicePedido === 0): ?>
+                </div>
+                <div class="pedido-grupo-revelar" id="pedidos-aluno-<?= $idEstudante ?>">
+                    <div class="pedido-grupo-janela">
+                        <div class="pedido-grupo-outros">
+        <?php endif; ?>
+        <?php endforeach; ?>
+        <?php if ($temPilha): ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
         <?php endforeach; ?>
     </div>
     <?php endif; ?>
@@ -4416,8 +4464,20 @@ function svgIcon(string $name): string {
 
             const card = document.getElementById('card-' + id);
             if (card) {
+                const grupo = card.closest('.pedido-grupo');
                 card.classList.add('arquivando');
-                card.addEventListener('transitionend', function () { card.remove(); }, { once: true });
+                await Promise.allSettled(card.getAnimations().map(animacao => animacao.finished));
+                card.remove();
+                if (grupo) atualizarGrupoPedidos(grupo)?.focus();
+                const lista = document.querySelector('.pedidos-list');
+                const total = lista.querySelectorAll('.pedido-card').length;
+                document.getElementById('pedidosTotal').textContent = total + (total === 1 ? ' pedido' : ' pedidos');
+                if (total === 0) {
+                    const aviso = document.createElement('p');
+                    aviso.className = 'empty-state';
+                    aviso.textContent = 'Nenhum pedido encontrado.';
+                    lista.append(aviso);
+                }
             }
         } catch (_) {
             btn.disabled = false;
@@ -4760,22 +4820,82 @@ function svgIcon(string $name): string {
         if (previewTrigger) previewTrigger.focus();
     }
 
-    /* Clique direto no card de pedido abre o pop-up de detalhes */
+    function definirGrupoAberto(grupo, aberto) {
+        const botao = grupo.querySelector('.pedido-grupo-toggle');
+        const restantes = grupo.querySelector('.pedido-grupo-revelar');
+        const capa = grupo.querySelector('.pedido-grupo-capa > .pedido-card');
+        const total = grupo.querySelector('.pedido-grupo-total').textContent;
+        const nome = grupo.dataset.aluno;
+        grupo.dataset.aberto = String(aberto);
+        restantes.inert = !aberto;
+        botao.setAttribute('aria-expanded', String(aberto));
+        botao.setAttribute('aria-label', (aberto ? 'Recolher ' : 'Expandir ') + total + ' de ' + nome);
+        capa.setAttribute('aria-label', aberto ? capa.dataset.rotuloDetalhes : 'Expandir ' + total + ' de ' + nome);
+    }
+
+    function atualizarGrupoPedidos(grupo) {
+        const capa = grupo.querySelector('.pedido-grupo-capa');
+        const outros = grupo.querySelector('.pedido-grupo-outros');
+        if (!capa.firstElementChild && outros.firstElementChild) {
+            capa.append(outros.firstElementChild);
+        }
+        const pedidoPrincipal = capa.firstElementChild;
+        if (!pedidoPrincipal) {
+            grupo.remove();
+            return null;
+        }
+        const quantidade = 1 + outros.childElementCount;
+        if (quantidade === 1) {
+            pedidoPrincipal.setAttribute('aria-label', pedidoPrincipal.dataset.rotuloDetalhes);
+            grupo.replaceWith(pedidoPrincipal);
+            return pedidoPrincipal;
+        }
+        grupo.dataset.camadas = String(Math.min(2, outros.childElementCount));
+        grupo.querySelector('.pedido-grupo-total').textContent = quantidade + ' pedidos';
+        grupo.querySelector('.pedido-grupo-controle').hidden = false;
+        definirGrupoAberto(grupo, grupo.dataset.aberto === 'true');
+        return grupo.querySelector('.pedido-grupo-toggle');
+    }
+
+    function alternarGrupoPedidos(grupo, aberto) {
+        fecharMenusAbertos();
+        grupo.dataset.interagiu = '';
+        definirGrupoAberto(grupo, aberto);
+    }
+
+    document.querySelectorAll('.pedido-grupo').forEach(grupo => {
+        const botao = atualizarGrupoPedidos(grupo);
+        botao?.addEventListener('click', () => alternarGrupoPedidos(grupo, grupo.dataset.aberto !== 'true'));
+    });
+
+    function ativarCardPedido(card) {
+        const grupo = card.closest('.pedido-grupo');
+        if (grupo?.dataset.aberto === 'false' && card.parentElement.classList.contains('pedido-grupo-capa')) {
+            alternarGrupoPedidos(grupo, true);
+            return;
+        }
+        abrirPreview(card);
+    }
+
     document.querySelectorAll('.pedido-card[data-resumo]').forEach(function (card) {
         card.addEventListener('click', function (e) {
             if (e.target.closest('button, a, form, input, select, textarea, .menu-wrap, .atendimento-wrap, .btn-em-atraso')) {
                 return;
             }
-            abrirPreview(card);
+            ativarCardPedido(card);
         });
         card.addEventListener('keydown', function (e) {
             if (e.target !== card) return;
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                abrirPreview(card);
+                ativarCardPedido(card);
             }
         });
     });
+    <?php if ($pedidoAlvo > 0): ?>
+    const cardDaNotificacao = document.getElementById('card-<?= $pedidoAlvo ?>');
+    if (cardDaNotificacao) abrirPreview(cardDaNotificacao);
+    <?php endif; ?>
 
     document.getElementById('modalPreview').addEventListener('keydown', function (e) {
         if (e.key !== 'Tab') return;
