@@ -10,11 +10,12 @@ function iniciarGoogleLogin() {
     googleLoginInicializado = true;
     const destino = document.getElementById('googleButton');
     google.accounts.id.initialize({
-        client_id: config.clientId, nonce: config.nonce, hd: '*',
+        client_id: config.clientId, nonce: config.nonce,
         auto_select: false, ux_mode: 'popup', callback: receberContaGoogle
     });
     destino.hidden = false;
-    google.accounts.id.renderButton(destino, { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'pt-BR', width: Math.min(340, Math.floor(destino.clientWidth)) });
+    const larguraBotao = Math.max(220, Math.min(340, Math.floor(destino.clientWidth || 280)));
+    google.accounts.id.renderButton(destino, { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'pt-BR', width: larguraBotao });
     document.getElementById('googlePlaceholder').hidden = true;
     document.getElementById('googleNote').hidden = true;
 }
@@ -31,7 +32,7 @@ async function receberContaGoogle(respostaGoogle) {
             body: JSON.stringify({ credential: respostaGoogle.credential })
         });
         const dados = await resposta.json();
-        if (typeof dados.redirect === 'string' && ['login.php', 'index.php', 'pages_admin/index.php', 'pages_laboratorista/index.php'].includes(dados.redirect)) {
+        if (typeof dados.redirect === 'string' && ['login.php', 'escolher_perfil.php', 'index.php', 'pages_admin/index.php', 'pages_laboratorista/index.php'].includes(dados.redirect)) {
             window.location.assign(dados.redirect);
             return;
         }

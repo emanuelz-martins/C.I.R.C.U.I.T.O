@@ -122,4 +122,15 @@ function checkAccess(string|array $allowed_roles): void
         header('Location: ' . $base . '/conta_email.php');
         exit;
     }
+
+    if (!empty($_SESSION['escolher_perfil_pendente']) && $usuario['tipo_perfil'] !== 'admin'
+        && !in_array(basename($script), ['escolher_perfil.php', 'conta_email.php', 'email_conta.php', 'logout.php'], true)) {
+        $base = rtrim((string) parse_url((string) env('APP_URL', '/'), PHP_URL_PATH), '/');
+        if (str_contains($script, '/api/') || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+            || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+            negarAcesso(403, 'Escolha seu perfil de acesso (Aluno ou Laboratorista) antes de continuar.');
+        }
+        header('Location: ' . $base . '/escolher_perfil.php');
+        exit;
+    }
 }

@@ -27,7 +27,7 @@ function criarSessaoUsuario(array $user, string $origem): string
     session_regenerate_id(true);
     unset($_SESSION['email_autorizacao'], $_SESSION['csrf_email_conta'], $_SESSION['csrf_perfil_pessoal'], $_SESSION['aviso_cadastro_email'], $_SESSION['csrf_login'], $_SESSION['csrf_token']);
     unset($_SESSION['csrf_perfis'], $_SESSION['csrf_avisos'], $_SESSION['csrf_gerenciar_user'], $_SESSION['google_login'], $_SESSION['admin_visualizacao'], $_SESSION['csrf_visualizacao_admin'], $_SESSION['csrf_relatorios']);
-    unset($_SESSION['carrinho_demonstracao']);
+    unset($_SESSION['carrinho_demonstracao'], $_SESSION['csrf_escolher_perfil'], $_SESSION['escolher_perfil_pendente']);
     $_SESSION['auth_user'] = [
         'id' => (int) $user['id_user'], 'nome' => (string) $user['nome'],
         'login' => (string) $user['login'], 'perfil' => (string) $user['tipo_perfil'],
@@ -35,10 +35,16 @@ function criarSessaoUsuario(array $user, string $origem): string
         'foto_perfil' => $user['foto_perfil'] ?? null, 'origem' => $origem,
     ];
     $atual = contaUsuario(db(), (int) $user['id_user']);
+    if ($atual['tipo_perfil'] !== 'admin' && in_array($origem, ['google', 'sigaa', 'visitante'], true)) {
+        $_SESSION['escolher_perfil_pendente'] = true;
+    }
     if (contaCadastroPendente($atual, $origem)) {
         // O SIGAA acabou de autenticar a conta; não pede a senha de novo no primeiro acesso.
         if ($origem === 'sigaa') emailAutorizar($atual);
         return 'conta_email.php';
+    }
+    if (!empty($_SESSION['escolher_perfil_pendente'])) {
+        return 'escolher_perfil.php';
     }
     return match ($user['tipo_perfil']) {
         'admin' => 'pages_admin/index.php',

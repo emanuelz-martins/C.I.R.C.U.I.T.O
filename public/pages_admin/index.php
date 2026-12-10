@@ -784,6 +784,8 @@ try {
     </section>
 </main>
 
+<?php require __DIR__ . '/../includes/sobre_projeto.php'; ?>
+
 <!-- ══════════════════ MODAL: VISUALIZAÇÃO DE OUTROS PAINÉIS ══════════════════ -->
 <div class="vis-overlay" id="modalVisualizacao" role="dialog" aria-modal="true" aria-labelledby="visModalTitulo" onclick="if (event.target === this) fecharModalVisualizacao()">
     <div class="vis-modal">

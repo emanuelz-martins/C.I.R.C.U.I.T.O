@@ -2508,7 +2508,7 @@ let roleUserId = null;
 let roleOriginal = '';
 const rotulosPerfisMap = { estudante: 'Aluno', laboratorista: 'Laboratorista', admin: 'Administrador' };
 const rotulosNoticeMap = { estudante: 'Estudante', laboratorista: 'Laboratorista', admin: 'Admin' };
-const formasLoginMap   = { google: 'Google', sigaa: 'SIGAA', teste: 'Teste' };
+const formasLoginMap   = { google: 'Google', sigaa: 'SIGAA', teste: 'Teste', visitante: 'Visitante' };
 
 function openRoleModal(trigger) {
     closeAllMenus();

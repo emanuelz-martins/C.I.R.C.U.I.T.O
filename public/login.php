@@ -12,6 +12,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !empty($_SESSION['auth_us
         $stmtAtivo->execute([(int) $_SESSION['auth_user']['id']]);
         $ativo = $stmtAtivo->fetch(PDO::FETCH_ASSOC);
         if ($ativo && (int) ($ativo['bloqueado'] ?? 0) === 0) {
+            if (!empty($_SESSION['escolher_perfil_pendente']) && (string) ($ativo['tipo_perfil'] ?? '') !== 'admin') {
+                header('Location: escolher_perfil.php');
+                exit;
+            }
             $destinoAtivo = match ((string) ($ativo['tipo_perfil'] ?? '')) {
                 'admin' => 'pages_admin/index.php',
                 'laboratorista' => 'pages_laboratorista/index.php',
@@ -44,8 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrfRecebido = $_POST['csrf_login'] ?? '';
     $csrfValido = is_string($csrfRecebido) && hash_equals($csrfLogin, $csrfRecebido);
     $tipo = (string) ($_POST['tipo_acesso'] ?? 'sigaa');
-    $tipoValido = $tipo === 'sigaa';
-    $accessType = 'sigaa';
+    $tipoValido = in_array($tipo, ['sigaa', 'teste', 'visitante'], true);
+    $accessType = in_array($tipo, ['sigaa', 'teste'], true) ? $tipo : 'sigaa';
     $loginInput = trim((string) ($_POST['usuario'] ?? $_POST['cpf'] ?? ''));
     $senhaInput = (string) ($_POST['senha'] ?? '');
     $cpf = preg_replace('/\D/', '', $loginInput);
@@ -54,10 +58,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Atualize a página e tente entrar novamente.';
     } elseif (!$tipoValido) {
         http_response_code(400);
-        $error = 'Esse tipo de acesso não está disponível.';
+        $error = 'Esse tipo de acesso ainda não está disponível.';
+    } elseif ($tipo === 'visitante') {
+        try {
+            $user = criarUsuarioVisitante(db());
+            $destino = criarSessaoUsuario($user, 'visitante');
+            header('Location: ' . $destino);
+            exit;
+        } catch (Throwable) {
+            $error = 'Não foi possível iniciar o acesso de visitante agora. Tente novamente.';
+        }
     } elseif ($loginInput === '' || strlen($loginInput) > 100 || $senhaInput === '') {
-        $error = 'Informe seu CPF e sua senha.';
-    } elseif (!preg_match('/^[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}-?[0-9]{2}$/D', $loginInput)) {
+        $error = 'Informe seu login e sua senha.';
+    } elseif ($accessType === 'sigaa' && !preg_match('/^[0-9]{3}[.]?[0-9]{3}[.]?[0-9]{3}-?[0-9]{2}$/D', $loginInput)) {
         $error = 'Informe um CPF com 11 dígitos para acessar pelo SIGAA.';
     } else {
         try {
@@ -69,6 +82,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Este usuário está bloqueado.';
             } elseif ($user && $user['google_sub'] !== null) {
                 $error = 'Use Entrar com o Google para acessar essa conta.';
+            } elseif ($accessType === 'teste') {
+                if (!$user || !password_verify($senhaInput, (string) $user['hash_senha'])) {
+                    $error = 'Usuário ou senha inválidos no ambiente de teste.';
+                } else {
+                    $destino = criarSessaoUsuario($user, 'teste');
+                    header('Location: ' . $destino);
+                    exit;
+                }
             } else {
                 $dadosSigaa = authSigaa($cpf, $senhaInput);
                 if ($dadosSigaa === null) {
@@ -117,7 +138,7 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
         .subtitle { font-size: 14px; color: var(--texto-suave); line-height: 1.5; margin-bottom: 26px; }
         .account-selector { min-width: 0; border: 0; margin-bottom: 24px; }
         .account-selector legend { font-size: 13px; font-weight: 600; color: var(--texto-medio); margin-bottom: 10px; }
-        .account-options { display: grid; grid-template-columns: 1fr; gap: 10px; }
+        .account-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
         .account-option { position: relative; cursor: pointer; }
         .account-option input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
         .account-card { display: flex; flex-direction: column; justify-content: center; gap: 7px; min-height: 54px; padding: 14px; background: var(--bg-campo); border: 1px solid var(--borda-campo); border-radius: 12px; transition: background-color .15s, border-color .15s; }
@@ -140,6 +161,8 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
         .google-access .google-note { margin: 10px 0 0; color: #555; }
         .google-access .google-error { color: #9f2525; margin: 10px 0 0; }
         .google-access [hidden] { display: none; }
+        #googleButton { width: 100%; max-width: 100%; overflow: hidden; }
+        #googleButton > div, #googleButton iframe { max-width: 100% !important; }
         .form-group { margin-bottom: 18px; }
         .form-group label { display: block; font-size: 13px; font-weight: 600; color: var(--texto-medio); margin-bottom: 8px; }
         .input-wrapper { position: relative; }
@@ -152,8 +175,15 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
         .toggle-password:focus-visible, .login-button:focus-visible { outline: 2px solid var(--anel-foco); outline-offset: 3px; }
         .login-button { width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--bg-acao-primaria); color: var(--texto-acao-primaria); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 8px; transition: background-color .15s; }
         .login-button:hover { background: var(--bg-acao-primaria-hover); }
-        .help { margin-top: 18px; min-height: 36px; font-size: 12px; line-height: 1.5; color: var(--texto-suave); }
+        .help { margin-top: 14px; min-height: 28px; font-size: 12px; line-height: 1.5; color: var(--texto-suave); }
         .help strong { color: var(--texto-medio); }
+        .visitor-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: var(--texto-suave); font-size: 12px; }
+        .visitor-divider::before, .visitor-divider::after { content: ''; flex: 1; height: 1px; background: var(--borda-sutil); }
+        .visitor-button { width: 100%; height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; border: 1px solid var(--borda-destaque); border-radius: 10px; background: var(--bg-campo); color: var(--texto-principal); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .15s, border-color .15s, transform .15s; }
+        .visitor-button:hover { background: var(--bg-hover-card); border-color: var(--texto-principal); transform: translateY(-1px); }
+        .visitor-button:focus-visible { outline: 2px solid var(--anel-foco); outline-offset: 3px; }
+        .visitor-button svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .visitor-note { margin-top: 8px; font-size: 11.5px; line-height: 1.45; color: var(--texto-suave); text-align: center; }
         .error-msg { background: var(--bg-erro-card); border: 1px solid var(--borda-erro); color: var(--texto-erro); border-radius: 10px; padding: 11px 13px; margin-bottom: 18px; font-size: 13px; line-height: 1.5; }
         .info-area { width: 48%; margin: 14px 14px 14px 0; border: 1px solid #e5e5e5; border-radius: 18px; background: #fff; color: #141414; padding: 38px 30px; display: flex; flex-direction: column; justify-content: space-between; }
         .brand { margin-top: 5px; }
@@ -184,10 +214,10 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
             <form method="POST" action="login.php" autocomplete="on">
                 <input type="hidden" name="csrf_login" value="<?= htmlspecialchars($csrfLogin, ENT_QUOTES, 'UTF-8') ?>">
                 <fieldset class="account-selector" aria-describedby="accessHelp">
-                    <legend>Acesso institucional</legend>
+                    <legend>Outras formas de acesso</legend>
                     <div class="account-options">
                         <label class="account-option">
-                            <input type="radio" name="tipo_acesso" value="sigaa" checked required>
+                            <input type="radio" name="tipo_acesso" value="sigaa" <?= $accessType === 'sigaa' ? 'checked' : '' ?> required>
                             <span class="account-card">
                                 <span class="account-heading">
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-5 9 5-9 5-9-5Z"/><path d="M7 11.2V17c3 2 7 2 10 0v-5.8M21 9v7"/></svg>
@@ -195,12 +225,21 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
                                 </span>
                             </span>
                         </label>
+                        <label class="account-option">
+                            <input type="radio" name="tipo_acesso" value="teste" <?= $accessType === 'teste' ? 'checked' : '' ?> required>
+                            <span class="account-card">
+                                <span class="account-heading">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><circle cx="12" cy="9" r="2.5"/><path d="M8 17c0-4 8-4 8 0"/></svg>
+                                    <span>Local</span><span class="account-check" aria-hidden="true"></span>
+                                </span>
+                            </span>
+                        </label>
                     </div>
                 </fieldset>
                 <div class="form-group">
-                    <label for="usuario" id="labelUsuario">CPF:</label>
+                    <label for="usuario" id="labelUsuario"><?= $accessType === 'sigaa' ? 'CPF:' : 'Login:' ?></label>
                     <div class="input-wrapper">
-                        <input type="text" id="usuario" name="usuario" placeholder="Ex.: 111.111.111-11" maxlength="14" inputmode="numeric" autocomplete="username" required>
+                        <input type="text" id="usuario" name="usuario" placeholder="<?= $accessType === 'sigaa' ? 'Ex.: 111.111.111-11' : 'Login da conta local' ?>" maxlength="<?= $accessType === 'sigaa' ? '14' : '100' ?>" autocomplete="username" required>
                     </div>
                 </div>
 
@@ -215,7 +254,18 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
                 <button type="submit" class="login-button">Entrar</button>
             </form>
 
-            <p class="help" id="accessHelp"><strong>SIGAA:</strong> use o CPF e a senha da sua conta institucional.</p>
+            <p class="help" id="accessHelp"><?= $accessType === 'sigaa' ? '<strong>SIGAA:</strong> use o CPF e a senha da sua conta institucional.' : '<strong>Local:</strong> use o login e a senha da sua conta local.' ?></p>
+
+            <div class="visitor-divider" aria-hidden="true"><span>ou</span></div>
+            <form method="POST" action="login.php">
+                <input type="hidden" name="csrf_login" value="<?= htmlspecialchars($csrfLogin, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="tipo_acesso" value="visitante">
+                <button type="submit" class="visitor-button" id="btnEntrarVisitante">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                    <span>Entrar como visitante</span>
+                </button>
+                <p class="visitor-note">Acesse sem cadastro e escolha entre Aluno ou Laboratorista.</p>
+            </form>
         </section>
 
         <section class="info-area">
@@ -233,8 +283,8 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
                 </ul>
             </div>
             <div class="google-access">
-                <h2>Entre com sua conta do IFFar</h2>
-                <p>Use seu e-mail institucional: <?= htmlspecialchars('@' . implode(', @', GOOGLE_DOMINIOS_IFFAR), ENT_QUOTES, 'UTF-8') ?>.</p>
+                <h2>Entre com sua conta Google</h2>
+                <p>Qualquer conta Google pode entrar. Após o acesso, escolha entre Aluno ou Laboratorista.</p>
                 <button type="button" class="google-placeholder" id="googlePlaceholder" disabled><img src="assets/img/sempre/google-g.png" alt="">Entrar com o Google</button>
                 <div id="googleButton" hidden></div>
                 <p class="google-note" id="googleNote"><?= $googleClient === '' ? 'Acesso Google em configuração.' : 'Carregando acesso Google…' ?></p>
@@ -249,13 +299,27 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
 
     <script>
         const campoLogin = document.getElementById('usuario');
+        function atualizarTipoConta() {
+            const sigaa = document.querySelector('input[name="tipo_acesso"]:checked').value === 'sigaa';
+            document.getElementById('labelUsuario').textContent = sigaa ? 'CPF:' : 'Login:';
+            campoLogin.placeholder = sigaa ? 'Ex.: 111.111.111-11' : 'Login da conta local';
+            campoLogin.maxLength = sigaa ? 14 : 100;
+            campoLogin.inputMode = sigaa ? 'numeric' : 'text';
+            document.getElementById('accessHelp').innerHTML = sigaa
+                ? '<strong>SIGAA:</strong> use o CPF e a senha da sua conta institucional.'
+                : '<strong>Local:</strong> use o login e a senha da sua conta local.';
+        }
         campoLogin.addEventListener('input', function () {
+            if (document.querySelector('input[name="tipo_acesso"]:checked').value !== 'sigaa') return;
             let valor = this.value.replace(/\D/g, '').slice(0, 11);
             if (valor.length > 9) valor = valor.replace(/^(\d{3})(\d{3})(\d{3})(\d{1,2})$/, '$1.$2.$3-$4');
             else if (valor.length > 6) valor = valor.replace(/^(\d{3})(\d{3})(\d{1,3})$/, '$1.$2.$3');
             else if (valor.length > 3) valor = valor.replace(/^(\d{3})(\d{1,3})$/, '$1.$2');
             this.value = valor;
         });
+        document.querySelectorAll('input[name="tipo_acesso"]').forEach(opcao => opcao.addEventListener('change', atualizarTipoConta));
+        window.addEventListener('pageshow', atualizarTipoConta);
+        atualizarTipoConta();
 
         function togglePassword() {
             const senha = document.getElementById('senha');
@@ -268,7 +332,7 @@ $animCssUrl = ($basePath !== '' ? $basePath : '') . '/assets/css/animacoes.css?v
 
     </script>
     <script type="application/json" id="googleConfig"><?= json_encode($googlePagina, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-    <script src="assets/js/google-login.js?v=2" defer></script>
+    <script src="assets/js/google-login.js?v=3" defer></script>
     <?php if ($googleClient !== ''): ?><script src="https://accounts.google.com/gsi/client" async defer onload="window.iniciarGoogleLogin?.()" onerror="window.falhaCarregamentoGoogle?.()"></script><?php endif; ?>
 </body>
 </html>

@@ -114,6 +114,7 @@ $foto_perfil      = null;
 $perfil_email     = '';
 $perfil_matricula = '';
 $perfil_google = false;
+$perfil_visitante = false;
 $perfil_email_verificado = false;
 
 try {
@@ -126,7 +127,7 @@ try {
             $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
         }
 
-        $stmt = $pdo->prepare('SELECT nome, foto_perfil, email, matricula, google_sub, email_verificado_em FROM Usuario WHERE id_user = :id');
+        $stmt = $pdo->prepare('SELECT nome, foto_perfil, email, matricula, google_sub, forma_login, email_verificado_em FROM Usuario WHERE id_user = :id');
         $stmt->execute(['id' => $id_usuario]);
         $row_up           = $stmt->fetch();
         $foto_perfil      = $row_up ? ($row_up['foto_perfil'] ?: null) : null;
@@ -134,6 +135,7 @@ try {
         $usuario_nome = $row_up ? (string) $row_up['nome'] : $usuario_nome;
         $perfil_matricula = $row_up ? (string) ($row_up['matricula'] ?? '') : '';
         $perfil_google = $row_up && $row_up['google_sub'] !== null;
+        $perfil_visitante = $row_up && ($row_up['forma_login'] ?? '') === 'visitante';
         $perfil_email_verificado = $row_up && !empty($row_up['email_verificado_em']);
 
         /* Sincroniza sessão */
@@ -1701,8 +1703,8 @@ $usuario_role = $alunoPreBloqueado ? 'Aluno | Bloqueado para pedidos' : $usuario
             <div>
                 <label for="perfilEmail">E-mail</label>
                 <input type="email" id="perfilEmail" value="<?= htmlspecialchars($perfil_email) ?>" maxlength="150" readonly aria-describedby="perfilEmailHint" placeholder="Nenhum e-mail confirmado">
-                <p class="perfil-help" id="perfilEmailHint"><?= $perfil_google ? 'Gerenciado pela sua conta Google.' : ($perfil_email_verificado ? 'E-mail confirmado.' : 'Confirme o endereço para receber mensagens da sua conta.') ?></p>
-                <?php if (!$perfil_google): ?><a class="perfil-email-link" href="<?= htmlspecialchars($basePath) ?>/conta_email.php"><?= $perfil_email_verificado ? 'Trocar e-mail da conta' : ($perfil_email ? 'Confirmar e-mail da conta' : 'Cadastrar e-mail da conta') ?></a><?php endif; ?>
+                <p class="perfil-help" id="perfilEmailHint"><?= $perfil_google ? 'Gerenciado pela sua conta Google.' : ($perfil_visitante ? 'Conta de visitante do ambiente de demonstração.' : ($perfil_email_verificado ? 'E-mail confirmado.' : 'Confirme o endereço para receber mensagens da sua conta.')) ?></p>
+                <?php if (!$perfil_google && !$perfil_visitante): ?><a class="perfil-email-link" href="<?= htmlspecialchars($basePath) ?>/conta_email.php"><?= $perfil_email_verificado ? 'Trocar e-mail da conta' : ($perfil_email ? 'Confirmar e-mail da conta' : 'Cadastrar e-mail da conta') ?></a><?php endif; ?>
             </div>
             <div>
                 <label for="perfilMatricula">Matrícula <span class="perfil-help">(opcional)</span></label>
