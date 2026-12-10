@@ -25,6 +25,7 @@ function removerUsuario(PDO $pdo, int $adminId, int $usuarioId, bool $total, str
             throw new DomainException('Usuário não encontrado.');
         }
         if ($usuario['removido_em'] !== null) {
+            if ($total) throw new DomainException('Esta conta já foi removida.');
             $pdo->commit();
             return;
         }

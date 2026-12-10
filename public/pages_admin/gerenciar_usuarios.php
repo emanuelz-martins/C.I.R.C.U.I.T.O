@@ -2684,7 +2684,7 @@ function saveRoleModal() {
 
 /* ── Fechar modais com Escape ────────────────────── */
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && (!window.recorteFotoPerfil || !recorteFotoPerfil.aberto())) {
+    if (e.key === 'Escape' && !document.getElementById('removerUsuarioModal').open && (!window.recorteFotoPerfil || !recorteFotoPerfil.aberto())) {
         if (document.getElementById('editFieldModal').classList.contains('open')) {
             closeEditFieldModal();
             return;
