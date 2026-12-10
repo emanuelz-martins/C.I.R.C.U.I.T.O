@@ -104,6 +104,44 @@
         });
     });
 
+    const emailDialog = page.querySelector('[data-notif-email-dialog]');
+    const emailAddress = emailDialog.querySelector('[data-notif-email-address]');
+    const emailFeedback = emailDialog.querySelector('[data-notif-email-feedback]');
+    const emailApp = emailDialog.querySelector('[data-notif-email-app]');
+    const emailGmail = emailDialog.querySelector('[data-notif-email-gmail]');
+    const emailTitle = emailDialog.querySelector('#notif-email-title');
+
+    page.addEventListener('click', event => {
+        const link = event.target.closest('[data-notif-email]');
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !emailDialog.showModal) return;
+        event.preventDefault();
+
+        const destinatario = link.dataset.notifEmail;
+        const assunto = new URL(link.href).searchParams.get('subject');
+        const gmail = new URL('https://mail.google.com/mail/');
+        gmail.search = new URLSearchParams({ view: 'cm', fs: '1', to: destinatario, su: assunto });
+
+        emailTitle.textContent = `E-mail de ${link.dataset.notifEmailNome}`;
+        emailAddress.value = destinatario;
+        emailGmail.href = gmail.href;
+        emailApp.href = link.href;
+        emailFeedback.textContent = '';
+        emailDialog.showModal();
+    });
+
+    emailDialog.querySelector('[data-notif-email-copy]').addEventListener('click', async () => {
+        const endereco = emailAddress.value;
+        try {
+            await navigator.clipboard.writeText(endereco);
+            if (emailDialog.open && emailAddress.value === endereco) emailFeedback.textContent = 'Endereço copiado.';
+        } catch {
+            if (!emailDialog.open || emailAddress.value !== endereco) return;
+            emailAddress.focus();
+            emailAddress.select();
+            emailFeedback.textContent = 'Endereço selecionado. Copie pelo teclado ou pelo menu.';
+        }
+    });
+
     page.addEventListener('click', async e => {
         const botao = e.target.closest('button[data-acao]');
         if (!botao || botao.disabled) return;

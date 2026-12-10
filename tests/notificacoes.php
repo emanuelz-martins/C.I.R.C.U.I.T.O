@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /** Integração local com contas temporárias; não altera contas reais. */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
-require_once __DIR__ . '/../src/config/database.php';
+require_once __DIR__ . '/../src/services/sessao.php';
 require_once __DIR__ . '/../src/services/notificacoes.php';
 loadEnv(dirname(__DIR__) . '/.env');
 $base = rtrim((string) env('APP_URL'), '/');
@@ -12,7 +12,7 @@ if (env('APP_ENV') !== 'local' || env('DB_PROFILE') !== 'xampp'
     || !in_array(parse_url($base, PHP_URL_HOST), ['localhost', '127.0.0.1'], true)) {
     throw new RuntimeException('Execute somente com a aplicação e o banco locais.');
 }
-$pdo = db(); $usuarios = []; $clientes = []; $checks = 0;
+$pdo = db(); $usuarios = []; $clientes = []; $sessoes = []; $checks = 0;
 function conferir(bool $ok, string $descricao): void {
     global $checks;
     if (!$ok) throw new RuntimeException('FALHOU: ' . $descricao);
@@ -20,11 +20,6 @@ function conferir(bool $ok, string $descricao): void {
 }
 function pedir(CurlHandle $cliente, string $caminho, ?array $post = null, ?string $csrf = null): array {
     global $base;
-    if ($caminho === '/login.php' && $post !== null && !array_key_exists('csrf_login', $post)) {
-        [, , $pagina] = pedir($cliente, '/login.php');
-        preg_match('/name="csrf_login" value="([a-f0-9]+)"/', $pagina, $csrfMatch);
-        $post['csrf_login'] = $csrfMatch[1] ?? '';
-    }
     $headers = ['Accept: application/json'];
     if ($csrf !== null && $csrf !== '') {
         $headers[] = 'X-CSRF-Token: ' . $csrf;
@@ -44,14 +39,21 @@ function extrairCsrf(CurlHandle $cliente, string $caminho): string {
 try {
     foreach (['estudante', 'estudante', 'laboratorista'] as $perfil) {
         $login = 'teste-notificacoes-' . bin2hex(random_bytes(8));
-        $senha = bin2hex(random_bytes(12));
         $pdo->prepare('INSERT INTO Usuario (nome, login, hash_senha, tipo_perfil) VALUES (?, ?, ?, ?)')
-            ->execute(['Verificação de notificações', $login, password_hash($senha, PASSWORD_DEFAULT), $perfil]);
-        $usuarios[] = (int) $pdo->lastInsertId();
+            ->execute(['Verificação de notificações', $login, password_hash(bin2hex(random_bytes(12)), PASSWORD_DEFAULT), $perfil]);
+        $idUsuario = (int) $pdo->lastInsertId();
+        $usuarios[] = $idUsuario;
+        session_id('');
+        iniciarSessaoSegura();
+        criarSessaoUsuario(contaUsuario($pdo, $idUsuario), 'teste');
+        $sid = session_id();
+        $sessoes[] = $sid;
+        session_write_close();
         $c = curl_init(); $clientes[] = $c;
         curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEFILE => '', CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15]);
-        [$status] = pedir($c, '/login.php', ['tipo_acesso' => 'teste', 'usuario' => $login, 'senha' => $senha]);
-        conferir($status === 302, 'Login temporário');
+        curl_setopt($c, CURLOPT_COOKIELIST, parse_url($base, PHP_URL_HOST) . "\tFALSE\t/\tFALSE\t0\t" . session_name() . "\t" . $sid);
+        [$status] = pedir($c, '/api/notificacoes_resumo.php');
+        conferir($status === 200, 'Sessão temporária de ' . $perfil);
     }
     $inserir = function(int $usuario, string $tipo, bool $lida = false, string $mensagem = 'Mensagem de teste') use ($pdo): int {
         $pdo->prepare('INSERT INTO Notificacao (id_user, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?)')
@@ -119,17 +121,27 @@ try {
     // Botão de e-mail do laboratorista nas notificações do aluno (com e-mail e sem e-mail)
     require_once __DIR__ . '/../src/services/schema_compat.php';
     garantirColunasTabela($pdo, 'Notificacao', ['id_remetente' => 'INT NULL']);
-    $pdo->prepare('UPDATE Usuario SET email = ? WHERE id_user = ?')->execute(['lab-contato@iffar.edu.br', $usuarios[2]]);
+    $nomeLabComum = 'Lab Contato ' . bin2hex(random_bytes(6));
+    $pdo->prepare('UPDATE Usuario SET nome = ?, email = ? WHERE id_user = ?')->execute([$nomeLabComum, 'lab-contato@iffar.edu.br', $usuarios[2]]);
+    $pdo->prepare('INSERT INTO Usuario (nome, login, hash_senha, tipo_perfil, email) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$nomeLabComum, 'teste-lab-email-' . bin2hex(random_bytes(6)), password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'laboratorista', 'lab+segundo@iffar.edu.br']);
+    $idSegundoLab = (int) $pdo->lastInsertId();
+    $usuarios[] = $idSegundoLab;
     $loginLabSemEmail = 'teste-lab-sem-email-' . bin2hex(random_bytes(6));
     $pdo->prepare('INSERT INTO Usuario (nome, login, hash_senha, tipo_perfil, email) VALUES (?, ?, ?, ?, NULL)')
         ->execute(['Lab Sem Email', $loginLabSemEmail, password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'laboratorista']);
     $idLabSemEmail = (int) $pdo->lastInsertId();
     $usuarios[] = $idLabSemEmail;
 
-    $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?, 1)')
-        ->execute([$usuarios[0], $usuarios[2], 'Aviso Lab Com Email', "Laboratorista Verificação te enviou:\n\nMensagem com e-mail.", 'aviso']);
-    $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?, 1)')
-        ->execute([$usuarios[0], $idLabSemEmail, 'Aviso Lab Sem Email', "Laboratorista Lab Sem Email te enviou:\n\nMensagem sem e-mail.", 'aviso']);
+    $inserirAvisoLab = $pdo->prepare('INSERT INTO Notificacao (id_user, id_remetente, titulo, mensagem, tipo, lida) VALUES (?, ?, ?, ?, ?, 1)');
+    $inserirAvisoLab->execute([$usuarios[0], $usuarios[2], 'Aviso Lab Com Email', "Laboratorista $nomeLabComum te enviou:\n\nMensagem com e-mail.", 'aviso']);
+    $idAvisoPrimeiro = (int) $pdo->lastInsertId();
+    $inserirAvisoLab->execute([$usuarios[0], $idSegundoLab, "Retirada & devolução\nAmanhã", 'Mensagem do segundo laboratorista.', 'aviso']);
+    $idAvisoSegundo = (int) $pdo->lastInsertId();
+    $inserirAvisoLab->execute([$usuarios[0], null, 'Aviso antigo sem remetente', "Laboratorista $nomeLabComum te enviou:\n\nMensagem antiga.", 'aviso']);
+    $idAvisoAmbiguo = (int) $pdo->lastInsertId();
+    $inserirAvisoLab->execute([$usuarios[0], $idLabSemEmail, 'Aviso Lab Sem Email', "Laboratorista Lab Sem Email te enviou:\n\nMensagem sem e-mail.", 'aviso']);
+    $idAvisoSemEmail = (int) $pdo->lastInsertId();
 
     // Renderização real de todas as entradas que agora mostram o contador.
     foreach (['/index.php', '/perfil.php', '/pages_aluno/notificacoes.php', '/pages_aluno/carrinho.php', '/pages_aluno/verpedidos.php', '/pages_aluno/arquivados.php'] as $url) {
@@ -137,8 +149,16 @@ try {
         conferir($status === 200 && str_contains($html, 'data-notificacoes-link') && !str_contains($html, 'Fatal error'), 'Renderiza menu de notificações em ' . $url);
         if ($url === '/pages_aluno/notificacoes.php') {
             conferir(!str_contains($html, 'data-acao="marcar_lida"') && str_contains($html, 'data-notif-id='), 'Tela do aluno remove botão manual de leitura e expõe IDs para leitura automática');
-            conferir(str_contains($html, 'mailto:lab-contato@iffar.edu.br?subject='), 'Botão de e-mail aponta para o e-mail do laboratorista remetente');
-            conferir(str_contains($html, 'btn-email-lab-indisponivel') && str_contains($html, 'Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.'), 'Botão cinza exibe orientação na norma culta quando laboratorista não possui e-mail');
+            $cartao = static function (int $id) use ($html): string {
+                preg_match('/<article\b[^>]*id="notif-' . $id . '"[^>]*>.*?<\/article>/s', $html, $matches);
+                return $matches[0] ?? '';
+            };
+            conferir(str_contains($cartao($idAvisoPrimeiro), 'data-notif-email="lab-contato@iffar.edu.br"'), 'Primeiro aviso aponta para o seu remetente');
+            conferir(str_contains($cartao($idAvisoSegundo), 'data-notif-email="lab+segundo@iffar.edu.br"')
+                && str_contains($cartao($idAvisoSegundo), 'mailto:lab%2Bsegundo@iffar.edu.br?subject=' . rawurlencode('Re: Retirada & devolução Amanhã (C.I.R.C.U.I.T.O.)')), 'Segundo aviso usa o destinatário certo e codifica o endereço e o assunto');
+            conferir(str_contains($html, 'data-notif-email-dialog') && str_contains($html, 'data-notif-email-gmail') && str_contains($html, 'data-notif-email-app'), 'Tela oferece as opções de composição por e-mail');
+            conferir(str_contains($cartao($idAvisoAmbiguo), 'Não foi possível identificar o e-mail deste laboratorista.') && !str_contains($cartao($idAvisoAmbiguo), 'mailto:'), 'Aviso legado sem ID não escolhe entre homônimos');
+            conferir(str_contains($cartao($idAvisoSemEmail), 'btn-email-lab-indisponivel') && str_contains($cartao($idAvisoSemEmail), 'Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.'), 'Botão cinza orienta quando o laboratorista não possui e-mail');
         }
     }
     [$status, , $htmlLab] = pedir($clientes[2], '/pages_laboratorista/notificacao.php');
@@ -151,4 +171,8 @@ try {
         $pdo->prepare('DELETE FROM Usuario WHERE id_user = ?')->execute([$id]);
     }
     foreach ($clientes as $c) curl_close($c);
+    foreach ($sessoes as $sid) {
+        $arquivoSessao = rtrim(session_save_path() ?: sys_get_temp_dir(), '/\\') . '/sess_' . $sid;
+        if (is_file($arquivoSessao)) unlink($arquivoSessao);
+    }
 }
