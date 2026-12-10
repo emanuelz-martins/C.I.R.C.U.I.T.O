@@ -82,7 +82,7 @@ CSRF e grava autor, alvo e perfis anterior/novo em `Log_Auditoria`.
 Para alterar o próprio perfil, é necessário outro administrador; essa regra
 evita que o único administrador remova seu próprio acesso.
 
-Em **Gerenciar usuários → Editar perfil**, **Remover usuário** encerra o acesso
+Em **Gerenciar usuários → Ações**, **Remover usuário** encerra o acesso
 e retira a conta das listas de gestão. A opção **Excluir também os dados da
 conta** apaga perfil, credenciais, carrinho, notificações e preferências. Os
 pedidos, movimentações de estoque e relatórios permanecem vinculados ao
