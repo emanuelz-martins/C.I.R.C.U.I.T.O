@@ -184,6 +184,13 @@ try {
                 }
 
                 $orderBy = $dataAtualizacaoCol !== null ? 'p.' . $dataAtualizacaoCol . ' DESC, p.id_pedido DESC' : 'p.id_pedido DESC';
+                $datasHistorico = array_map(static fn ($col) => 'p.' . $col, array_filter([$dataAtualizacaoCol, $dataCriacaoCol]));
+                $whereHistorico = '';
+                if ($datasHistorico) {
+                    $dataHistorico = count($datasHistorico) > 1 ? 'COALESCE(' . implode(', ', $datasHistorico) . ')' : $datasHistorico[0];
+                    $whereHistorico = "AND (p.{$statusCol} " . PEDIDOS_STATUS_ABERTOS_SQL
+                        . " OR {$dataHistorico} IS NULL OR {$dataHistorico} >= " . HISTORICO_CORTE_SQL . ')';
+                }
 
                 $stmt = $pdo->prepare("
                     SELECT
@@ -194,6 +201,7 @@ try {
                         {$selectDevPrev}
                     FROM Pedido p
                     WHERE p.id_user = :id_user
+                    {$whereHistorico}
                     ORDER BY {$orderBy}
                     LIMIT 20
                 ");

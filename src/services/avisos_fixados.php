@@ -18,7 +18,7 @@ function definirUsuarioFixadoAvisos(PDO $pdo, int $adminId, int $usuarioId, bool
         if (!$admin || $admin['tipo_perfil'] !== 'admin' || (int) $admin['bloqueado'] !== 0) {
             throw new DomainException('Somente administradores ativos podem fixar usuários.');
         }
-        $stmt = $pdo->prepare("SELECT 1 FROM Usuario WHERE id_user = ? AND tipo_perfil IN ('estudante', 'laboratorista', 'admin')");
+        $stmt = $pdo->prepare("SELECT 1 FROM Usuario WHERE id_user = ? AND removido_em IS NULL AND tipo_perfil IN ('estudante', 'laboratorista', 'admin')");
         $stmt->execute([$usuarioId]);
         if (!$stmt->fetchColumn()) {
             throw new InvalidArgumentException('Usuário não encontrado.');

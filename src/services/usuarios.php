@@ -139,7 +139,7 @@ function alterarPerfilUsuario(PDO $pdo, int $atorId, int $usuarioId, string $nov
         // Serializa mudanças entre administradores e revalida o autor após obter o bloqueio.
         $stmt = $pdo->prepare(
             "SELECT id_user, tipo_perfil, bloqueado FROM Usuario
-             WHERE tipo_perfil = 'admin' OR id_user IN (:ator, :usuario)
+             WHERE removido_em IS NULL AND (tipo_perfil = 'admin' OR id_user IN (:ator, :usuario))
              ORDER BY id_user FOR UPDATE"
         );
         $stmt->execute(['ator' => $atorId, 'usuario' => $usuarioId]);

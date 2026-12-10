@@ -28,10 +28,11 @@ try {
         $filtroTipo = $abaPedidos ? 'tipo = :tipo_pedido' : "tipo IN ('aviso_adm', 'aviso')";
         $params = ['id_user' => $id_usuario];
         if ($abaPedidos) $params['tipo_pedido'] = NOTIFICACAO_NOVO_PEDIDO_LAB;
+        $notificacaoVisivel = NOTIFICACAO_VISIVEL_SQL;
         $stmt = $pdo->prepare("
             SELECT id_not, titulo, mensagem, tipo, humor, lida, data, id_pedido
             FROM Notificacao
-            WHERE id_user = :id_user AND {$filtroTipo}
+            WHERE id_user = :id_user AND {$filtroTipo} AND {$notificacaoVisivel}
             ORDER BY data DESC, id_not DESC
         ");
         $stmt->execute($params);

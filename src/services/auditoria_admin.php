@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/retencao_historicos.php';
 
 const AUDITORIA_ADMIN_POR_PAGINA = 20;
 
@@ -21,6 +22,7 @@ const AUDITORIA_ADMIN_GRUPOS = [
         'desbanir_usuario',
         'enviar_aviso',
         'editar_usuario',
+        'remover_usuario',
     ],
     'relatorios' => [
         'relatorio_consultado',
@@ -249,6 +251,13 @@ function formatarEventoAuditoriaAdmin(array $row, array $mapaUsuarios = []): arr
             if (!empty($campos)) {
                 $descricao .= ' (' . implode(', ', $campos) . ')';
             }
+            break;
+
+        case 'remover_usuario':
+            $categoria = 'Usuários';
+            $tom = 'erro';
+            $titulo = empty($detalhes['exclusao_total']) ? 'Removeu usuário' : 'Excluiu dados da conta';
+            $descricao = 'Usuário #' . (int) ($detalhes['id_usuario'] ?? 0);
             break;
 
         case 'fixar_usuario':
@@ -498,7 +507,7 @@ function listarHistoricoAdmin(
     $offset = ($pagina - 1) * $porPagina;
     $limite = $porPagina + 1;
 
-    $where = ['id_user = ?'];
+    $where = ['id_user = ?', 'data_hora >= ' . HISTORICO_CORTE_SQL];
     $params = [$adminId];
 
     if ($filtro === 'alteracoes') {

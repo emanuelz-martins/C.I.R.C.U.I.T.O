@@ -46,7 +46,8 @@ try {
         $statusPreBloqueio = aluno_pre_bloqueio_status($pdo, (int) $id_usuario);
         $alunoPreBloqueado = ($statusPreBloqueio['pre_bloqueado'] ?? false) === true;
 
-        $stmt = $pdo->prepare('
+        $notificacaoVisivel = NOTIFICACAO_VISIVEL_SQL;
+        $stmt = $pdo->prepare("
             SELECT n.id_not, n.titulo, n.mensagem, n.tipo, n.humor, n.lida, n.data,
                    n.id_pedido, n.id_nota_atraso, n.id_remetente,
                    n.requer_resposta, n.resposta_pendente,
@@ -55,9 +56,9 @@ try {
                    rem.tipo_perfil AS remetente_perfil
             FROM   Notificacao n
             LEFT JOIN Usuario rem ON rem.id_user = n.id_remetente
-            WHERE  n.id_user = :id_user AND (n.tipo IS NULL OR n.tipo <> :tipo_lab)
+            WHERE  n.id_user = :id_user AND (n.tipo IS NULL OR n.tipo <> :tipo_lab) AND {$notificacaoVisivel}
             ORDER  BY n.data DESC
-        ');
+        ");
         $stmt->execute(['id_user' => $id_usuario, 'tipo_lab' => NOTIFICACAO_NOVO_PEDIDO_LAB]);
         $todas = $stmt->fetchAll();
 
