@@ -63,14 +63,16 @@ try {
 
         /* Fallback para avisos legados (sem id_remetente) enviados por laboratoristas */
         $cacheLabPorNome = [];
-        $stmtLabNome = $pdo->prepare("SELECT nome, email FROM Usuario WHERE tipo_perfil = 'laboratorista' AND LOWER(TRIM(nome)) = LOWER(TRIM(:nome)) LIMIT 1");
+        $stmtLabNome = $pdo->prepare("SELECT nome, email FROM Usuario WHERE tipo_perfil = 'laboratorista' AND LOWER(TRIM(nome)) = LOWER(TRIM(:nome)) LIMIT 2");
         foreach ($todas as &$n) {
             $n['lab_remetente'] = false;
+            $n['lab_identificado'] = false;
             $n['lab_nome'] = '';
             $n['lab_email'] = '';
 
             if (!empty($n['id_remetente']) && (string) ($n['remetente_perfil'] ?? '') === 'laboratorista') {
                 $n['lab_remetente'] = true;
+                $n['lab_identificado'] = true;
                 $n['lab_nome'] = trim((string) ($n['remetente_nome'] ?? 'Laboratorista'));
                 $n['lab_email'] = trim((string) ($n['remetente_email'] ?? ''));
             } elseif (empty($n['id_remetente'])) {
@@ -86,9 +88,11 @@ try {
                     $chaveNome = mb_strtolower($nomeLabExtraido, 'UTF-8');
                     if (!array_key_exists($chaveNome, $cacheLabPorNome)) {
                         $stmtLabNome->execute(['nome' => $nomeLabExtraido]);
-                        $cacheLabPorNome[$chaveNome] = $stmtLabNome->fetch(PDO::FETCH_ASSOC) ?: null;
+                        $laboratoristas = $stmtLabNome->fetchAll(PDO::FETCH_ASSOC);
+                        $cacheLabPorNome[$chaveNome] = count($laboratoristas) === 1 ? $laboratoristas[0] : null;
                     }
                     $labRow = $cacheLabPorNome[$chaveNome];
+                    $n['lab_identificado'] = $labRow !== null;
                     $n['lab_nome'] = trim((string) ($labRow['nome'] ?? $nomeLabExtraido));
                     $n['lab_email'] = trim((string) ($labRow['email'] ?? ''));
                 }
@@ -222,7 +226,18 @@ function formatarMensagemNotificacao(string $mensagem): string {
         opacity:1;
         transform:translateY(0);
     }
-    .btn-notif:focus-visible, .notif-tab:focus-visible { outline:2px solid var(--cor-primaria); outline-offset:3px; }
+    .btn-notif:focus-visible, .notif-tab:focus-visible, .notif-email-dialog :focus-visible { outline:2px solid var(--cor-primaria); outline-offset:3px; }
+    .notif-email-dialog { width:min(440px, calc(100% - 32px)); padding:24px; margin:auto; border:1px solid var(--borda-card); border-radius:16px; background:var(--bg-modal); color:var(--texto-principal); }
+    .notif-email-dialog::backdrop { background:rgba(0,0,0,.55); }
+    .notif-email-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+    .notif-email-header h2 { font-size:1.15rem; overflow-wrap:anywhere; }
+    .notif-email-address { display:flex; flex-wrap:wrap; gap:8px; }
+    .notif-email-address input { flex:1 1 180px; min-width:0; padding:10px 12px; border:1px solid var(--borda-controle); border-radius:8px; background:var(--bg-pagina); color:inherit; font:inherit; }
+    .notif-email-options { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+    .notif-email-choice { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:8px 12px; border:1px solid var(--borda-controle); border-radius:8px; background:var(--bg-controle); color:inherit; font:inherit; font-size:.85rem; font-weight:600; cursor:pointer; text-decoration:none; }
+    .notif-email-choice:hover { border-color:var(--cor-primaria); }
+    .notif-email-choice.btn-email-lab { background:var(--bg-info-icone); border-color:var(--borda-info); color:var(--texto-info-icone); }
+    .notif-email-feedback { min-height:1.2em; margin-top:6px; font-size:.8rem; color:var(--texto-secundario); }
     .notif-empty { padding:48px 24px; text-align:center; color:var(--texto-secundario); background:var(--bg-superficie); border:1px solid var(--borda-card); border-radius:16px; font-size:.9rem; }
     .alert-fluxo, .notif-error { padding:16px 20px; margin-bottom:24px; border-radius:12px; border:1px solid var(--borda-erro-sutil); color:var(--cor-erro); background:var(--bg-superficie); }
     .notif-error:empty { display:none; }
@@ -382,12 +397,18 @@ function formatarMensagemNotificacao(string $mensagem): string {
                         }
                         $nomeLab = trim((string) ($n['lab_nome'] ?? '')) ?: 'Laboratorista';
                         if ($emailLab !== ''):
-                            $assuntoMail = 'Re: ' . (string) ($n['titulo'] ?? 'Aviso') . ' (C.I.R.C.U.I.T.O.)';
-                            $mailtoHref = 'mailto:' . $emailLab . '?subject=' . rawurlencode($assuntoMail);
+                            $tituloMail = str_replace(["\r", "\n"], ' ', (string) ($n['titulo'] ?? 'Aviso'));
+                            $assuntoMail = 'Re: ' . $tituloMail . ' (C.I.R.C.U.I.T.O.)';
+                            $posArroba = strrpos($emailLab, '@');
+                            $destinoMail = rawurlencode(substr($emailLab, 0, $posArroba)) . '@' . rawurlencode(substr($emailLab, $posArroba + 1));
+                            $mailtoHref = 'mailto:' . $destinoMail . '?subject=' . rawurlencode($assuntoMail);
                     ?>
                     <span class="btn-email-wrap">
                         <a href="<?= htmlspecialchars($mailtoHref, ENT_QUOTES, 'UTF-8') ?>"
                            class="btn-notif btn-email-lab"
+                           data-notif-email="<?= htmlspecialchars($emailLab, ENT_QUOTES, 'UTF-8') ?>"
+                           data-notif-email-nome="<?= htmlspecialchars($nomeLab, ENT_QUOTES, 'UTF-8') ?>"
+                           aria-haspopup="dialog"
                            aria-label="Enviar e-mail para <?= htmlspecialchars($nomeLab, ENT_QUOTES, 'UTF-8') ?>">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <rect x="2" y="4" width="20" height="16" rx="2"/>
@@ -396,19 +417,22 @@ function formatarMensagemNotificacao(string $mensagem): string {
                         </a>
                         <span class="notif-email-tooltip" role="tooltip">Enviar e-mail para <?= htmlspecialchars($nomeLab, ENT_QUOTES, 'UTF-8') ?></span>
                     </span>
-                    <?php else: ?>
+                    <?php else:
+                        $semEmail = $n['lab_identificado']
+                            ? 'Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.'
+                            : 'Não foi possível identificar o e-mail deste laboratorista. Entre em contato com a CTI.';
+                    ?>
                     <span class="btn-email-wrap">
                         <button type="button"
                                 class="btn-notif btn-email-lab-indisponivel"
                                 aria-disabled="true"
-                                aria-label="Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI."
-                                onclick="event.preventDefault()">
+                                aria-label="<?= htmlspecialchars($semEmail, ENT_QUOTES, 'UTF-8') ?>">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <rect x="2" y="4" width="20" height="16" rx="2"/>
                                 <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
                             </svg>
                         </button>
-                        <span class="notif-email-tooltip" role="tooltip">Este laboratorista não possui e-mail cadastrado. Entre em contato com a CTI.</span>
+                        <span class="notif-email-tooltip" role="tooltip"><?= htmlspecialchars($semEmail, ENT_QUOTES, 'UTF-8') ?></span>
                     </span>
                     <?php endif; endif; ?>
                     <button type="button" class="btn-notif btn-excluir" data-acao="excluir" data-id="<?= $idNot ?>" title="Excluir notificação" aria-label="Excluir notificação">
@@ -421,6 +445,25 @@ function formatarMensagemNotificacao(string $mensagem): string {
         <p class="notif-empty" <?= empty($notificacoes[$grupo]) ? '' : 'hidden' ?>><?= $grupo === 'avisos' ? 'Nenhum aviso do laboratório por enquanto.' : 'Nenhuma notificação de pedido por enquanto.' ?></p>
     </section>
     <?php endforeach; endif; ?>
+    <dialog class="notif-email-dialog" aria-labelledby="notif-email-title" data-notif-email-dialog>
+        <div class="notif-email-header">
+            <h2 id="notif-email-title">E-mail do laboratorista</h2>
+            <form method="dialog">
+                <button type="submit" class="btn-notif" aria-label="Fechar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+                </button>
+            </form>
+        </div>
+        <div class="notif-email-address">
+            <input type="text" readonly aria-label="Endereço do destinatário" data-notif-email-address>
+            <button type="button" class="notif-email-choice" data-notif-email-copy>Copiar endereço</button>
+        </div>
+        <p class="notif-email-feedback" role="status" data-notif-email-feedback></p>
+        <div class="notif-email-options">
+            <a class="notif-email-choice btn-email-lab" target="_blank" rel="noopener noreferrer" data-notif-email-gmail autofocus>Abrir no Gmail</a>
+            <a class="notif-email-choice" data-notif-email-app>Abrir no app de e-mail</a>
+        </div>
+    </dialog>
 </main>
 <script src="<?= htmlspecialchars($basePath) ?>/assets/js/notificacoes.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/notificacoes.js') ?>" defer></script>
 </body>
